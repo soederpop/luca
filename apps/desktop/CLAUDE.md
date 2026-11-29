@@ -1058,15 +1058,18 @@ the tile only shows the page and takes screenshots. lucaArchitect's guide is
 
 ## The chat example page
 
-A whole chat frontend in one HTML file, `src/workbench/chat-example.html`,
-served by every chat service the workbench starts
-(`src/workbench/chat-example.ts`, mounted on the instance's own express
-server). It is the example of a Luca frontend: copy it, change it.
+A whole chat frontend in one HTML file, `src/servers/chat-service/ui.html`.
+It belongs to the `chatService` server, not to the workbench: the server's
+`ui` option serves it (`src/servers/chat-service/ui.ts`), so any project
+gets it with `container.server('chatService', { ui: true })`. The workbench
+starts every instance with `ui: true`. It is the example of a Luca
+frontend: copy it, change it.
 
-- **Routes, on the chat service's origin, all public**: `GET /` and
-  `/example.html` the page; `GET /_luca/web.mjs` the Luca web runtime
-  (`findWebBundle`: `dist/browser.mjs` beside the binary or in the repo,
-  else a 302 to the same version on unpkg). The kit is there already
+- **Routes, on the chat service's origin, all public**: the page at `/`
+  (`ui: true`) or at the path `ui` names; `GET /_luca/web.mjs` the Luca web
+  runtime (`src/web/runtime-bundle.ts`: `dist/browser.mjs` beside the binary
+  or in the repo, else a 302 to the same version on unpkg). The server writes
+  its `basePath` into the page's `luca-chat-base-path` meta tag. The kit is there already
   (`/_luca/desktop/`). The page asks for the token itself when the
   instance has one, and keeps it in `sessionStorage`.
 - **It uses only the client**: `container.client('chatService')` with the
@@ -1084,9 +1087,10 @@ server). It is the example of a Luca frontend: copy it, change it.
   binary carries it. A host reads it once: restart the host after an edit.
   After a change to the chatService client, `bun run build:web` so the page
   gets the new runtime.
-- Tests: `test/workbench-chat-services.test.ts` (the routes, and that the
-  page's script parses). Checked by hand in a browser against a stand-in
-  model: there is no browser test.
+- Tests: `test/chat-service-ui.test.ts` (the option, the routes, the
+  basePath, and that the page's script parses) and
+  `test/workbench-chat-services.test.ts` (an instance serves it). Checked by
+  hand in a browser against a stand-in model: there is no browser test.
 
 ## The page kit (what a web page loads to be a tile)
 

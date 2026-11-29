@@ -13,10 +13,10 @@
  * server on that port the first one's express, routes and token check
  * included, also after the first one stopped.
  *
- * That express server also serves the chat example at its root
- * (`chat-example.ts`): a one-file frontend for the instance, `exampleUrl`.
+ * Every instance is started with `ui: true`, so it serves the chat
+ * service's built-in page at its root: a one-file frontend for the
+ * instance, `exampleUrl`.
  */
-import { mountChatExample } from './chat-example.js'
 
 export type ChatServiceIsolation = 'inline' | 'process'
 
@@ -125,7 +125,7 @@ export class ChatServiceControl {
 	/** Starts run one after another, so two of them never find the same free port. */
 	private queue: Promise<unknown> = Promise.resolve()
 
-	constructor(private container: any, private emit: (frame: any) => void, private opts: { lucaVersion?: string } = {}) {}
+	constructor(private container: any, private emit: (frame: any) => void) {}
 
 	/** One `chat-services` frame after a burst of changes. */
 	private changed() {
@@ -215,7 +215,6 @@ export class ChatServiceControl {
 		let express: any
 		try {
 			express = this.container.server('express', { host: HOST, cached: false })
-			mountChatExample(express.app, this.container, this.opts)
 			instance = this.container.server('chatService', {
 				host: HOST,
 				cached: false,
@@ -223,6 +222,7 @@ export class ChatServiceControl {
 				defaultAssistant: settings.defaultAssistant,
 				assistants: settings.assistants,
 				isolation: settings.isolation,
+				ui: true,
 				...(settings.token ? { token: settings.token } : {}),
 			})
 		} catch (err: any) {

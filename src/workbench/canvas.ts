@@ -21,6 +21,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { WebSocket } from 'ws'
 import { z } from 'zod'
+import { findWebBundle } from '../web/runtime-bundle.js'
 
 type Broadcast = (frame: Record<string, unknown>) => void
 
@@ -422,23 +423,6 @@ function connect() {
 }
 connect()
 `
-}
-
-/** Where the Luca web runtime is on this machine, if it is. */
-export function findWebBundle(container: any): string | undefined {
-	const fs = container.feature('fs')
-	const paths = container.paths
-	const candidates: string[] = []
-	if (process.env.LUCA_WEB_BUNDLE) candidates.push(process.env.LUCA_WEB_BUNDLE)
-	// A compiled `dist/luca` has `dist/browser.mjs` beside it.
-	try { candidates.push(paths.resolve(paths.dirname(process.execPath), 'browser.mjs')) } catch {}
-	// Run from source: `<repo>/src/workbench/canvas.ts` -> `<repo>/dist/browser.mjs`.
-	try {
-		const here = new URL(import.meta.url)
-		if (here.protocol === 'file:') candidates.push(paths.resolve(decodeURIComponent(here.pathname), '..', '..', '..', 'dist', 'browser.mjs'))
-	} catch {}
-	try { candidates.push(paths.resolve(container.feature('os').homedir, '.luca', 'web', 'browser.mjs')) } catch {}
-	return candidates.find((p) => { try { return fs.exists(p) && !fs.isDirectory(p) } catch { return false } })
 }
 
 /**

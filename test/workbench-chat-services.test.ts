@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readChatServiceStart, sessionRow } from '../src/workbench/chat-services'
-import { chatExampleHtml } from '../src/workbench/chat-example'
+import { chatUiHtml } from '../src/servers/chat-service/ui'
 
 const CLI = join(join(import.meta.dir, '..'), 'src/cli/cli.ts')
 type Proc = ReturnType<typeof Bun.spawn>
@@ -104,30 +104,6 @@ afterAll(() => {
   for (const d of [dir, cacheHome]) { try { rmSync(d, { recursive: true, force: true }) } catch {} }
 })
 
-describe('the chat example page', () => {
-  const html = chatExampleHtml()
-  it('is one file that loads the kit and the web runtime from its own server', () => {
-    expect(html.startsWith('<!doctype html>')).toBe(true)
-    expect(html).toContain('href="/_luca/desktop/kit.css"')
-    expect(html).toContain("SERVER + '/_luca/web.mjs'")
-    // Nothing else is loaded: no other stylesheet, no other script file.
-    expect(html.match(/<link[^>]+href=/g)?.length).toBe(1)
-    expect(html.match(/<script[^>]+src=/g)?.length).toBe(1)
-  })
-  it('talks to the chat service through the chatService client and gives it page tools', () => {
-    expect(html).toContain("container.client('chatService'")
-    for (const tool of ['canvas_render', 'canvas_run', 'canvas_read', 'canvas_clear']) expect(html).toContain(`chat.registerTool('${tool}'`)
-    // The canvas frame is sandboxed without allow-same-origin: it cannot reach the page or its token.
-    expect(html).toMatch(/<iframe[^>]+sandbox="[^"]*allow-scripts[^"]*"/)
-    expect(html).not.toContain('allow-same-origin')
-  })
-  it('has a module script that parses', () => {
-    const script = html.match(/<script type="module">([\s\S]*?)<\/script>\s*<\/body>/)?.[1] ?? ''
-    expect(script.length).toBeGreaterThan(1000)
-    expect(() => new Bun.Transpiler({ loader: 'js' }).transformSync(script)).not.toThrow()
-  })
-})
-
 describe('readChatServiceStart', () => {
   const have = ['alpha', 'beta']
   it('reads a start request', () => {
@@ -209,16 +185,15 @@ describe('chat services', () => {
     // The token guards the second one's REST routes.
     expect((await fetch(`${b.url}/api/chat/assistants`)).status).toBe(401)
 
-    // Each instance serves the example chat page at its root, and the web runtime the page imports.
+    // Each instance is started with `ui: true`: the chat page at its root, and the web runtime the page imports.
     expect(a.exampleUrl).toBe(`http://127.0.0.1:${a.port}/`)
     for (const instance of [a, b]) {
       // Public on a token instance too: the page asks for the token itself.
       const page = await fetch(instance.exampleUrl)
       expect(page.status).toBe(200)
       expect(page.headers.get('content-type')).toContain('text/html')
-      expect(await page.text()).toBe(chatExampleHtml())
+      expect(await page.text()).toBe(chatUiHtml())
     }
-    expect((await fetch(`${a.url}/example.html`)).status).toBe(200)
     expect((await fetch(`${a.url}/_luca/desktop/kit.css`)).status).toBe(200)
     // dist/browser.mjs when it is built, else a redirect to the same version on unpkg.
     const runtime = await fetch(`${a.url}/_luca/web.mjs`, { redirect: 'manual' })

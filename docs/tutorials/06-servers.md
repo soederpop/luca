@@ -158,6 +158,25 @@ The client can also send attachments (`client.send(text, { attachments })`), rem
 
 `GET /api/chat/info` reports the protocol version, the `isolation` mode, and the assistants the server offers.
 
+### A chat page with no frontend work
+
+`ui: true` makes the chat service serve its own chat page at `/`: conversations, streaming replies, tool calls, and a canvas the assistant draws on.
+
+```typescript
+const chat = container.server('chatService', {
+  port: 4410,
+  defaultAssistant: 'default',
+  token: process.env.CHAT_TOKEN, // the page asks the visitor for it
+  ui: true,                      // or a path: ui: '/chat'
+})
+await chat.start()
+// open http://localhost:4410/
+```
+
+The page is one HTML file with no build step. It imports the Luca web runtime from the same server (`/_luca/web.mjs`) and talks to the service with `container.client('chatService')`. The canvas works through tools the page registers with `client.registerTool()`: the model calls them on the server and they run in the browser.
+
+The page and the web runtime are public, so set a `token` before you put the port on a network. To change the page, copy `src/servers/chat-service/ui.html` from the luca repo into your project's `public/` folder and serve that instead.
+
 ## Extending the Chat Service
 
 A host application adds its own chat features without touching the assistant. Work through the session handle and the server hooks.

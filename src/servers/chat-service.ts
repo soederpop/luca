@@ -3,6 +3,7 @@ import { ServerStateSchema, ServerOptionsSchema, ServerEventsSchema } from '../s
 import { type StartOptions, Server } from '../server.js'
 import type { ExpressServer } from './express.js'
 import type { WebsocketServer } from './socket.js'
+import { chatUiPath, mountChatUi } from './chat-service/ui.js'
 import {
 	CHAT_EVENT_TYPES,
 	CHAT_PROTOCOL_VERSION,
@@ -104,6 +105,7 @@ export const ChatServiceOptionsSchema = ServerOptionsSchema.extend({
 	liveBufferLimit: z.number().default(2000).describe('Most event frames a running turn keeps for replay to a client that connects mid-turn. The oldest are dropped first.'),
 	inlineDataLimit: z.number().default(4096).describe('After a turn, a non-text content part of the user message larger than this many characters (an inline image) is removed from history. The text reference stays.'),
 	express: z.any().optional().describe('An existing luca express server to mount on, instead of creating one. The chat service then shares its port, and start()/stop() leave its lifecycle to you.'),
+	ui: z.union([z.boolean(), z.string()]).optional().describe('Serve the built-in chat page: a one-file frontend for this service, with conversations, streaming replies, tool calls and a canvas the assistant draws on through tools that run in the page. true serves it at "/", a string at that path (e.g. "/chat"). It also serves the Luca web runtime the page imports at /_luca/web.mjs. Both are public: with a token set, the page asks the visitor for it. The source is src/servers/chat-service/ui.html, written to be copied.'),
 })
 
 /** A request the server's HTTP layer received: an upgrade request or an express request. */
@@ -615,6 +617,11 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	/** The path the WebSocket accepts connections on. */
 	get wsPath(): string {
 		return `${this.basePath}/ws`
+	}
+
+	/** The path the built-in chat page is served at, or undefined when the ui option is off. */
+	get uiPath(): string | undefined {
+		return chatUiPath(this.options.ui)
 	}
 
 	/** True when the express server was passed in, so its lifecycle belongs to the caller. */
@@ -2627,6 +2634,9 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 		this._routesMounted = true
 		const app: any = this.express.app
 		const base = this.basePath
+
+		const uiPath = this.uiPath
+		if (uiPath) mountChatUi(app, this.container, { path: uiPath, basePath: base })
 
 		const guard = async (req: any, res: any, next: any) => {
 			const authorize = this.options.authorize

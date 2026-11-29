@@ -14,14 +14,20 @@
   the assistant a tool; when the model calls it, the call comes back over the
   socket and the handler below draws in this page.
 
-  Served by every chat service Luca Desktop starts, at its root. To use it
-  elsewhere, copy the file and open it with `?server=http://host:port`
-  (start that server with `cors: true`).
+  A chat service serves this page itself when it is started with `ui`:
+
+    container.server('chatService', { port: 4410, ui: true })
+
+  To change it, copy the file into your project's `public/` folder. A copy
+  on another origin takes `?server=http://host:port` (start that server
+  with `cors: true`).
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The REST prefix of the chat service. The server writes its own basePath here. -->
+<meta name="luca-chat-base-path" content="/api/chat">
 <title>Luca chat example</title>
 <!-- The fallback tokens must rank under the kit's, so the layer order is set before the kit loads. -->
 <style>@layer chat-fallback, al-kit;</style>
@@ -512,6 +518,7 @@ function markdown(source) {
 // ── Where the server is, and what this browser remembers ──────────────────────
 const query = new URLSearchParams(location.search)
 const SERVER = (query.get('server') || location.origin).replace(/\/+$/, '')
+const BASE_PATH = query.get('basePath') || document.querySelector('meta[name="luca-chat-base-path"]')?.content || '/api/chat'
 const STORE = 'luca-chat-example:' + SERVER
 const remembered = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {} } catch { return {} } })()
 const remember = (values) => { Object.assign(remembered, values); try { localStorage.setItem(STORE, JSON.stringify(remembered)) } catch {} }
@@ -995,6 +1002,7 @@ function gate(text, { error, form } = {}) {
 async function connect(token) {
   chat = container.client('chatService', {
     baseURL: SERVER,
+    basePath: BASE_PATH,
     token: token || undefined,
     assistant: remembered.assistant,
     sessionId: remembered.sessionId,
@@ -1032,7 +1040,7 @@ async function start() {
 
   let health
   try {
-    health = await fetch(SERVER + '/api/chat/health').then((res) => res.json())
+    health = await fetch(SERVER + BASE_PATH + '/health').then((res) => res.json())
   } catch (err) {
     return gate(`No chat service answers at ${SERVER}.`, { error: String(err?.message || err) })
   }

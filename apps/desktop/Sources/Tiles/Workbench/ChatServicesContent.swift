@@ -13,7 +13,7 @@ import Combine
 /// token, isolation; each row changes one). `x` stops the instance in
 /// focus, `c` copies its URL, `w` its WebSocket URL, `Enter` shows its live
 /// sessions, `e` opens the example chat page the instance serves at its
-/// root (a one-file frontend, `src/workbench/chat-example.html`) beside the
+/// root (a one-file frontend, `src/servers/chat-service/ui.html`) beside the
 /// tile. `:start [assistants…] [default=] [port=] [token=]
 /// [isolation=]`, `:stop [port | key | all]`, `:copy [ws]`, `:sessions`,
 /// `:example [port | key]`.

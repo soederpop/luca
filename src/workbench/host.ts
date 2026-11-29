@@ -188,7 +188,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	const voice = new WorkbenchVoice(container, chats)
 	const ai = new AiEnvironment(container)
 	const servers = new ServerControl(container, (frame) => broadcast(frame), () => origins())
-	const chatServices = new ChatServiceControl(container, (frame) => broadcast(frame), { lucaVersion })
+	const chatServices = new ChatServiceControl(container, (frame) => broadcast(frame))
 	const tools = new ToolIndex(container)
 	const canvases = new Canvases(container, (frame) => broadcast(frame), { lucaVersion, port: () => boundPort })
 	chats.extraTools = (conversationId) => canvases.toTools({ chat: conversationId })
