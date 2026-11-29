@@ -470,6 +470,50 @@ describe('ModelProviders', () => {
     expect(final.response.providerData).toEqual({ claudeSessionId: 'claude-sess-1' })
   })
 
+  it('streams claude text deltas while the run is still going', async () => {
+    const c = new AGIContainer()
+    const providers = createProviders(c)
+
+    const seen: string[] = []
+    let options: any
+    const delta = (text: string, parent: string | null = null) =>
+      ({ type: 'stream_event', parent_tool_use_id: parent, event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } })
+    const textStart = { type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', content_block: { type: 'text' } } }
+    const fakeClaudeCode = {
+      run: async (_prompt: string, opts: any) => {
+        options = opts
+        opts.onEvent(textStart)
+        opts.onEvent(delta('Let me '))
+        opts.onEvent(delta('look.'))
+        opts.onEvent({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'a.ts' } }] } })
+        opts.onEvent(delta('subagent noise', 'toolu_parent'))
+        // Let the transport drain before the run settles, like a real slow loop.
+        await new Promise((r) => setTimeout(r, 5))
+        seen.push('before-resolve')
+        opts.onEvent(textStart)
+        opts.onEvent(delta('Done.'))
+        return { status: 'completed', result: 'Done.', sessionId: 's1' }
+      },
+    }
+    providers.registerTransport('claude-session', new ClaudeSessionTransport(c, { claudeCode: fakeClaudeCode }))
+    const resolved = await providers.resolve({ provider: 'claude-code', providerOptions: { assistant: false } })
+
+    const events: any[] = []
+    for await (const event of resolved.transport.stream({ model: 'claude-code', messages: [{ role: 'user', content: 'hi' }] }, resolved)) {
+      if (event.type === 'chunk' && !seen.includes('before-resolve')) seen.push(`early:${event.text}`)
+      events.push(event)
+    }
+
+    expect(options.streaming).toBe(true)
+    expect(seen).toContain('early:Let me ')
+    const text = events.filter(e => e.type === 'chunk').map(e => e.text).join('')
+    expect(text).toBe('Let me look.\n\nDone.')
+    const tool = events.find(e => e.type === 'rawEvent')
+    expect(tool.event).toEqual({ type: 'claude.tool_use', id: 't1', name: 'Read', input: { file_path: 'a.ts' } })
+    expect(events.some(e => e.type === 'toolCall')).toBe(false)
+    expect(events.at(-1).response.content).toBe('Done.')
+  })
+
   it('resumes claude session across turns and skips MCP wiring when assistant is false', async () => {
     const c = new AGIContainer()
     const providers = createProviders(c)

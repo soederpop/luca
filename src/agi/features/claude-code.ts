@@ -233,6 +233,12 @@ export interface RunOptions {
   disallowedTools?: string[]
   /** Whether to stream partial messages. */
   streaming?: boolean
+  /**
+   * Called with every parsed CLI event for this session only, as it arrives.
+   * Saves callers from matching session ids on the feature-wide events when
+   * several sessions run at once. Pair with `streaming: true` to get deltas.
+   */
+  onEvent?: (event: ClaudeEvent) => void
   /** Resume a previous session by ID. */
   resumeSessionId?: string
   /** Continue the most recent conversation. */
@@ -428,6 +434,7 @@ export class ClaudeCode extends Feature<ClaudeCodeState, ClaudeCodeOptions> {
 
   /** Tracks active file log paths per session */
   private sessionLogPaths: Map<string, { path: string; level: FileLogLevel }> = new Map()
+  private sessionEventHandlers: Map<string, (event: ClaudeEvent) => void> = new Map()
 
   /**
    * Resolve the file log path for a session, checking per-session options then feature-level defaults.
@@ -730,6 +737,11 @@ export class ClaudeCode extends Feature<ClaudeCodeState, ClaudeCodeOptions> {
    */
   private handleEvent(sessionId: string, event: ClaudeEvent): void {
     this.emit('session:event', { sessionId, event })
+    const onEvent = this.sessionEventHandlers.get(sessionId)
+    if (onEvent) {
+      // A throwing caller must not break parsing of the rest of the stream.
+      try { onEvent(event) } catch (err) { this.emit('session:warning', { sessionId, message: `onEvent handler threw: ${err instanceof Error ? err.message : String(err)}` }) }
+    }
 
     // File logging
     const logConfig = this.sessionLogPaths.get(sessionId)
@@ -863,6 +875,7 @@ export class ClaudeCode extends Feature<ClaudeCodeState, ClaudeCodeOptions> {
     const activeSessions = [...this.state.current.activeSessions, id]
     this.setState({ sessions, activeSessions })
 
+    if (options.onEvent) this.sessionEventHandlers.set(id, options.onEvent)
     this.emit('session:start', { sessionId: id, prompt })
 
     const proc = this.container.feature('proc').spawn(this.claudePath, args, {
@@ -936,6 +949,7 @@ export class ClaudeCode extends Feature<ClaudeCodeState, ClaudeCodeOptions> {
     const activeSessions = [...this.state.current.activeSessions, id]
     this.setState({ sessions, activeSessions })
 
+    if (options.onEvent) this.sessionEventHandlers.set(id, options.onEvent)
     this.emit('session:start', { sessionId: id, prompt })
 
     const proc = this.container.feature('proc').spawn(this.claudePath, args, {
@@ -1042,6 +1056,8 @@ export class ClaudeCode extends Feature<ClaudeCodeState, ClaudeCodeOptions> {
       })
       this.emit('session:error', { sessionId, error: stderr, exitCode })
     }
+
+    this.sessionEventHandlers.delete(sessionId)
 
     // Finalize file log
     if (this.sessionLogPaths.has(sessionId)) {

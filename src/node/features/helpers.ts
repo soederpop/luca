@@ -152,6 +152,25 @@ export class Helpers extends Feature<HelpersState, HelpersOptions> {
     return this.container.fs.exists(resolve(nodeModules, 'luca')) || this.container.fs.exists(resolve(nodeModules, '@soederpop', 'luca'))
   }
 
+  /**
+   * Whether a specific file or folder should load with native `import()`.
+   * True only when {@link useNativeImport} is true AND the path sits inside
+   * `rootDir`. The `node_modules` check is about the project root, so it says
+   * nothing about files elsewhere: a native import of `~/.luca/commands/x.ts`
+   * resolves `zod` from `~/.luca/node_modules`, which does not have it. Those
+   * files go through the VM, which serves `zod` and `luca` itself, exactly as
+   * the compiled binary does.
+   *
+   * @param target - Absolute path of the file or folder to load
+   * @returns true to use native import, false to use the VM
+   */
+  shouldNativeImport(target: string): boolean {
+    if (!this.useNativeImport) return false
+    const root = resolve(this.rootDir)
+    const abs = resolve(target)
+    return abs === root || abs.startsWith(root.endsWith('/') ? root : root + '/')
+  }
+
 
   /** Track whether we've seeded the VM with virtual modules */
   private _vmSeeded = false
@@ -674,7 +693,7 @@ export class Helpers extends Feature<HelpersState, HelpersOptions> {
 
   /**
    * Load a module either via native `import()` or the VM's virtual module system.
-   * Uses the same `useNativeImport` check as discovery to decide the loading strategy.
+   * Uses the same per-path `shouldNativeImport` check as discovery to decide the loading strategy.
    *
    * Prefer this over a raw dynamic `import()` when loading project files: it works
    * both in dev and inside the compiled `luca` binary (where project modules must
@@ -691,7 +710,7 @@ export class Helpers extends Feature<HelpersState, HelpersOptions> {
    * ```
    */
   async loadModuleExports(absPath: string, options?: { cacheBust?: boolean }): Promise<Record<string, any>> {
-    if (this.useNativeImport) {
+    if (this.shouldNativeImport(absPath)) {
       const importPath = options?.cacheBust ? `${absPath}?t=${Date.now()}` : absPath
       const mod = await import(importPath)
       return mod
@@ -835,7 +854,7 @@ export class Helpers extends Feature<HelpersState, HelpersOptions> {
     const beforeNames = new Set(registry.available)
 
     if (type === 'commands') {
-      if (this.useNativeImport) {
+      if (this.shouldNativeImport(dir)) {
         await commands.discover({ directory: dir })
       } else {
         await this.discoverCommandsViaVM(dir)
@@ -843,7 +862,7 @@ export class Helpers extends Feature<HelpersState, HelpersOptions> {
     } else if (type === 'endpoints') {
       await this.discoverEndpoints(dir)
     } else if (type === 'selectors') {
-      if (this.useNativeImport) {
+      if (this.shouldNativeImport(dir)) {
         await selectors.discover({ directory: dir })
       } else {
         await this.discoverSelectorsViaVM(dir)

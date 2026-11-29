@@ -1129,17 +1129,74 @@ export class ClaudeSessionTransport implements ModelTransport {
       ...(providerOptions.runOptions ?? {}),
     }
 
-    const session = await withAbort<any>(claudeCode.run(prompt, {
+    // run() only resolves when claude's whole agentic loop is done, which can
+    // take minutes. Its onEvent hook hands us each CLI event as it lands, so we
+    // queue the text deltas and yield them while the run is still going.
+    const queue: ModelStreamEvent[] = []
+    let wake: (() => void) | undefined
+    const push = (event: ModelStreamEvent) => {
+      queue.push(event)
+      wake?.()
+    }
+    let streamedText = false
+    const onEvent = (event: any) => {
+      // Subagent output carries a parent_tool_use_id. Keep it out of the reply.
+      if (event?.parent_tool_use_id) return
+      if (event?.type === 'stream_event') {
+        const inner = event.event
+        // Each assistant message in claude's loop opens a new text block.
+        // Separate them so "Let me check." and the answer don't run together.
+        if (inner?.type === 'content_block_start' && inner.content_block?.type === 'text' && streamedText) {
+          push({ type: 'chunk', text: '\n\n' })
+        } else if (inner?.type === 'content_block_delta' && inner.delta?.type === 'text_delta' && inner.delta.text) {
+          streamedText = true
+          push({ type: 'chunk', text: inner.delta.text })
+        } else if (inner?.type === 'content_block_delta' && inner.delta?.type === 'thinking_delta' && inner.delta.thinking) {
+          push({ type: 'reasoning', text: inner.delta.thinking })
+        }
+      } else if (event?.type === 'assistant') {
+        // Claude runs these tools itself. Surface them as raw events only:
+        // a toolCall event would make the conversation loop run them again.
+        for (const block of event.message?.content ?? []) {
+          if (block?.type === 'tool_use') {
+            push({ type: 'rawEvent', event: { type: 'claude.tool_use', id: block.id, name: block.name, input: block.input } })
+          }
+        }
+      }
+    }
+
+    let settled = false
+    let session: any
+    let failure: unknown
+    const runPromise = withAbort<any>(claudeCode.run(prompt, {
       ...runOptions,
+      streaming: true,
+      onEvent,
       ...(request.signal ? { signal: request.signal } : {}),
-    }), request.signal)
+    }), request.signal).then(
+      (value) => { session = value },
+      (err) => { failure = err },
+    ).finally(() => {
+      settled = true
+      wake?.()
+    })
+
+    while (true) {
+      while (queue.length) yield queue.shift()!
+      if (settled) break
+      await new Promise<void>((resolve) => { wake = resolve })
+      wake = undefined
+    }
+    await runPromise
+    if (failure) throw failure
 
     if (session?.status === 'error') {
       throw new Error(`claude session failed: ${session.error ?? session.result ?? 'unknown error'}`)
     }
 
     const content = typeof session?.result === 'string' ? session.result : ''
-    if (content) yield { type: 'chunk', text: content }
+    // Backends that never streamed (older CLI, test fakes) still deliver whole.
+    if (content && !streamedText) yield { type: 'chunk', text: content }
     yield {
       type: 'response',
       response: {
