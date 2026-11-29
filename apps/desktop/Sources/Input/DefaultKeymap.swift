@@ -212,6 +212,9 @@ bindings:
   lucaCommand.clear:    { key: "x", label: "clear the output", scope: kind.luca-command }
   lucaCommand.registry: { key: "u", label: "up to the commands", scope: kind.luca-command }
   lucaCommand.restart:  { key: "R", label: "restart the workbench host", scope: kind.luca-command }
+  lucaRun.stop:         { key: "Ctrl-c", label: "stop the run", scope: kind.luca-run }
+  lucaRun.reload:       { key: "r", label: "read the run again", scope: kind.luca-run }
+  lucaRun.restart:      { key: "R", label: "restart the workbench host", scope: kind.luca-run }
   lucaAi.scan:          { key: "s", label: "scan for model servers", scope: kind.luca-ai }
   lucaAi.add:           { key: "a", label: "add a found server as a provider", scope: kind.luca-ai }
   lucaAi.key:           { key: "k", label: "set an API key", scope: kind.luca-ai }

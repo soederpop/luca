@@ -26,6 +26,8 @@ export type RunView = {
 	/** Every chunk kept so far, oldest first. `dropped` were let go to stay in budget. */
 	chunks: RunChunk[]
 	dropped: number
+	/** Who started a shell run and why: the chat, and the tile rule's flags. */
+	meta?: { conversationId?: string; show?: boolean; longRunning?: boolean }
 }
 
 /** A field of a command's form, as the host reads its `argsSchema` and `positionals`. */
@@ -163,17 +165,41 @@ export class CommandRuns {
 
 	/** `onExit` hears the end of this run, after its `run-exit` frame. */
 	start(command: string, args: string[], onExit?: (view: RunView) => void): RunView {
-		const runId = `run-${Date.now().toString(36)}-${++this.next}`
 		const [program, ...pre] = this.prefix
-		const argv = [...pre, command, ...args]
+		return this.spawnRun(program!, [...pre, command, ...args], {
+			command, argv: [command, ...args], display: displayArgv(command, args), cwd: this.cwd, onExit,
+		})
+	}
+
+	/**
+	 * A shell command line (`bun run dev`, `luca serve --port 3000`) as a
+	 * run, through `bash -c` in `cwd` (the project folder by default). The
+	 * same run as a command's: frames, `get`, `stop`. Chat assistants start
+	 * these through the run tools.
+	 */
+	startShell(commandLine: string, opts: { cwd?: string; onExit?: (view: RunView) => void; meta?: RunView['meta'] } = {}): RunView {
+		return this.spawnRun('/bin/bash', ['-c', commandLine], {
+			command: commandLine, argv: ['bash', '-c', commandLine], display: commandLine, cwd: opts.cwd || this.cwd, onExit: opts.onExit, meta: opts.meta,
+		})
+	}
+
+	/** Every run kept, newest first. */
+	list(): RunView[] {
+		return [...this.runs.keys()].reverse().map((id) => this.get(id)!).filter(Boolean)
+	}
+
+	private spawnRun(program: string, argv: string[], opts: { command: string; argv: string[]; display: string; cwd: string; onExit?: (view: RunView) => void; meta?: RunView['meta'] }): RunView {
+		const runId = `run-${Date.now().toString(36)}-${++this.next}`
+		const { command, onExit } = opts
 		const view: RunView = {
-			runId, command, argv: [command, ...args], display: displayArgv(command, args),
+			runId, command, argv: opts.argv, display: opts.display,
 			status: 'running', code: null, signal: null, stopped: false, statusText: 'running',
 			startedAt: Date.now(), ms: 0, chunks: [], dropped: 0,
+			...(opts.meta ? { meta: opts.meta } : {}),
 		}
 		// Its own process group, so a stop also ends what the command started.
-		const child = spawn(program!, argv, {
-			cwd: this.cwd,
+		const child = spawn(program, argv, {
+			cwd: opts.cwd,
 			env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', LUCA_WORKBENCH_RUN: runId },
 			stdio: ['ignore', 'pipe', 'pipe'],
 			detached: true,
@@ -268,7 +294,7 @@ export class CommandRuns {
 	}
 
 	private copy(view: RunView): RunView {
-		return { ...view, chunks: [...view.chunks] }
+		return { ...view, chunks: [...view.chunks], ...(view.meta ? { meta: { ...view.meta } } : {}) }
 	}
 }
 

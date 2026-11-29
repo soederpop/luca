@@ -129,6 +129,13 @@ extension Shell {
     /// wide chat, above a tall one. The keyboard stays where it is. An open
     /// canvas stays as it is.
     func showCanvas(_ uri: TileURI, chat conversationId: String?) {
+        showBesideChat(uri, chat: conversationId, replacesSimpleCanvas: true)
+    }
+
+    /// Open a tile an assistant asked for (a canvas, a run) grouped with
+    /// the chat that asked. `replacesSimpleCanvas`: in simple mode it takes
+    /// the simple chat's canvas's place.
+    func showBesideChat(_ uri: TileURI, chat conversationId: String?, replacesSimpleCanvas: Bool = false) {
         guard !tiles.values.contains(where: { $0.uri == uri }) else { return }
         let isChat = { (id: UUID) -> Bool in
             guard let tile = self.tiles[id], tile.uri.project == uri.project else { return false }
@@ -143,7 +150,7 @@ extension Shell {
             ?? focusedId.flatMap { isChat($0) ? $0 : nil }
             ?? workspace.tiles.first(where: isChat)
         // Simple mode keeps one canvas: the new one takes the old one's place.
-        if let chat, replaceSimpleCanvas(with: uri, chat: chat) { return }
+        if replacesSimpleCanvas, let chat, replaceSimpleCanvas(with: uri, chat: chat) { return }
         if let chat { open(uri, focus: false, near: chat, group: true, onTop: true) } else { open(uri, focus: false) }
     }
 

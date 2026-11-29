@@ -247,7 +247,7 @@ owner colors). Colors are kit tokens only, so every theme (`Space T`) and
 
 All in `src/workbench/` (`host.ts` routes and socket, `views.ts`
 shapes, `console.ts` console sessions and result trees, `runs.ts` command
-children, `origins.ts`, `borrow.ts`, `plugins.ts`, `cli-file.ts`,
+children, `run-tools.ts` the chat's run tools, `origins.ts`, `borrow.ts`, `plugins.ts`, `cli-file.ts`,
 `changes.ts`, `endpoints.ts`, `servers.ts`, `chat-services.ts`, `docs.ts` and `chat.ts`, `models.ts` for the contentbase tile, `files.ts`, `tools.ts`), tests in `test/workbench*.test.ts`. Every shape is drawn as
 sent: the host does the display work (signatures, pretty JSON, notes).
 
@@ -280,7 +280,8 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `GET /chat-services/<key>/sessions` | `{key, title, sessions, text}`: the sessions the instance holds now, `{sessionId, assistant, status idle/running, subscribers}` |
 | `GET /command/<id>` | `title`, `summary`, `badge`, `usage`, `examples`, `subcommands` (`name`, `args`, `description`, from `export const subcommands`; empty for most), `fields` (`name`, `flag`, `type` string/number/boolean/enum/array/unknown, `options`, `default` as text, `description`, `required`, `positional`, `position`); the last field `__extra__` (`extra: true`) is free text of more arguments |
 | `POST /command/<id>/run` | `{values: {name: text or bool}}`. The host builds the argv (`buildArgs`: positionals in order up to the first empty one, later ones as flags; booleans only when they differ from the default) and starts a child `luca <id> …` in the project folder, the way the host started (`childPrefix`: `bun /x/cli.ts`, or the compiled binary). 400 lists missing required fields. Answers the run (below) |
-| `GET /runs/<runId>` | `{runId, command, display, status, code, signal, stopped, statusText, ms, chunks [{seq, stream, text}], dropped}`. 1 MB of text per run, oldest chunks dropped; the last 20 finished runs are kept |
+| `GET /runs` | `{runs}`: every run kept, newest first, without `chunks` |
+| `GET /runs/<runId>` | `{runId, command, display, status, code, signal, stopped, statusText, ms, chunks [{seq, stream, text}], dropped, meta?}`. 1 MB of text per run, oldest chunks dropped; the last 20 finished runs are kept. A shell run a chat started has `meta` `{conversationId, show, longRunning}` and `display` = its command line |
 | `POST /runs/<runId>/stop` | SIGTERM to the child's process group, SIGKILL 3 s later |
 | `GET /plugins` | `envFile`, `line` (the `LUCA_PLUGINS` line), `pluginsDir`, `loaded` (what this host loaded), `plugins` (`name`, `link`, `target`, `entry`, `on`, `loaded`, `adds`, `addsText`), `missing` (entries that resolve to no installed plugin), `borrowed` (the app's block in `luca.cli.ts`: `id`, `type`, `directory`, `helpers`) |
 | `POST /borrow/preview`, `/borrow/apply` | `{op: copy, registry, id, file, root, withImports?, overwrite?}`, `{op: borrow, registry, dir, overwrite?}`, `{op: unborrow, id}`. Preview answers a `ChangeView`: `title`, `summary`, `ok`, `blocked`, `clashes`, `needsOverwrite`, `notes`, `files` (`display`, `action` create/overwrite/edit/delete/link/same, `lines` add/del/same/gap, `added`, `removed`), `imports`, `helpers`, `digest`. Apply takes the same body plus the preview's `digest`: 409 when the files changed since, or the plan is blocked or has clashes without `overwrite`. Answers `{ok, op, written, restart, text}` |
@@ -329,7 +330,7 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `GET /voice/engines` | `{engines, defaults}`: every speech engine (`voiceProviders.list()`: `id`, `kind` stt/tts, `label`, `engine`, `where`, `problem`) and the default spec of each kind |
 | `GET /voice/voices?tts=` | `{voices [{id, label}], error?}` of one text-to-speech engine |
 | `/voice` | `?assistant=&conversationId=` plus optional `stt`, `tts`, `voice`, `language`. The luca voice protocol (`src/voice/protocol.ts`): JSON control messages and binary PCM16 frames. Turns run through `ChatSessions.voiceTurn`, so `/ws` gets the same `chat-*` frames as a typed turn. Closes 1008 without a chat. See Voice |
-| `/ws` | `hello`, `subscribed`, and for attached helpers `state` (`text` = pretty state) and `event` (`name`, `text`, `at` ms) frames. For runs: `run-start` (`runId`, `display`), `run-output` (`runId`, `seq`, `stream` stdout/stderr/note, `text`, ANSI stripped), `run-exit` (`runId`, `code`, `signal`, `stopped`, `ms`, `text` = `exit 0 · 1.2 s`). `serve` (`serve` = the serve view) on every serve state change. `servers` and `chat-services` (no body: read the view again) when an instance of the servers tile or the chat services tile changes. Chat: `chat-start` (`text` = the user's message), `chat-delta` (`text` = the next piece), `chat-tool` (`tool` = `{id, name, argsText, status running/done/failed, resultText, ms}`, sent at start and at end with the same id), `chat-done` (`text`, `aborted`, `ms`), `chat-error` (`error`), `chat-reasoning` (`text` = the next piece of thinking, never saved), `chat-settings` (`settings`, `routing`, `modelText`, `title`), `chat-history` (`messages`), `chat-computer-use` (`computerUse`), `chat-deleted`; each has `assistant`, `conversationId`, `turnId` |
+| `/ws` | `hello`, `subscribed`, and for attached helpers `state` (`text` = pretty state) and `event` (`name`, `text`, `at` ms) frames. For runs: `run-start` (`runId`, `display`), `run-output` (`runId`, `seq`, `stream` stdout/stderr/note, `text`, ANSI stripped), `run-exit` (`runId`, `code`, `signal`, `stopped`, `ms`, `text` = `exit 0 · 1.2 s`). `run-open` (`runId`, `display`, `conversationId?`): a chat's `startRun` asks the app to show that run (see Runs). `serve` (`serve` = the serve view) on every serve state change. `servers` and `chat-services` (no body: read the view again) when an instance of the servers tile or the chat services tile changes. Chat: `chat-start` (`text` = the user's message), `chat-delta` (`text` = the next piece), `chat-tool` (`tool` = `{id, name, argsText, status running/done/failed, resultText, ms}`, sent at start and at end with the same id), `chat-done` (`text`, `aborted`, `ms`), `chat-error` (`error`), `chat-reasoning` (`text` = the next piece of thinking, never saved), `chat-settings` (`settings`, `routing`, `modelText`, `title`), `chat-history` (`messages`), `chat-computer-use` (`computerUse`), `chat-deleted`; each has `assistant`, `conversationId`, `turnId` |
 
 Every helper view (registry cards, `GET /helper`, `GET /command`) carries
 `origin`: `{kind, tag, label, file?, dir?, root?, plugin?}`, kind `own`,
@@ -722,6 +723,7 @@ Registered in `TileKinds.registerBuiltIns()`. `*` marks a card-stack index
 | `luca-chat-services` | `luca://<project>/chat-services` (`Space C`) | `Tiles/Workbench/ChatServicesContent.swift`, shapes in `Projects/WorkbenchChatServices.swift`: the chat servers the host runs for the project, each with its URL, WebSocket URL, assistants, isolation, token mark and live counts. `s` starts one (the palette asks the assistants as a pick list that stays up, the default, then a review list where a row changes the port, token or isolation), `x` stops, `c` copies the URL, `w` the WebSocket URL, `e` opens its example chat page as a page tile beside the tile (`:example [port \| key]`), `Enter` shows its sessions (read again on each `chat-services` frame and every 3 s). `:start [assistants…] [default=] [port=] [token=] [isolation=]`, `:stop [port \| key \| all]`, `:copy [ws]`, `:sessions [port \| key]`. Tests: `test/workbench-chat-services.test.ts`, `ChatServicesTests.swift` |
 | `luca-console` | `luca://<project>/console[/<session>]?run=<code>` (`Space e`) | `Tiles/Workbench/ConsoleContent.swift` (model, transcript, docs pane), `ConsoleAssist.swift` (what the list shows, when `Enter` runs; pure), `ConsoleInput.swift` (the `NSTextView` input), `ConsoleDocViews.swift` (`DocCardView`, the list, the signature strip) |
 | `luca-command` | `luca://<project>/command/<id>?<field>=<value>` (`Space x`) | `Tiles/Workbench/CommandContent.swift` |
+| `luca-run` | `luca://<project>/run/<runId>` (a chat's `startRun` with `show` or `longRunning`) | `Tiles/Workbench/RunContent.swift` |
 | `luca-change` | `luca://<project>/change?route=borrow&op=copy\|borrow\|unborrow&…` | `Tiles/Workbench/ChangeContent.swift`, `ChangePreview.swift` |
 | `luca-plugins` | `luca://<project>/plugins` (`Space b`) | `Tiles/Workbench/PluginsContent.swift` |
 | `luca-endpoints` | `luca://<project>/endpoints` (`Space h`) | `Tiles/Workbench/EndpointsContent.swift` |
@@ -1042,7 +1044,7 @@ the tile only shows the page and takes screenshots. lucaArchitect's guide is
   has no `|`: one rule per host. Frames go through `CanvasLockdown.allows`.
 - **Chat assistants** get `createCanvas`, `canvasEval`, `canvasSnapshot`,
   `canvasEvents`, `listCanvases`, `resetCanvas` from the host
-  (`ChatSessions.extraTools`). A snapshot is a tool result `images` entry,
+  (`ChatSessions.extraTools`), next to the run tools (see Runs). A snapshot is a tool result `images` entry,
   so the model sees it. An assistant on Claude Code or Codex (named, or the
   machine's `default:` that `luca setup` asks about) never sees in-process
   tools: it gets the host's `/mcp/canvas` MCP server instead (its own bearer
@@ -1059,6 +1061,38 @@ the tile only shows the page and takes screenshots. lucaArchitect's guide is
   loads fresh; a page that only reconnects keeps its drawing.
 - Keys: `i` every key to the page, `r` reload (replays), `R` restart host,
   `+` `-` `0` zoom (every canvas has the same level, see Zoom).
+
+## Runs
+
+A chat assistant starts, reads and stops shell commands as runs of the
+host (`src/workbench/run-tools.ts`, tests `test/workbench-run-tools.test.ts`;
+Swift `RunContent`, `RunTileTests`). The terminal tile is not part of it:
+it stays walled off from the host.
+
+- **Tools**: `startRun({command, cwd?, show?, longRunning?})` runs `bash -c
+  <command>` in the project folder (a relative `cwd` resolves against it)
+  through `CommandRuns.startShell` and answers `{runId}` at once.
+  `readRun({runId, since?, waitMs?})` answers the status, exit code and
+  the output after `since` (`next` is the seq for the next read; at most
+  20 000 characters, `more: true` when there is more; `waitMs` up to 60 s
+  waits for the exit). `stopRun({runId})` is `POST /runs/<id>/stop`.
+  `listRuns()` lists them. These are the same runs as `GET /runs/<id>`.
+- **Where**: native assistants get them with the canvas tools
+  (`ChatSessions.extraTools`, `mergeTools`); coding agents get them on the
+  same `/mcp/canvas` server (`Canvases.moreTools`).
+- **Tile rule**: a run opens as a tile only when the human asked to see it
+  (`show: true`) or it does not exit by itself, a foreground server or a
+  watcher (`longRunning: true`). Then the host sends `run-open` tagged with
+  the chat's `conversationId`, and `ProjectHub` opens
+  `luca://<project>/run/<runId>` grouped with that chat
+  (`Shell.showBesideChat`, the canvas placement; simple mode does not swap
+  it for the canvas). Every other run is headless: the model reads it.
+- **The tile starts nothing.** `RunContent` reads `GET /runs/<id>`, follows
+  that run's `run-output` / `run-exit` frames (`RunTranscript`, a missed
+  seq reads the run again) and `Ctrl-c` (`lucaRun.stop`, `:stop`) stops it.
+  `r` reads it again, `R` restarts the host. Closing the tile leaves the
+  run going: the assistant owns it. A run the host no longer keeps (a
+  restart, or past the last 20 finished) says so.
 
 ## The chat example page
 

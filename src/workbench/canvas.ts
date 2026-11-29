@@ -454,6 +454,11 @@ export class Canvases {
 	 * (Claude Code, Codex) an assistant runs on. It opens that route only.
 	 */
 	readonly mcpToken: string
+	/**
+	 * More host tools the `/mcp/canvas` server gives a coding agent, next to
+	 * the canvas tools (the run tools). Set before the first MCP request.
+	 */
+	moreTools?: (chat?: string) => { schemas: Record<string, any>; handlers: Record<string, any> }
 
 	constructor(
 		private container: any,
@@ -492,7 +497,10 @@ export class Canvases {
 		if (handle) return handle
 		handle = (async () => {
 			const mcp = this.container.server('mcp', { serverName: 'luca-canvas', serverVersion: this.opts.lucaVersion })
-			const { schemas, handlers } = this.toTools({ chat: chat || undefined })
+			const own = this.toTools({ chat: chat || undefined })
+			const more = this.moreTools?.(chat || undefined)
+			const schemas = { ...own.schemas, ...more?.schemas }
+			const handlers = { ...own.handlers, ...more?.handlers }
 			for (const [name, schema] of Object.entries(schemas)) {
 				mcp.tool(name, {
 					description: (schema as any).description || name,

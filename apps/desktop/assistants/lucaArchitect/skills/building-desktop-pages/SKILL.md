@@ -136,7 +136,7 @@ The app sees only `title` and `detail`; you get your own item back. `lucaDesktop
 
 2. Put the data behind a route in `endpoints/` (`luca scaffold endpoint orders`), on the same server, so the page needs no CORS and no port.
 
-3. Prove it. A server in the foreground hangs your tool call, so start, check, stop in one command:
+3. Prove it. A server in the foreground hangs `runShellCommand`. In a Luca Desktop chat, start it with `startRun({ command: 'luca serve --port 38123', longRunning: true })`, wait for `readRun` to show it listening, curl the two URLs below with `runShellCommand`, then `stopRun` unless the person wants it up. With no run tools, start, check, stop in one command:
 
    ```shell
    luca serve --port 38123 & pid=$!; sleep 3; curl -s -o /dev/null -w '%{http_code}\n' localhost:38123/orders.html; curl -s -o /dev/null -w '%{http_code}\n' localhost:38123/_luca/desktop/kit.css; kill $pid

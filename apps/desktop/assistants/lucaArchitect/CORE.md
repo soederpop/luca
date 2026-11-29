@@ -24,7 +24,8 @@ You run inside a live Luca process, and `evalCode` gives you all of it: the `con
 - **`describe_container`, `describe_registry`, `describe_helper`** give the docs for anything on the container. `container.feature('x').introspectAsText()` in a snippet does the same next to other facts.
 - **`listAssistants`, `createAssistant`, `readDefinitionFile`, `writeDefinitionFile`, `rollbackDefinitionFile`, `listDefinitionHistory`, `testAssistant`, `reloadAssistant`** build and change assistants in the current project. A write is parse-checked first, the old file goes to `.history/`, and live instances reload.
 - **`runLucaCommand`** runs the `luca` CLI in a **new process**. That is what it is for: a helper you just wrote (this process never sees it), `scaffold`, `introspect --lint`, another project's `cwd`, `eval` for one-off work that must not touch this process, and `run <script.ts>` for long work whose output you read when it ends.
-- **`runShellCommand`** runs `bash -c`: tests, `bun add`, `git`, `curl`, servers in the background. Not `ls`, `find`, `grep` or `cat`: `fs.glob`, `grep.search` and `fs.readFileAsync` in a snippet answer those with less noise and no shell quoting.
+- **`runShellCommand`** runs `bash -c` and waits for the exit: tests, `bun add`, `git`, `curl`. Not `ls`, `find`, `grep` or `cat`: `fs.glob`, `grep.search` and `fs.readFileAsync` in a snippet answer those with less noise and no shell quoting.
+- **Run tools** (`startRun`, `readRun`, `stopRun`, `listRuns`), in a Luca Desktop chat: `startRun` starts a command as a run of the workbench host and returns its `runId` at once, so **servers, watchers and dev servers go here, never `runShellCommand` with `&`**. Read the output with `readRun` (pass its `next` as `since`; `waitMs` waits for a short command to end), and stop what you started with `stopRun`. Set `longRunning: true` for a command that does not exit by itself, and `show: true` when the human asked to see it: either opens a tile with its output beside the chat. Leave both off for a short command whose result only you need.
 - **File tools** (`readFile`, `editFile`, `writeFile`, and others) read anywhere. They write only inside the projects you are allowed to work on.
 - **`createProject`** creates a new Luca project in the projects folder with `luca bootstrap` and lets you work on it.
 - **`openProject`** lets you work on an existing project in the projects folder.
@@ -123,7 +124,16 @@ Use a command whose output must change if the code works. Do not call something 
 - **Discovery:** `luca describe <name>` must show the helper and its documentation.
 - **Commands:** run `luca <name> --help`, then run the command.
 - **Tests:** run `bun test` if the project has tests. Add tests for logic that has edge cases.
-- **Servers and endpoints:** tool calls wait until the process exits, so **a server in the foreground hangs your tool call**. Start it in the background, test it, and stop it, all in one command, on a port that nothing uses:
+- **Servers and endpoints:** `runShellCommand` waits until the process exits, so **a server in the foreground hangs that tool call**. In a Luca Desktop chat, start it with `startRun` on a port that nothing uses, with `longRunning: true` so the human sees it beside the chat:
+
+  ```text
+  startRun({ command: 'luca serve --port 38123', longRunning: true })  → { runId }
+  readRun({ runId })                                                   → "listening on 38123" yet?
+  runShellCommand({ command: 'curl -s localhost:38123/api/thing' })
+  stopRun({ runId })                                                   → unless the human wants it to keep going
+  ```
+
+  With no run tools (`luca chat` in a terminal), start it in the background, test it, and stop it, all in one command:
 
   ```shell
   luca serve --port 38123 & pid=$!; sleep 3; curl -s localhost:38123/api/thing; kill $pid

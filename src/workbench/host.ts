@@ -16,6 +16,7 @@ import { ChatServiceControl } from './chat-services.js'
 import { AiEnvironment } from './ai.js'
 import { FirstRun } from './first-run.js'
 import { CommandRuns, buildArgs } from './runs.js'
+import { runTools, mergeTools } from './run-tools.js'
 import { OriginIndex } from './origins.js'
 import { planCopy, planBorrow, planUnborrow, applyPlan } from './borrow.js'
 import { pluginsView, planPlugin } from './plugins.js'
@@ -191,7 +192,16 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	const chatServices = new ChatServiceControl(container, (frame) => broadcast(frame))
 	const tools = new ToolIndex(container)
 	const canvases = new Canvases(container, (frame) => broadcast(frame), { lucaVersion, port: () => boundPort })
-	chats.extraTools = (conversationId) => canvases.toTools({ chat: conversationId })
+	// The run tools: a chat starts, reads and stops shell commands as host runs.
+	const fsFeature = container.feature('fs')
+	const runToolsFor = (chat?: string) => runTools(runs, (frame) => broadcast(frame), {
+		chat,
+		projectDir: String(container.cwd),
+		resolve: (...parts) => container.paths.resolve(...parts),
+		isDirectory: (p) => { try { return fsFeature.isDirectory(p) } catch { return false } },
+	})
+	canvases.moreTools = runToolsFor
+	chats.extraTools = (conversationId) => mergeTools(canvases.toTools({ chat: conversationId }), runToolsFor(conversationId))
 	chats.turnNote = (conversationId) => canvases.turnNote(conversationId)
 	chats.agentMcpServers = (conversationId) => canvases.agentMcpServers(conversationId)
 	chats.chatMcpUrl = (key) => `http://127.0.0.1:${boundPort}/mcp/chat/${key}`
@@ -447,6 +457,10 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 			const missing = view.fields.filter((f) => f.required && f.type !== 'boolean' && (values[f.name] === undefined || String(values[f.name]).trim() === ''))
 			if (missing.length) return sendJson(res, 400, { error: `required: ${missing.map((f) => f.name).join(', ')}` })
 			return sendJson(res, 200, runs.start(view.id, buildArgs(view.fields, values)))
+		}
+
+		if (method === 'GET' && seg[0] === 'runs' && seg.length === 1) {
+			return sendJson(res, 200, { runs: runs.list().map(({ chunks, ...rest }) => rest) })
 		}
 
 		if (method === 'GET' && seg[0] === 'runs' && seg.length === 2) {

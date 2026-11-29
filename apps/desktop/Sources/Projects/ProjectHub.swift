@@ -39,7 +39,8 @@ final class ProjectHub: ObservableObject {
     @Published private(set) var clientRevision: [String: Int] = [:]
 
     private var clients: [String: WorkbenchClient] = [:]
-    /// Each host's `canvas-open` frames: an assistant made or used a canvas.
+    /// Each host's `canvas-open` and `run-open` frames: an assistant made or
+    /// used a canvas, or started a run the human should see.
     /// On the portfolio host, also lucaPortfolio's copies to review.
     private var canvasWatch: [String: AnyCancellable] = [:]
     private var processes: [String: WorkbenchHostProcess] = [:]
@@ -234,10 +235,13 @@ final class ProjectHub: ObservableObject {
                 client.connect()
                 self.clients[id] = client
                 self.canvasWatch[id] = client.events
-                    .filter { $0.type == "canvas-open" || (id == PortfolioProject.id && $0.type == "event") }
+                    .filter { $0.type == "canvas-open" || $0.type == "run-open" || (id == PortfolioProject.id && $0.type == "event") }
                     .receive(on: DispatchQueue.main)
                     .sink { event in
                         if let review = PortfolioReview(event: event) { return Shell.shared.showReview(review) }
+                        if event.type == "run-open", let runId = event.runId {
+                            return Shell.shared.showBesideChat(RunContent.address(project: id, runId: runId), chat: event.conversationId)
+                        }
                         guard event.type == "canvas-open", let canvas = event.id else { return }
                         Shell.shared.showCanvas(CanvasContent.address(project: id, id: canvas), chat: event.conversationId)
                     }

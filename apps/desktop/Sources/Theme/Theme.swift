@@ -41,7 +41,7 @@ enum Theme {
         switch kind {
         case "luca-registry", "luca-helper", "luca-change": return WorkbenchStyle.thingColor("features")
         case "luca-plugins": return WorkbenchStyle.thingColor("plugins")
-        case "luca-command": return WorkbenchStyle.thingColor("commands")
+        case "luca-command", "luca-run": return WorkbenchStyle.thingColor("commands")
         case "luca-endpoints", "luca-request", "luca-page": return WorkbenchStyle.thingColor("endpoints")
         case "luca-servers": return WorkbenchStyle.thingColor("servers")
         case "luca-docs", "luca-models", "luca-doc", "luca-contentbase": return WorkbenchStyle.thingColor("docs")

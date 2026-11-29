@@ -94,6 +94,9 @@ enum CommandCatalog {
             CommandVerb(name: "run", summary: "run the command"),
             CommandVerb(name: "stop", summary: "stop the run"),
         ],
+        "luca-run": [
+            CommandVerb(name: "stop", summary: "stop the run"),
+        ],
         "luca-servers": [
             CommandVerb(name: "start", args: "<server> [options]", summary: "start a server"),
             CommandVerb(name: "stop", args: "[all]", summary: "stop the server in focus, or all"),

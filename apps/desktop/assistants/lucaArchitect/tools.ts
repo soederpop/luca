@@ -24,7 +24,7 @@ export const schemas = {
 			'The folder to run in. Defaults to the current project. Must be inside the current project or a project from createProject or openProject.'
 		),
 	}).describe(
-		'Run a bash command and return stdout, stderr, and the exit code. It does not block the process while it runs, but the call waits for the command to exit: start a server with `&`, test it, and kill it in the same command. Use `luca` tools for luca work and file tools for editing files. Ask the human before anything that installs system-wide software or deletes work you did not create.'
+		'Run a bash command and return stdout, stderr, and the exit code. It does not block the process while it runs, but the call waits for the command to exit. For a server or a watcher, use startRun when you have it (a Luca Desktop chat); else start it with `&`, test it, and kill it in the same command. Use `luca` tools for luca work and file tools for editing files. Ask the human before anything that installs system-wide software or deletes work you did not create.'
 	),
 
 	createProject: z.object({

@@ -108,6 +108,7 @@ enum TileKinds {
         register(HelperContent.kind)
         register(ConsoleContent.kind)
         register(CommandContent.kind)
+        register(RunContent.kind)
         register(ChangeContent.kind)
         register(PluginsContent.kind)
         register(EndpointsContent.kind)
