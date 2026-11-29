@@ -191,6 +191,8 @@ export class Command<
 	static override eventsSchema = CommandEventsSchema
 
 	static commandDescription: string = ''
+	/** True for a command people do not run by hand. It still dispatches; `luca` and `luca help` leave it out of the list. */
+	static hidden: boolean = false
 	static argsSchema: z.ZodType = CommandOptionsSchema
 	static positionals: PositionalSpec[] = []
 
@@ -593,6 +595,8 @@ export class CommandsRegistry extends Registry<Command<any>> {
 			positionals?: PositionalSpec[]
 			subcommands?: Record<string, SubcommandSpec>
 			examples?: CommandExample[]
+			/** Leave the command out of the `luca` command list. It still runs. */
+			hidden?: boolean
 			handler: CommandHandler<T>
 		},
 	) {
@@ -609,6 +613,7 @@ export class CommandsRegistry extends Registry<Command<any>> {
 			name,
 			'commands',
 		) as any
+		if (opts.hidden) CommandClass.hidden = true
 
 		return this.register(name, CommandClass)
 	}

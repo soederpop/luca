@@ -216,6 +216,8 @@ export async function bundleCommand(
 	if (assistants.length > 0) {
 		builtins.add('chat')
 		builtins.add('assistant')
+		// Child half of `isolation: 'process'`: the binary re-runs itself with it.
+		builtins.add('assistant-host')
 	}
 	for (const builtin of builtins) {
 		if (!container.commands.has(builtin)) {

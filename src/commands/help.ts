@@ -305,7 +305,7 @@ export default async function help(_options: z.infer<typeof argsSchema>, context
 		console.log()
 		console.log(c.white('  Usage: ') + c.cyan(binaryName) + c.dim(' <command|file> [options]'))
 		console.log()
-		const allNames = (container.commands.available as string[]).filter((n: string) => n !== 'help')
+		const allNames = (container.commands.available as string[]).filter((n: string) => n !== 'help' && !(container.commands.lookup(n) as any)?.hidden)
 		const maxNameLen = Math.max(...allNames.map((n: string) => n.length)) + 2
 
 		const sources = (container as any)._commandSources as

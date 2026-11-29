@@ -8,6 +8,7 @@ import type { InterceptorFn, InterceptorPoint, InterceptorPoints } from '../lib/
 import hashObject from '../../hash-object.js'
 import { deepMergeOptions } from '../lib/merge-options.js'
 import type { Helper } from '../../helper.js'
+import { RemoteAssistant, ISOLATION_OPTION_KEYS, type AssistantIsolation, type RemoteAssistantProcessOptions } from '../lib/remote-assistant.js'
 
 declare module 'luca/feature' {
 	interface AvailableFeatures {
@@ -73,6 +74,13 @@ export const AssistantsManagerEventsSchema = FeatureEventsSchema.extend({
 const RESERVED_OVERRIDE_KEYS = new Set(['disabled'])
 
 /**
+ * Option keys that say where and how an assistant's process runs
+ * (`isolation`, `hangTimeoutMs`, ...). Valid in `create()` options and in
+ * `assistants/options.yml`; consumed by the manager, never passed to the assistant.
+ */
+const ISOLATION_KEYS = new Set<string>(ISOLATION_OPTION_KEYS)
+
+/**
  * Top-level keys in `assistants/options.yml` that are sections, not assistant
  * names. `defaults` merges into every assistant; `providers` is consumed by
  * `modelProviders` (see `luca describe modelProviders`).
@@ -125,7 +133,9 @@ export const AssistantsManagerStateSchema = FeatureStateSchema.extend({
 	workspaceHooksPath: z.string().nullable().describe('Absolute path to the loaded assistants/hooks.ts, or null if none'),
 })
 
-export const AssistantsManagerOptionsSchema = FeatureOptionsSchema.extend({})
+export const AssistantsManagerOptionsSchema = FeatureOptionsSchema.extend({
+	defaultIsolation: z.enum(['inline', 'process']).default('inline').describe("Where create() runs an assistant when the call does not say: 'inline' (this process) or 'process' (its own child process). A per-create `isolation` option wins"),
+})
 
 export type AssistantsManagerState = z.infer<typeof AssistantsManagerStateSchema>
 export type AssistantsManagerOptions = z.infer<typeof AssistantsManagerOptionsSchema>
@@ -637,7 +647,7 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 		for (const [section, overrides] of Object.entries(map)) {
 			if (RESERVED_OVERRIDE_KEYS.has(section) || section === 'providers') continue
 			if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) continue
-			const stripped = Object.keys(overrides).filter((k) => !declared.has(k) && !RESERVED_OVERRIDE_KEYS.has(k))
+			const stripped = Object.keys(overrides).filter((k) => !declared.has(k) && !RESERVED_OVERRIDE_KEYS.has(k) && !ISOLATION_KEYS.has(k))
 			if (!stripped.length) continue
 			console.warn(
 				`[assistantsManager] assistants/options.yml → ${section}: unknown option${stripped.length > 1 ? 's' : ''} ` +
@@ -769,17 +779,42 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 	 * The assistant is configured with the discovered folder path. Any additional
 	 * options are merged in.
 	 *
+	 * Pass `isolation: 'process'` (or set the manager option `defaultIsolation`)
+	 * to run the assistant in its own child process. A tool that blocks or a
+	 * crash then cannot freeze this process: the child is watched by a
+	 * heartbeat, killed after `hangTimeoutMs` of silence (default 30000), and
+	 * started again on the next call with its thread, tools, prompt extensions,
+	 * interceptors and model settings. The returned object is a RemoteAssistant
+	 * with the same working surface; its getters (`messages`, `tools`,
+	 * `routing`, ...) are snapshots. In this mode every option must be JSON —
+	 * a function or class instance throws and names the option — and the child
+	 * must be able to find the assistant itself: a folder assistant, or a
+	 * factory registered at boot (luca.cli.ts or a plugin), not one registered
+	 * only in this process. `idleStopMs` stops the child while nothing uses it (default off) and
+	 * starts it again on the next call. Other process settings: `spawnTimeoutMs`,
+	 * `bridgeTimeoutMs`, `stopTimeoutMs`, `forwardOutput`, `muteEvents`,
+	 * `launcher`, `env`.
+	 *
 	 * @param {string} name - The assistant name (must match a registered factory or discovered entry)
-	 * @param {Record<string, any>} options - Additional options to pass to the Assistant constructor
-	 * @returns {Assistant} The created assistant instance
+	 * @param {Record<string, any>} options - Additional options to pass to the Assistant constructor, plus `isolation` and its process settings
+	 * @returns {Assistant} The created assistant instance (a RemoteAssistant when isolation is 'process')
 	 * @throws {Error} If the name is not found among registered factories or discovered assistants
+	 * @throws {AssistantIsolationOptionError} If isolation is 'process' and an option cannot be sent to the child
 	 *
 	 * @example
 	 * ```typescript
 	 * const assistant = manager.create('chief-of-staff', { model: 'gpt-4.1' })
+	 *
+	 * // In its own process: a blocking tool cannot freeze this one
+	 * const isolated = manager.create('researcher', { isolation: 'process', hangTimeoutMs: 15000 })
+	 * isolated.on('unresponsive', ({ pid }) => console.warn(`researcher ${pid} hung and was killed`))
+	 * const answer = await isolated.ask('Summarize the repo')
+	 * await isolated.stop()
 	 * ```
 	 */
-	create(name: string, options: Record<string, any> = {}): Assistant {
+	create(name: string, options: Record<string, any> & { isolation: 'process' } & RemoteAssistantProcessOptions): RemoteAssistant
+	create(name: string, options?: Record<string, any>): Assistant
+	create(name: string, options: Record<string, any> = {}): Assistant | RemoteAssistant {
 		// Workspace overrides sit below explicit call-site options, which win.
 		let merged = deepMergeOptions(this.overridesFor(name), options)
 
@@ -797,20 +832,42 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 			}
 		}
 
+		// Process settings are the manager's to consume; the assistant never sees them.
+		const processOptions: Record<string, any> = {}
+		const assistantOptions: Record<string, any> = {}
+		for (const [key, value] of Object.entries(merged)) {
+			if (ISOLATION_KEYS.has(key)) processOptions[key] = value
+			else assistantOptions[key] = value
+		}
+		const isolation = (processOptions.isolation ?? (this.options as any).defaultIsolation ?? 'inline') as AssistantIsolation
+		if (isolation !== 'inline' && isolation !== 'process') {
+			throw new Error(`Unknown isolation "${isolation}" for assistant "${name}". Use 'inline' or 'process'.`)
+		}
+
 		let instance: Assistant
 
-		// Check registered factories first
-		const factory = this.factories[name]
-		if (factory) {
-			instance = factory(merged)
-		} else {
-			const entry = this.get(name)
-			if (!entry) {
+		if (isolation === 'process') {
+			if (!this.factories[name] && !this.get(name)) {
 				throw new Error(
 					`Assistant "${name}" not found. Available assistants: ${this.available.join(', ') || '(none — run discover() first)'}`
 				)
 			}
-			instance = this.container.feature('assistant', deepMergeOptions({ folder: entry.folder }, merged))
+			const { isolation: _isolation, ...processSettings } = processOptions
+			// The proxy has the working surface of an Assistant; callers and hooks
+			// use it the same way. See RemoteAssistant for what is a snapshot.
+			const remote = new RemoteAssistant(this.container, {
+				...(processSettings as RemoteAssistantProcessOptions),
+				name,
+				options: assistantOptions,
+			})
+			// Looked up at call time, so a service exposed later is found too.
+			remote.serviceResolver = (service) => this._isolatedServices.get(service)
+			instance = remote as unknown as Assistant
+		} else {
+			// Inline keeps every other key as given: a registered factory may use
+			// option names that only mean something to the process path.
+			const { isolation: _isolation, ...inlineOptions } = merged
+			instance = this.createUnmanaged(name, inlineOptions)
 		}
 
 		this._bindAssistant(instance)
@@ -828,6 +885,61 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 
 		this.emit('assistantCreated', name, instance)
 		return instance
+	}
+
+	private _isolatedServices = new Map<string, (...args: any[]) => any>()
+
+	/**
+	 * Give every process-isolated assistant this manager creates a function
+	 * that runs in THIS process. Code in an assistant's child process (a tool
+	 * in tools.ts, a hook) calls it with
+	 * `container.context.assistantHost.call(name, ...args)`. Arguments and the
+	 * result must be JSON. A service one assistant exposed itself
+	 * (`assistant.expose(name, fn)`) wins over one of the same name here.
+	 *
+	 * @param {string} name - The service name the child calls
+	 * @param {Function} fn - The function to run in this process; may be async
+	 * @returns {this}
+	 *
+	 * @example
+	 * ```typescript
+	 * manager.exposeToIsolated('postToChat', async ({ threadId, text }) => {
+	 *   chat.wake(sessionIdFor(threadId), text, 'background-job')
+	 *   return { ok: true }
+	 * })
+	 * // In assistants/<name>/tools.ts, which runs in the child process:
+	 * // await container.context.assistantHost?.call('postToChat', { threadId, text: 'Done' })
+	 * ```
+	 */
+	exposeToIsolated(name: string, fn: (...args: any[]) => any): this {
+		if (!name || typeof fn !== 'function') throw new Error('exposeToIsolated(name, fn) needs a name and a function')
+		this._isolatedServices.set(name, fn)
+		return this
+	}
+
+	/**
+	 * Build an in-process assistant from fully resolved options and nothing
+	 * more: no workspace overrides, no creation hooks, no manager interceptors,
+	 * no event bridge, and the instance is not tracked. `create()` uses it for
+	 * the inline path; the `assistant-host` child uses it because the parent
+	 * process already did all of those things on its side.
+	 *
+	 * @param {string} name - A registered factory id or a discovered assistant name
+	 * @param {Record<string, any>} options - Final assistant options
+	 * @returns {Assistant} The new assistant
+	 * @throws {Error} If the name is not found among registered factories or discovered assistants
+	 */
+	createUnmanaged(name: string, options: Record<string, any> = {}): Assistant {
+		const factory = this.factories[name]
+		if (factory) return factory(options)
+
+		const entry = this.get(name)
+		if (!entry) {
+			throw new Error(
+				`Assistant "${name}" not found. Available assistants: ${this.available.join(', ') || '(none — run discover() first)'}`
+			)
+		}
+		return this.container.feature('assistant', deepMergeOptions({ folder: entry.folder }, options))
 	}
 
 	/**
