@@ -119,7 +119,7 @@ private struct KeyBadge: ViewModifier {
     @EnvironmentObject private var shell: Shell
 
     func body(content: Content) -> some View {
-        let label = shell.keysView ? keymap.map.keyLabel(for: action) : nil
+        let label = shell.showsKeys ? keymap.map.keyLabel(for: action) : nil
         if leading {
             // In a row at a window edge (the header), beside the control.
             HStack(spacing: KitTokens.Space.s2) {
@@ -181,7 +181,7 @@ struct BoundKey: View {
     @EnvironmentObject private var shell: Shell
 
     var body: some View {
-        if !withKeysView || shell.keysView, let label = keymap.map.keyLabel(for: action) {
+        if !withKeysView || shell.showsKeys, let label = keymap.map.keyLabel(for: action) {
             KeyCap(label, small: true, tint: tint)
         }
     }

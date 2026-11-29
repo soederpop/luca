@@ -74,6 +74,41 @@ bundle: copy `portfolio/` there by hand).
 - Test the feature with `luca eval` in `portfolio/`; pass
   `{configFile}` to scan scratch roots. Swift: `BundledPortfolioTests`.
 
+## Simple mode
+
+One chat and its canvas, for a person who should not have to learn the
+keys (`Shell+Simple.swift`). `:simple [on|off]`, View > Simple Mode, or
+action `app.simple`.
+
+- **It belongs to one workspace**: the one that holds `Shell.simpleChat`
+  (a chat tile's id, kept in `state.json` as `simple`). `Shell.simple` is
+  true only while that workspace is in view; every other workspace is the
+  full workbench. Closing the chat ends it.
+- **Entering**: a chat in focus becomes the simple chat and moves, with
+  its group, to the first empty workspace (unless it is already alone).
+  Else a new chat opens there with `SimpleMode.assistant` (lucaArchitect,
+  else the project's only assistant, else the palette asks). The
+  workspace is organized, so the chat fills the screen and its canvas
+  takes the right half.
+- **What goes away**: the keys panel and key strip (`Shell.showsKeys`,
+  which every view reads, never `keysView`), the chat's settings strip
+  and conversation id, tool output (one line per call). The status line
+  is `StatusLineView.simpleBar`: the project, the last note, "New chat"
+  and "Full workbench".
+- **Keys** (`SimpleKeys.route`, pure, `SimpleModeTests`): in Normal mode
+  on the chat a letter never runs a tile key or the leader; the message
+  box takes the keyboard and the same key lands in it
+  (`giveKeyboardToMessageBox`, checked by hand only: a quiet run has no
+  text field). `Enter` focuses the box, `Esc` stops a reply and never
+  leaves the box, `Mod`, `Cmd` and `Ctrl` keys stay with the router, and
+  on a canvas the page gets the key. So `:` is not there: leave with the
+  bar's button or the menu.
+- **One canvas**: a second `canvas-open` for the simple chat takes the
+  first canvas tile's place (`replaceSimpleCanvas`); the old canvas stays
+  on the host.
+- Not built: simple mode on first launch, a project made for a user who
+  has none, past conversations.
+
 ## Canvases
 
 An assistant's canvas opens **grouped with the chat that asked**, on that
@@ -213,7 +248,7 @@ owner colors). Colors are kit tokens only, so every theme (`Space T`) and
 All in `src/workbench/` (`host.ts` routes and socket, `views.ts`
 shapes, `console.ts` console sessions and result trees, `runs.ts` command
 children, `origins.ts`, `borrow.ts`, `plugins.ts`, `cli-file.ts`,
-`changes.ts`, `endpoints.ts`, `docs.ts` and `chat.ts`, `models.ts` for the contentbase tile, `files.ts`, `tools.ts`), tests in `test/workbench*.test.ts`. Every shape is drawn as
+`changes.ts`, `endpoints.ts`, `servers.ts`, `chat-services.ts`, `docs.ts` and `chat.ts`, `models.ts` for the contentbase tile, `files.ts`, `tools.ts`), tests in `test/workbench*.test.ts`. Every shape is drawn as
 sent: the host does the display work (signatures, pretty JSON, notes).
 
 | Route | Answer |
@@ -238,6 +273,10 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `GET /servers` | `{kinds, instances, text}` (`src/workbench/servers.ts`). `kinds` are the `servers` registry: `{id, title, summary, options, optionsHint, address, running, origin?}`. `instances` are the ones the workbench started plus any the project's own code has listening: `{key, id, title, status, port, host, url, by, optionsText, state, error}`; `status` is `starting`, `listening`, `stopped` or `failed`; `by` is `workbench` or `project` |
 | `POST /servers/start` | `{id, options}`. `options` is what was typed: empty, a port, `name=value` pairs or a JSON object (`parseServerOptions`). Makes a fresh instance in the host's container (`cached: false`) and starts it; answers at once with `{instance}` and a `servers` frame follows each change. Host defaults to `127.0.0.1`; with no port it takes the first free one from the server's default. `mcp` is always `transport=http`: stdio is the host's line to the app |
 | `POST /servers/<key>/stop` | Stop that instance (a failed one is only cleared). Every instance the workbench started stops when the host closes |
+| `GET /chat-services` | `{instances, isolations, defaultIsolation, notice, text}` (`src/workbench/chat-services.ts`): the chat servers (`container.server('chatService')`) the workbench started. An instance: `{key, title, status, port, host, url, wsUrl, healthUrl, assistants, defaultAssistant, isolation, hasToken, sessions, connections, runningTurns, error, startedAt}`; `url` is `http://127.0.0.1:<port>` (a chatService client's `baseURL`), `wsUrl` `ws://127.0.0.1:<port>/api/chat/ws`; `status` as for servers. A token's value is never in an answer. `notice` is one line when this luca's chat server lacks the `assistants` or `isolation` option |
+| `POST /chat-services/start` | `{assistants, defaultAssistant?, port?, token?, isolation?}` (`readChatServiceStart`). `assistants` are names the project has (an array, or text split by commas or spaces), at least one; the default is one of them (the first); `isolation` is `process` (default) or `inline`. Makes a fresh instance on `127.0.0.1` with an express server of its own (the chat server's own one is cached by port, so a second instance on a port would get the first one's routes and token check) and passes `assistants` and `isolation` to it. Answers `{instance}` while it starts; a `chat-services` frame follows each change. With no port it takes the first free one from 4410 (`portAnswers` asks the port itself: `findOpenPort` does not see a listener on 127.0.0.1 only); starts run one after another. 400 for a bad body, 409 for a port another instance has; a port something else holds is a `failed` row |
+| `POST /chat-services/<key>/stop` | Stop that instance (`<key>` is its key or its port; a failed one is only cleared). Every instance stops when the host closes |
+| `GET /chat-services/<key>/sessions` | `{key, title, sessions, text}`: the sessions the instance holds now, `{sessionId, assistant, status idle/running, subscribers}` |
 | `GET /command/<id>` | `title`, `summary`, `badge`, `usage`, `examples`, `subcommands` (`name`, `args`, `description`, from `export const subcommands`; empty for most), `fields` (`name`, `flag`, `type` string/number/boolean/enum/array/unknown, `options`, `default` as text, `description`, `required`, `positional`, `position`); the last field `__extra__` (`extra: true`) is free text of more arguments |
 | `POST /command/<id>/run` | `{values: {name: text or bool}}`. The host builds the argv (`buildArgs`: positionals in order up to the first empty one, later ones as flags; booleans only when they differ from the default) and starts a child `luca <id> …` in the project folder, the way the host started (`childPrefix`: `bun /x/cli.ts`, or the compiled binary). 400 lists missing required fields. Answers the run (below) |
 | `GET /runs/<runId>` | `{runId, command, display, status, code, signal, stopped, statusText, ms, chunks [{seq, stream, text}], dropped}`. 1 MB of text per run, oldest chunks dropped; the last 20 finished runs are kept |
@@ -288,7 +327,7 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `GET /voice/engines` | `{engines, defaults}`: every speech engine (`voiceProviders.list()`: `id`, `kind` stt/tts, `label`, `engine`, `where`, `problem`) and the default spec of each kind |
 | `GET /voice/voices?tts=` | `{voices [{id, label}], error?}` of one text-to-speech engine |
 | `/voice` | `?assistant=&conversationId=` plus optional `stt`, `tts`, `voice`, `language`. The luca voice protocol (`src/voice/protocol.ts`): JSON control messages and binary PCM16 frames. Turns run through `ChatSessions.voiceTurn`, so `/ws` gets the same `chat-*` frames as a typed turn. Closes 1008 without a chat. See Voice |
-| `/ws` | `hello`, `subscribed`, and for attached helpers `state` (`text` = pretty state) and `event` (`name`, `text`, `at` ms) frames. For runs: `run-start` (`runId`, `display`), `run-output` (`runId`, `seq`, `stream` stdout/stderr/note, `text`, ANSI stripped), `run-exit` (`runId`, `code`, `signal`, `stopped`, `ms`, `text` = `exit 0 · 1.2 s`). `serve` (`serve` = the serve view) on every serve state change. Chat: `chat-start` (`text` = the user's message), `chat-delta` (`text` = the next piece), `chat-tool` (`tool` = `{id, name, argsText, status running/done/failed, resultText, ms}`, sent at start and at end with the same id), `chat-done` (`text`, `aborted`, `ms`), `chat-error` (`error`), `chat-reasoning` (`text` = the next piece of thinking, never saved), `chat-settings` (`settings`, `routing`, `modelText`, `title`), `chat-history` (`messages`), `chat-deleted`; each has `assistant`, `conversationId`, `turnId` |
+| `/ws` | `hello`, `subscribed`, and for attached helpers `state` (`text` = pretty state) and `event` (`name`, `text`, `at` ms) frames. For runs: `run-start` (`runId`, `display`), `run-output` (`runId`, `seq`, `stream` stdout/stderr/note, `text`, ANSI stripped), `run-exit` (`runId`, `code`, `signal`, `stopped`, `ms`, `text` = `exit 0 · 1.2 s`). `serve` (`serve` = the serve view) on every serve state change. `servers` and `chat-services` (no body: read the view again) when an instance of the servers tile or the chat services tile changes. Chat: `chat-start` (`text` = the user's message), `chat-delta` (`text` = the next piece), `chat-tool` (`tool` = `{id, name, argsText, status running/done/failed, resultText, ms}`, sent at start and at end with the same id), `chat-done` (`text`, `aborted`, `ms`), `chat-error` (`error`), `chat-reasoning` (`text` = the next piece of thinking, never saved), `chat-settings` (`settings`, `routing`, `modelText`, `title`), `chat-history` (`messages`), `chat-deleted`; each has `assistant`, `conversationId`, `turnId` |
 
 Every helper view (registry cards, `GET /helper`, `GET /command`) carries
 `origin`: `{kind, tag, label, file?, dir?, root?, plugin?}`, kind `own`,
@@ -620,6 +659,7 @@ Registered in `TileKinds.registerBuiltIns()`. `*` marks a card-stack index
 | `luca-helper` | `luca://<project>/helper/<registry>/<id>?view=docs\|source` | `Tiles/Workbench/HelperContent.swift` |
 | `luca-ai` | `luca://<project>/ai` (`Space a`) | `Tiles/Workbench/AiContent.swift`: coding agents, API keys, model providers, found servers, local models. `s` scans, `a` adds a found server as a provider (model, then which file), `k` sets a key (a hidden field; `PaletteController.ask(secret:)`), `c` checks the agents again, `x` opens `luca setup` for a missing local model (not run until `r`) |
 | `luca-servers` | `luca://<project>/servers` (`Space s`, `s` in the registry) | `Tiles/Workbench/ServersContent.swift`: running instances, then the registry's servers. `s` starts with defaults or stops, `S` asks for options, `Enter` opens an HTTP server as a page tile. `:start <id> [options]`, `:stop`, `:stop all` |
+| `luca-chat-services` | `luca://<project>/chat-services` (`Space C`) | `Tiles/Workbench/ChatServicesContent.swift`, shapes in `Projects/WorkbenchChatServices.swift`: the chat servers the host runs for the project, each with its URL, WebSocket URL, assistants, isolation, token mark and live counts. `s` starts one (the palette asks the assistants as a pick list that stays up, the default, then a review list where a row changes the port, token or isolation), `x` stops, `c` copies the URL, `w` the WebSocket URL, `Enter` shows its sessions (read again on each `chat-services` frame and every 3 s). `:start [assistants…] [default=] [port=] [token=] [isolation=]`, `:stop [port \| key \| all]`, `:copy [ws]`, `:sessions [port \| key]`. Tests: `test/workbench-chat-services.test.ts`, `ChatServicesTests.swift` |
 | `luca-console` | `luca://<project>/console[/<session>]?run=<code>` (`Space e`) | `Tiles/Workbench/ConsoleContent.swift` (model, transcript, docs pane), `ConsoleAssist.swift` (what the list shows, when `Enter` runs; pure), `ConsoleInput.swift` (the `NSTextView` input), `ConsoleDocViews.swift` (`DocCardView`, the list, the signature strip) |
 | `luca-command` | `luca://<project>/command/<id>?<field>=<value>` (`Space x`) | `Tiles/Workbench/CommandContent.swift` |
 | `luca-change` | `luca://<project>/change?route=borrow&op=copy\|borrow\|unborrow&…` | `Tiles/Workbench/ChangeContent.swift`, `ChangePreview.swift` |
@@ -647,7 +687,7 @@ Notes on the kinds:
 - Registry: `Space r` opens the focused tile's project, else the one
   project the workspace shows, else the palette asks (`ProjectPick`). `o`
   or a row in the project tile opens it; `?stack=` focuses that registry's
-  stack once, at load. Every project key (`Space o/r/e/x/b/h/d/D/c/n/t/f/g`)
+  stack once, at load. Every project key (`Space o/r/e/x/b/h/s/C/d/D/c/n/t/f/g`)
   picks the project the same way (`Shell.withProject`), and `Space w`.
 - Project: name, folder, Luca version, a Tools grid (each tool with its
   leader key) and the registries as stat cards in their kind colors.

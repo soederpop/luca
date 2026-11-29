@@ -142,6 +142,8 @@ extension Shell {
         let chat = asked
             ?? focusedId.flatMap { isChat($0) ? $0 : nil }
             ?? workspace.tiles.first(where: isChat)
+        // Simple mode keeps one canvas: the new one takes the old one's place.
+        if let chat, replaceSimpleCanvas(with: uri, chat: chat) { return }
         if let chat { open(uri, focus: false, near: chat, group: true, onTop: true) } else { open(uri, focus: false) }
     }
 

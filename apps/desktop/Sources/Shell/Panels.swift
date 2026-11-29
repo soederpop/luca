@@ -81,6 +81,56 @@ struct StatusLineView: View {
     private var palette: KitPalette { Theme.palette }
 
     var body: some View {
+        Group {
+            if shell.simple { simpleBar } else { fullBar }
+        }
+        .padding(.trailing, KitTokens.Space.s4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(palette.inset.color)
+        .overlay(alignment: .top) { Rectangle().fill(palette.border.color).frame(height: 1) }
+    }
+
+    /// Simple mode's bar: what is open, the last note, and the two things
+    /// a mouse can do here. No modes, no workspaces, no keys.
+    private var simpleBar: some View {
+        HStack(spacing: KitTokens.Space.s6) {
+            Text("SIMPLE")
+                .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs, weight: .bold))
+                .foregroundStyle(palette.accentOn.color)
+                .tracking(0.6)
+                .padding(.horizontal, KitTokens.Space.s5)
+                .frame(maxHeight: .infinity)
+                .background(palette.accent.color)
+            projects
+            Spacer(minLength: KitTokens.Space.s4)
+            if let message = shell.message {
+                Text(message)
+                    .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs))
+                    .foregroundStyle(palette.textBody.color)
+                    .lineLimit(1)
+            }
+            barButton("New chat", glyph: "plus.bubble", help: "Start a fresh conversation. The canvas stays.") { shell.simpleNewChat() }
+            barButton("Full workbench", glyph: "square.grid.2x2", help: "Leave simple mode: every tool, the keys and the workspaces.") { shell.leaveSimple() }
+        }
+    }
+
+    private func barButton(_ title: String, glyph: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: KitTokens.Space.s2) {
+                Image(systemName: glyph)
+                Text(title)
+            }
+            .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs, weight: .semibold))
+            .foregroundStyle(palette.accent.color)
+            .padding(.horizontal, KitTokens.Space.s4)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(palette.accent.color.opacity(0.12)))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private var fullBar: some View {
         HStack(spacing: KitTokens.Space.s6) {
             Text(shell.mode.label)
                 .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs, weight: .bold))
@@ -124,10 +174,6 @@ struct StatusLineView: View {
                     .foregroundStyle(Theme.palette.textFaint.color)
             }
         }
-        .padding(.trailing, KitTokens.Space.s4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(palette.inset.color)
-        .overlay(alignment: .top) { Rectangle().fill(palette.border.color).frame(height: 1) }
     }
 
     private var modeColor: Color {
@@ -227,7 +273,7 @@ final class KeysPanelController {
     static let reserved = width + margin
 
     func update() {
-        guard Shell.shared.keysView else { panel.orderOut(nil); return }
+        guard Shell.shared.showsKeys else { panel.orderOut(nil); return }
         guard let screen = NSScreen.screens.first else { return }
         // The full height beside the tiles, above the status line.
         let height = screen.visibleFrame.height - KitTokens.Layout.statusLine - Self.margin * 2

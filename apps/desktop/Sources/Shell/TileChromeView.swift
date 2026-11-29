@@ -25,7 +25,7 @@ struct TileChromeView: View {
             content.body
                 .id(content.webHost == nil ? theme.revision : -1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if shell.keysView {
+            if shell.showsKeys {
                 KeyStrip(kind: content.kindId, mode: focused ? shell.mode : .normal, ownsEscape: focused && content.passesEscape())
             }
         }

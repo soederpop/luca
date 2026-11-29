@@ -56,6 +56,7 @@ enum CommandCatalog {
         CommandVerb(name: "mode", args: "[organized | free]", summary: "the workspace's mode", choices: ["organized", "free"]),
         CommandVerb(name: "ws", aliases: ["workspace"], args: "<1-9>", summary: "go to a workspace"),
         CommandVerb(name: "solo", summary: "this tile alone"),
+        CommandVerb(name: "simple", args: "[on | off]", summary: "simple mode: one chat and its canvas, no keys to learn", choices: ["on", "off"]),
         CommandVerb(name: "blank", summary: "an empty slot"),
         CommandVerb(name: "q", aliases: ["close"], summary: "close this tile"),
         CommandVerb(name: "keys", summary: "the keys view"),
@@ -95,6 +96,12 @@ enum CommandCatalog {
         "luca-servers": [
             CommandVerb(name: "start", args: "<server> [options]", summary: "start a server"),
             CommandVerb(name: "stop", args: "[all]", summary: "stop the server in focus, or all"),
+        ],
+        "luca-chat-services": [
+            CommandVerb(name: "start", args: "[assistants…] [default=<name>] [port=<n>] [token=<text>] [isolation=inline|process]", summary: "start a chat service; with no words the palette asks"),
+            CommandVerb(name: "stop", args: "[port | key | all]", summary: "stop the chat service in focus, one by port or key, or all"),
+            CommandVerb(name: "copy", args: "[ws]", summary: "copy the URL of the one in focus, or its WebSocket URL", choices: ["ws"]),
+            CommandVerb(name: "sessions", args: "[port | key]", summary: "show or hide the live sessions of a chat service"),
         ],
         "luca-plugins": [
             CommandVerb(name: "plugin", args: "<on | off> <name>", summary: "turn a plugin on or off", choices: ["on", "off"]),

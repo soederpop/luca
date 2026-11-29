@@ -29,6 +29,8 @@ final class Shell: ObservableObject {
     @Published private(set) var whichKey: [(keys: String, label: String)] = []
     /// `Mod-g` was pressed: the next direction key picks the tile to group with.
     @Published private(set) var groupPending = false
+    /// The chat tile simple mode is built around (`Shell+Simple.swift`). Nil: simple mode is off.
+    @Published var simpleChat: UUID?
 
     let keymap = KeymapStore.shared
     let palette = PaletteModel()
@@ -60,6 +62,15 @@ final class Shell: ObservableObject {
 
     var focusedTile: Tile? { focusedId.flatMap { tiles[$0] } }
     var workspace: Workspace { workspaces[current] }
+    /// Simple mode is on screen: the workspace in view holds the simple chat.
+    var simple: Bool { isSimple(current) }
+    /// The keys view is drawn: it is on, and this is not the simple workspace.
+    var showsKeys: Bool { keysView && !simple }
+
+    func isSimple(_ index: Int) -> Bool {
+        guard let id = simpleChat else { return false }
+        return workspaces[index].tiles.contains(id)
+    }
 
     // MARK: - Opening and closing
 
@@ -170,6 +181,7 @@ final class Shell: ObservableObject {
         detachGroupWindows()
         attach(tile, frame: frame)
         workspaces[ws].replace(id, with: tile.id)
+        if simpleChat == id { simpleChat = tile.id }
         old.content.stop()
         old.controller?.close()
         old.controller = nil
@@ -192,6 +204,11 @@ final class Shell: ObservableObject {
         tiles[id] = nil
         letGo(tile.owner)
         workspaces[ws].remove(id)
+        // Simple mode ends with its chat.
+        if simpleChat == id {
+            simpleChat = nil
+            KeysPanelController.shared.update()
+        }
         if ws == current {
             applyLayout(animated: true)
             if let next = workspaces[ws].focused, visibleTiles.contains(next) { focusTile(next) }
@@ -371,7 +388,7 @@ final class Shell: ObservableObject {
             area.size.height -= KitTokens.Layout.statusLine
             // The keys panel sits on the right of this screen: tile beside it,
             // not under it.
-            if keysView { area.size.width -= KeysPanelController.reserved }
+            if keysView, !isSimple(index) { area.size.width -= KeysPanelController.reserved }
         }
         return area
     }
@@ -515,6 +532,8 @@ final class Shell: ObservableObject {
         guard index != current, workspaces.indices.contains(index) else { return }
         current = index
         applyLayout(animated: false)
+        // The keys panel is away on the simple workspace only.
+        KeysPanelController.shared.update()
         if let id = workspaces[index].focused ?? visibleTiles.first, tiles[id] != nil {
             focusedId = id
             AppFocus.activate()
@@ -527,7 +546,7 @@ final class Shell: ObservableObject {
     }
 
     /// Send a tile, with its group, to another workspace. The group stays a group.
-    private func send(_ id: UUID, to index: Int) {
+    func send(_ id: UUID, to index: Int) {
         guard index != current, workspaces[current].frames[id] != nil else { return }
         let members = workspaces[current].members(of: id)
         for m in members {
@@ -618,6 +637,7 @@ final class Shell: ObservableObject {
     }
 
     func toggleKeysView() {
+        if simple { return flash("Simple mode has no keys view. \"Full workbench\" below brings it back") }
         keysView.toggle()
         KeysPanelController.shared.update()
         applyLayout(animated: true)
@@ -703,6 +723,9 @@ final class Shell: ObservableObject {
             lastKey = LastKey(keys: stroke.display(modSymbol: keymap.map.modSymbol), label: key.label)
             return true
         }
+
+        // Simple mode has no single-letter keys: typing goes to the message box.
+        if simple, let used = handleSimple(stroke, characters: event.characters) { return used }
 
         let kind = focusedTile?.content.kindId
         let result = router.route(stroke, kind: kind)
@@ -800,6 +823,7 @@ final class Shell: ObservableObject {
         let focused = focusedId
 
         switch action {
+        case "app.simple": toggleSimple()
         case "layout.mode.toggle": toggleMode()
         case "layout.float.toggle":
             guard let id = focused, workspace.mode == .organized else { return flash("Float works in organized mode") }
@@ -899,6 +923,7 @@ final class Shell: ObservableObject {
         case "projects.remote": openRemoteProject()
         case "luca.ai": openProjectTool("ai", prompt: "AI setup of which project")
         case "luca.servers": openProjectTool("servers", prompt: "servers of which project")
+        case "luca.chatServices": openProjectTool("chat-services", prompt: "chat services of which project")
         case "luca.docs": openProjectTool("docs", prompt: "docs of which project")
         case "luca.models": openProjectTool("models", prompt: "doc models of which project")
         case "luca.contentbase": openProjectTool("contentbase", prompt: "contentbase of which project")
@@ -1105,6 +1130,9 @@ final class Shell: ObservableObject {
             let target = WorkspaceMode(rawValue: rest)
             if target == nil || target != workspace.mode { toggleMode() }
         case "keys": toggleKeysView()
+        case "simple":
+            // `:simple` toggles; `:simple on|off` says which.
+            if rest == "off" { leaveSimple() } else if rest == "on" { enterSimple() } else { toggleSimple() }
         case "set":
             if rest == "nvim" || rest == "nonvim" { return SourceEditorController.setNvimDefault(rest == "nvim") }
             guard let scheme = ThemeSettings.Scheme(rawValue: rest) else { return flash("Usage: set dark | light | system (or vim | novim in a doc, nvim | nonvim)") }
@@ -1233,6 +1261,7 @@ final class Shell: ObservableObject {
         let saved = SavedState(
             current: current,
             keysView: keysView,
+            simple: simpleChat,
             tiles: tiles.values.map { SavedState.SavedTile(id: $0.id, uri: $0.uri) }.sorted { $0.id.uuidString < $1.id.uuidString },
             workspaces: workspaces
         )
@@ -1276,6 +1305,7 @@ final class Shell: ObservableObject {
         for index in restored.indices where restored[index].tiles.isEmpty { restored[index] = Workspace() }
         workspaces = restored
         current = min(max(saved.current, 0), 8)
+        if let id = saved.simple, tiles[id] != nil { simpleChat = id }
         applyLayout(animated: false)
         if let id = workspace.focused, tiles[id] != nil {
             focusedId = id

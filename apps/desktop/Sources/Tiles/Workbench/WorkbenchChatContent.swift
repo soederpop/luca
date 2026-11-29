@@ -476,7 +476,10 @@ final class WorkbenchChatContent: WorkbenchContent {
 
 struct LucaChatView: View {
     @ObservedObject var model: WorkbenchChatContent
+    @EnvironmentObject private var shell: Shell
     @FocusState private var inputFocused: Bool
+    /// This tile is the simple mode chat: no settings, no ids, a send button.
+    private var simple: Bool { shell.simpleChat == model.tileId }
     /// Whether the view keeps the newest content in sight. A scroll by the
     /// user turns it off unless it ends at the bottom; a new turn turns it on.
     @State private var followTail = true
@@ -528,7 +531,7 @@ struct LucaChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            LucaChatSettingsStrip(model: model)
+            if !simple { LucaChatSettingsStrip(model: model) }
             if let voice = model.voice {
                 LucaChatVoiceBar(model: model, socket: voice, audio: VoiceCoordinator.shared)
             }
@@ -540,7 +543,9 @@ struct LucaChatView: View {
                             Text(error).font(WorkbenchStyle.ui(KitTokens.TypeScale.sm)).foregroundStyle(p.bad.color)
                         }
                         if model.opened != nil, model.transcript.messages.isEmpty, model.transcript.live == nil {
-                            Text("Say something to \(model.assistant). Replies stream here, with each tool call as it happens.")
+                            Text(simple
+                                 ? "Tell \(model.assistant) what you want to make. It builds it in this project and can draw on a canvas beside this chat."
+                                 : "Say something to \(model.assistant). Replies stream here, with each tool call as it happens.")
                                 .font(WorkbenchStyle.ui(KitTokens.TypeScale.sm))
                                 .foregroundStyle(p.textMuted.color)
                         }
@@ -549,7 +554,7 @@ struct LucaChatView: View {
                                        text: message.text, reasoning: message.reasoning ?? "", tools: message.tools,
                                        streaming: false, aborted: message.aborted == true,
                                        showThinking: model.showThinking || model.expanded.contains(message.id),
-                                       showToolOutput: model.showToolOutput || model.expanded.contains(message.id),
+                                       showToolOutput: (model.showToolOutput && !simple) || model.expanded.contains(message.id),
                                        selected: model.cursor == message.id)
                                 .modifier(trackAnchor(message.id))
                                 .id(message.id)
@@ -562,7 +567,7 @@ struct LucaChatView: View {
                                     .id(Self.liveUserId)
                             }
                             ChatBubble(role: "assistant", who: model.assistant, text: live.text, reasoning: live.reasoning, tools: live.tools,
-                                       streaming: true, aborted: false, showThinking: model.showThinking, showToolOutput: model.showToolOutput,
+                                       streaming: true, aborted: false, showThinking: model.showThinking, showToolOutput: model.showToolOutput && !simple,
                                        selected: false)
                         }
                         if let error = model.transcript.error {
@@ -699,10 +704,12 @@ struct LucaChatView: View {
                 .help("Stop the reply (Ctrl-c)")
                 .keyBadge("lucaChat.stop")
             }
-            Text(model.conversationId)
-                .font(WorkbenchStyle.code(KitTokens.TypeScale.xs))
-                .foregroundStyle(p.textFaint.color)
-                .textSelection(.enabled)
+            if !simple {
+                Text(model.conversationId)
+                    .font(WorkbenchStyle.code(KitTokens.TypeScale.xs))
+                    .foregroundStyle(p.textFaint.color)
+                    .textSelection(.enabled)
+            }
         }
         .padding(.horizontal, KitTokens.Space.s7)
         .padding(.vertical, KitTokens.Space.s4)
@@ -713,7 +720,14 @@ struct LucaChatView: View {
             ForEach(Array(model.queued.enumerated()), id: \.offset) { index, text in
                 queuedRow(index, text)
             }
-            composer
+            if simple {
+                HStack(alignment: .bottom, spacing: KitTokens.Space.s4) {
+                    composer
+                    sendButton
+                }
+            } else {
+                composer
+            }
         }
         .padding(.horizontal, KitTokens.Space.s7)
         .padding(.vertical, KitTokens.Space.s6)
@@ -750,8 +764,22 @@ struct LucaChatView: View {
     }
 
     private var placeholder: String {
+        if simple { return model.transcript.busy ? "A reply is coming. You can type the next message." : "Type a message, then press Enter" }
         if model.transcript.busy { return "a reply is coming; Enter queues the message" }
         return "message \(model.assistant); Enter sends, Shift-Return adds a line"
+    }
+
+    /// Simple mode's button beside the message box: send, or stop the
+    /// reply while one is coming and nothing is typed.
+    private var sendButton: some View {
+        let stops = model.transcript.busy && model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return Button { if stops { model.stopReply() } else { model.submit() } } label: {
+            Image(systemName: stops ? "stop.circle.fill" : "arrow.up.circle.fill")
+                .font(.system(size: 28))
+                .foregroundStyle(stops ? p.bad.color : p.accent.color)
+        }
+        .buttonStyle(.plain)
+        .help(stops ? "Stop the reply" : "Send the message")
     }
 
     private var composer: some View {

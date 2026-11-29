@@ -10,17 +10,20 @@ struct SavedState: Codable {
     var version = 1
     var current: Int
     var keysView: Bool
+    /// The simple mode chat's tile, while simple mode is set up.
+    var simple: UUID?
     var tiles: [SavedTile]
     var workspaces: [Workspace]
     /// Addresses the file held that do not parse any more (an address of
     /// another scheme). Not written back.
     var skipped: [String] = []
 
-    enum CodingKeys: String, CodingKey { case version, current, keysView, tiles, workspaces }
+    enum CodingKeys: String, CodingKey { case version, current, keysView, simple, tiles, workspaces }
 
-    init(current: Int, keysView: Bool, tiles: [SavedTile], workspaces: [Workspace]) {
+    init(current: Int, keysView: Bool, simple: UUID? = nil, tiles: [SavedTile], workspaces: [Workspace]) {
         self.current = current
         self.keysView = keysView
+        self.simple = simple
         self.tiles = tiles
         self.workspaces = workspaces
     }
@@ -32,6 +35,7 @@ struct SavedState: Codable {
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         current = try c.decodeIfPresent(Int.self, forKey: .current) ?? 0
         keysView = try c.decodeIfPresent(Bool.self, forKey: .keysView) ?? true
+        simple = try c.decodeIfPresent(UUID.self, forKey: .simple)
         workspaces = try c.decodeIfPresent([Workspace].self, forKey: .workspaces) ?? []
         struct Raw: Decodable { let id: UUID; let uri: String }
         var kept: [SavedTile] = []
@@ -46,6 +50,7 @@ struct SavedState: Codable {
         try c.encode(version, forKey: .version)
         try c.encode(current, forKey: .current)
         try c.encode(keysView, forKey: .keysView)
+        try c.encodeIfPresent(simple, forKey: .simple)
         try c.encode(tiles, forKey: .tiles)
         try c.encode(workspaces, forKey: .workspaces)
     }

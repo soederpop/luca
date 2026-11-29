@@ -123,6 +123,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = edit
         main.addItem(editItem)
+
+        let viewItem = NSMenuItem()
+        let view = NSMenu(title: "View")
+        view.addItem(withTitle: "Simple Mode", action: #selector(AppDelegate.toggleSimple(_:)), keyEquivalent: "")
+        viewItem.submenu = view
+        main.addItem(viewItem)
         return main
+    }
+
+    /// View > Simple Mode: one chat and its canvas (`Shell+Simple.swift`).
+    @objc func toggleSimple(_ sender: Any?) {
+        Shell.shared.toggleSimple()
+    }
+}
+
+extension AppDelegate: NSMenuItemValidation {
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(AppDelegate.toggleSimple(_:)) {
+            item.state = Shell.shared.simple ? .on : .off
+        }
+        return true
     }
 }
