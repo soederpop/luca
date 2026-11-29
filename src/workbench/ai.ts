@@ -16,6 +16,7 @@ import { providersDestinations, mergeProviderConfig } from '../commands/setup.js
 import { resolveModelPath, DEFAULT_LOCAL_MODEL } from '../node/features/semantic-search.js'
 import { installedBinaryPath, chatModelPath, DEFAULT_CHAT_MODEL, CHAT_MODEL_SOURCES } from '../node/features/llama-server.js'
 import { hasDescribeEmbeddings } from '../describe-search.js'
+import { ComputerUse, type ComputerUseView } from './computer-use.js'
 
 export type AiProvider = {
 	id: string
@@ -69,6 +70,8 @@ export type AiView = {
 	configFiles: AiConfigFile[]
 	/** Set when `.env` holds a key and git does not ignore it. */
 	envWarning: string | null
+	/** Computer use (cua-driver): the machine switch and whether the driver can act. */
+	computerUse: ComputerUseView
 }
 
 const AGENTS: Array<{ id: string; label: string; feature: string; path: string }> = [
@@ -136,7 +139,12 @@ export class AiEnvironment {
 	private agentCache: AiAgent[] | undefined
 	private agentPending: Promise<AiAgent[]> | undefined
 
-	constructor(private container: any) {}
+	/** Computer use: the machine switch and each chat's cua-driver. The chats share this one. */
+	readonly computer: ComputerUse
+
+	constructor(private container: any) {
+		this.computer = new ComputerUse(container)
+	}
 
 	private get mp(): any { return this.container.feature('modelProviders') }
 	private get envPath(): string { return this.container.paths.resolve('.env') }
@@ -306,6 +314,7 @@ export class AiEnvironment {
 			scannedAt: mp.discoveredAt ?? null,
 			configFiles: files,
 			envWarning,
+			computerUse: await this.computer.view(),
 		}
 	}
 

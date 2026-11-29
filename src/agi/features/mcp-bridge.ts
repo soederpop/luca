@@ -144,6 +144,8 @@ interface ConnectedServer {
 	tools: McpToolInfo[]
 	resources: Array<{ uri: string; name: string; description?: string }>
 	prompts: Array<{ name: string; description?: string; arguments?: Array<{ name: string; description?: string; required?: boolean }> }>
+	/** What the server said about itself at initialize, when it said anything. */
+	instructions?: string
 }
 
 /**
@@ -415,7 +417,8 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 			// Apply include/exclude filters
 			const tools = this._filterTools(rawTools, config.include, config.exclude)
 
-			const conn: ConnectedServer = { client, transport, tools, resources, prompts }
+			const instructions = client.getInstructions()
+			const conn: ConnectedServer = { client, transport, tools, resources, prompts, ...(instructions ? { instructions } : {}) }
 			this._connections.set(name, conn)
 
 			this._updateServerState(name, {
@@ -741,24 +744,28 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 	}
 
 	/**
-	 * Register materialized tools on an assistant. Each MCP tool becomes
-	 * `serverName__toolName` with the MCP input schema passed through directly.
+	 * The connected servers' tools as one `{ schemas, handlers }` bundle, each
+	 * named `serverName__toolName` with the server's own input schema. This is
+	 * what `assistant.use(bridge)` registers after it connects. Call it
+	 * yourself when a host owns the connection and mounts the tools on an
+	 * assistant it also owns: `assistant.use(bridge.materializedTools())`.
+	 * Empty until a server is connected.
+	 *
+	 * @returns Tool schemas and handlers keyed by materialized name
 	 */
-	private _materializeToolsOnAssistant(assistant: any) {
-		const opts = this.options as McpBridgeOptions
-		if (opts.materializeTools === false) return
-
-		const sep = opts.separator || '__'
+	materializedTools(): { schemas: Record<string, any>; handlers: Record<string, (args: Record<string, any>) => Promise<any>> } {
+		const sep = (this.options as McpBridgeOptions).separator || '__'
+		const schemas: Record<string, any> = {}
+		const handlers: Record<string, (args: Record<string, any>) => Promise<any>> = {}
 
 		for (const [serverName, conn] of this._connections) {
 			for (const tool of conn.tools) {
 				const materializedName = `${serverName}${sep}${tool.name}`
-				const schemaWrapper = wrapJsonSchema(
+				schemas[materializedName] = wrapJsonSchema(
 					tool.inputSchema || { type: 'object', properties: {} },
 					tool.description,
 				)
-
-				const handler = async (args: Record<string, any>) => {
+				handlers[materializedName] = async (args: Record<string, any>) => {
 					this.emit('toolCalled', serverName, tool.name)
 					const result = await conn.client.callTool({
 						name: tool.name,
@@ -766,14 +773,29 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 					})
 					return this._formatCallToolResult(result)
 				}
-
-				assistant.addTool(materializedName, handler, schemaWrapper)
 			}
 		}
+
+		return { schemas, handlers }
+	}
+
+	/**
+	 * Register materialized tools on an assistant. Each MCP tool becomes
+	 * `serverName__toolName` with the MCP input schema passed through directly.
+	 */
+	private _materializeToolsOnAssistant(assistant: any) {
+		if ((this.options as McpBridgeOptions).materializeTools === false) return
+
+		const { schemas, handlers } = this.materializedTools()
+		for (const name of Object.keys(schemas)) assistant.addTool(name, handlers[name], schemas[name])
 	}
 
 	/**
 	 * Flatten an MCP CallToolResult into a plain string or object for the model.
+	 *
+	 * Image parts come back as data URLs in an `images` array, the convention
+	 * Conversation.serializeToolResult reads to hand the model real image
+	 * input. A screenshot tool is useless to the model without it.
 	 */
 	private _formatCallToolResult(result: any): any {
 		if (result.isError) {
@@ -784,9 +806,20 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 			return { error: errorText || 'MCP tool call failed' }
 		}
 
+		const images: string[] = []
+		for (const c of result.content || []) {
+			if (c.type === 'image' && typeof c.data === 'string' && c.data) {
+				images.push(`data:${c.mimeType || 'image/png'};base64,${c.data}`)
+			}
+		}
+
 		// If there's structured content, return it directly
 		if (result.structuredContent) {
-			return result.structuredContent
+			if (!images.length) return result.structuredContent
+			const structured = result.structuredContent
+			return structured && typeof structured === 'object' && !Array.isArray(structured)
+				? { ...structured, images }
+				: { result: structured, images }
 		}
 
 		// Flatten content array
@@ -796,8 +829,15 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 				parts.push(c.text)
 			} else if (c.type === 'resource' && c.resource) {
 				parts.push(c.resource.text || c.resource.blob || `[resource: ${c.resource.uri}]`)
-			} else if (c.type === 'image') {
+			} else if (c.type === 'image' && !(typeof c.data === 'string' && c.data)) {
 				parts.push(`[image: ${c.mimeType || 'unknown'}]`)
+			}
+		}
+
+		if (images.length) {
+			return {
+				...(parts.length === 1 ? { text: parts[0] } : parts.length > 1 ? { results: parts } : {}),
+				images,
 			}
 		}
 

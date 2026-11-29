@@ -16,6 +16,7 @@
 
 import { stripCanvasNote } from './canvas.js'
 import { ChatExtensions, parseExtensions, summary, PROMPT_KEY, type ChatExtension, type ChatTarget, type ToolBundle } from './extensions.js'
+import { COMPUTER_PROMPT_KEY, computerUsePrompt, type ComputerUse, type ComputerLink, type ChatComputerUseView } from './computer-use.js'
 
 const MAX_TOOL_TEXT = 4000
 const MAX_ARGS_TEXT = 2000
@@ -101,8 +102,23 @@ export function argsText(args: unknown): string {
 	try { return clip(JSON.stringify(value, null, 2), MAX_ARGS_TEXT) } catch { return String(value) }
 }
 
+/**
+ * A result with each data URL in `images` named by its size. The model gets
+ * the picture itself; as text it would be megabytes of base64, and the tool
+ * history would count that as context it never cost. Pure.
+ */
+export function withoutImageData(result: unknown): unknown {
+	if (!result || typeof result !== 'object' || Array.isArray(result) || !Array.isArray((result as any).images)) return result
+	const images = (result as any).images.map((entry: unknown) => {
+		const m = typeof entry === 'string' ? /^data:([^;,]+);base64,/.exec(entry.slice(0, 80)) : null
+		return m ? `[${m[1]}, ${Math.max(1, Math.round(((entry as string).length * 0.75) / 1024))} KB]` : entry
+	})
+	return { ...(result as any), images }
+}
+
 /** A tool's whole result as text, JSON pretty printed, before any clip. Pure. */
-function fullResultText(result: unknown): string {
+function fullResultText(value: unknown): string {
+	const result = withoutImageData(value)
 	if (result === undefined || result === null) return ''
 	if (typeof result === 'string') {
 		try { return JSON.stringify(JSON.parse(result), null, 2) } catch { return result }
@@ -309,7 +325,7 @@ export function modelChoices(ai: { providers: any[]; servers: any[]; agents: any
 	return rows.sort((a, b) => a.rank - b.rank).map(({ rank, ...row }) => row)
 }
 
-type Stored = { extensions: ChatExtension[]; target?: ChatTarget; about?: ChatAbout; settings?: ChatSettings }
+type Stored = { extensions: ChatExtension[]; target?: ChatTarget; about?: ChatAbout; settings?: ChatSettings; computerUse?: boolean }
 
 /**
  * What a chat is about. An assistant: it gets the editor's brief and tools
@@ -373,6 +389,26 @@ type Session = {
 	settings: ChatSettings
 	/** A name given with rename; null shows the first message. */
 	title: string | null
+	/** This chat asked for computer use. Kept with the conversation. */
+	computerUse: boolean
+	/** Its own `cua-driver mcp`. Null while off or not connected; a coding agent runs its own. */
+	computer: ComputerLink | null
+	computerStatus: 'off' | 'connecting' | 'connected' | 'failed'
+	computerError: string | null
+}
+
+/** A chat's computer use as the app draws it. Pure. */
+export function chatComputerUseView(s: { computerUse: boolean; computerStatus: string; computerError: string | null; computer: { tools: string[] } | null }): ChatComputerUseView {
+	const toolCount = s.computer?.tools.length ?? 0
+	const text = !s.computerUse ? 'Computer use is off for this chat.'
+		: s.computerStatus === 'connected' ? (s.computerError ?? (toolCount ? `This chat can control this Mac: ${toolCount} cua-driver tools.` : 'This chat can control this Mac through cua-driver.'))
+		: s.computerStatus === 'connecting' ? 'Starting cua-driver.'
+		: (s.computerError ?? 'cua-driver is not connected.')
+	const status = s.computerUse ? s.computerStatus : 'off'
+	const label = status === 'connected' ? (s.computerError ? 'needs permission' : toolCount ? `on · ${toolCount} tools` : 'on')
+		: status === 'connecting' ? 'starting' : status === 'failed' ? 'not connected' : 'off'
+	const tone = status === 'connected' ? (s.computerError ? 'warn' : 'good') : status === 'connecting' ? 'info' : status === 'failed' ? 'bad' : 'muted'
+	return { enabled: s.computerUse, status, toolCount, error: s.computerError, label, tone, text }
 }
 
 export class ChatSessions {
@@ -398,6 +434,8 @@ export class ChatSessions {
 	editor?: { brief(name: string, self: boolean): Promise<string>; tools(name: string): ToolBundle }
 	/** The inspector: a chat about a helper gets its brief (docs, source, how to work). */
 	helperBrief?: (registry: string, id: string) => Promise<string>
+	/** Computer use (cua-driver): the machine switch and each chat's connection. */
+	computer?: ComputerUse
 	readonly extensionsIndex: ChatExtensions
 
 	constructor(private container: any, private broadcast: Broadcast) {
@@ -569,7 +607,10 @@ export class ChatSessions {
 			)
 			const agent = this.isAgent(instance)
 			const token = String(this.container.utils.uuid()).replace(/-/g, '')
-			this.giveAgentServers(instance, agent ? token : null, conversationId)
+			// A coding agent runs its own MCP client: it gets cua-driver as a server of its own, set before it starts.
+			const computerBlocked = store.computerUse && this.computer ? await this.computer.blocked() : null
+			const agentComputer = agent && store.computerUse && this.computer && !computerBlocked ? this.computer.agentServers() : {}
+			this.giveAgentServers(instance, agent ? token : null, conversationId, agentComputer)
 			if (support && !agent) instance.use(support)
 			if (linked) instance.addSystemPromptExtension('workbenchTechSupport', ChatExtensions.brief(linked))
 			if (building) {
@@ -586,11 +627,13 @@ export class ChatSessions {
 				target: linked, about: building || inspecting ? { ...(building ?? {}), ...(inspecting ? { helper: inspecting } : {}) } : null,
 				support, extensions: [], mounted: [], agent, token, served: { schemas: {}, handlers: {} },
 				settings, title: null,
+				computerUse: !!store.computerUse && !!this.computer, computer: null, computerStatus: 'off', computerError: null,
 			}
 			session.starting = instance.start().then(async () => {
 				this.applyEffort(session)
 				session.title = await this.savedTitle(thread)
 				await this.mount(session)
+				await this.applyComputer(session)
 				if (building || inspecting) await this.ensureSkill(session, 'luca-framework')
 			})
 			this.wire(session)
@@ -626,12 +669,12 @@ export class ChatSessions {
 	 * process. When the assistant runs on one (configured, or the machine
 	 * default), hand it the host's tools as MCP servers instead.
 	 */
-	private giveAgentServers(instance: any, token: string | null, conversationId: string) {
+	private giveAgentServers(instance: any, token: string | null, conversationId: string, more: Record<string, any> = {}) {
 		if (!token) return
 		try {
 			const current = instance.effectiveOptions?.providerOptions ?? {}
 			const own = this.chatMcpUrl ? { 'luca-chat': { type: 'http', url: this.chatMcpUrl(token), headers: { Authorization: `Bearer ${token}` } } } : {}
-			instance.options.providerOptions = { ...current, mcpServers: { ...(current.mcpServers ?? {}), ...(this.agentMcpServers?.(conversationId) ?? {}), ...own } }
+			instance.options.providerOptions = { ...current, mcpServers: { ...(current.mcpServers ?? {}), ...(this.agentMcpServers?.(conversationId) ?? {}), ...more, ...own } }
 		} catch (err: any) {
 			console.error(`[workbench] could not give ${instance?.name} the host's MCP servers: ${err?.message}`)
 		}
@@ -666,7 +709,7 @@ export class ChatSessions {
 			const target = value?.target?.assistant && value?.target?.conversationId ? { assistant: String(value.target.assistant), conversationId: String(value.target.conversationId) } : undefined
 			const about = parseAbout(value?.about)
 			const settings = parseSettings(value?.settings)
-			return { extensions, ...(target ? { target } : {}), ...(about ? { about } : {}), ...(Object.keys(settings).length ? { settings } : {}) }
+			return { extensions, ...(target ? { target } : {}), ...(about ? { about } : {}), ...(Object.keys(settings).length ? { settings } : {}), ...(value?.computerUse === true ? { computerUse: true } : {}) }
 		} catch {
 			return { extensions: [] }
 		}
@@ -705,7 +748,7 @@ export class ChatSessions {
 	/** The tools a conversation's assistant has on its own: not the ones the extensions added. */
 	async toolNames(target: ChatTarget): Promise<string[]> {
 		const s = this.sessions.get(this.key(target.assistant, target.conversationId))
-		if (s) return Object.keys(s.instance.tools || {}).filter((name) => !s.mounted.includes(name))
+		if (s) return this.ownTools(s)
 		const manager = await this.manager()
 		try { return Object.keys(this.info(manager, target.assistant).tools || {}) } catch { return [] }
 	}
@@ -714,6 +757,143 @@ export class ChatSessions {
 	async extensionsView(target: ChatTarget) {
 		const has = await this.toolNames(target)
 		return { features: this.extensionsIndex.available(has), extensions: await this.extensions(target) }
+	}
+
+	/** The assistant's own tool names: not the ones an extension or computer use added. */
+	private ownTools(s: Session): string[] {
+		const added = new Set([...s.mounted, ...(s.computer?.tools ?? [])])
+		return Object.keys(s.instance.tools || {}).filter((name) => !added.has(name))
+	}
+
+	// --- Computer use ---
+
+	/** Take a chat's cua-driver tools off and end its `cua-driver mcp`. */
+	private async dropComputer(s: Session) {
+		const link = s.computer
+		s.computer = null
+		s.computerStatus = 'off'
+		s.computerError = null
+		try { s.instance.removeSystemPromptExtension(COMPUTER_PROMPT_KEY) } catch {}
+		if (!link) return
+		for (const name of link.tools) { try { s.instance.removeTool(name) } catch {} }
+		await this.computer?.disconnect(link)
+	}
+
+	/**
+	 * Make the chat's computer use match what it asked for: off takes the
+	 * tools away, on starts its own `cua-driver mcp`, mounts the tools and
+	 * says so in the prompt. A failure is kept as the chat's status, never
+	 * thrown: the chat still works without the tools.
+	 */
+	private async applyComputer(s: Session) {
+		await this.dropComputer(s)
+		if (!s.computerUse || !this.computer) return
+		const blocked = await this.computer.blocked()
+		if (blocked) {
+			s.computerStatus = 'failed'
+			s.computerError = blocked
+			return
+		}
+		if (s.agent) {
+			// Its server was set when the session was built (`giveAgentServers`).
+			s.computerStatus = 'connected'
+			try { s.instance.addSystemPromptExtension(COMPUTER_PROMPT_KEY, computerUsePrompt('', 0)) } catch {}
+			return
+		}
+		s.computerStatus = 'connecting'
+		try {
+			const link = await this.computer.connect()
+			s.instance.use(this.computer.bundle(link))
+			s.instance.addSystemPromptExtension(COMPUTER_PROMPT_KEY, computerUsePrompt(link.instructions, link.tools.length))
+			s.computer = link
+			s.computerStatus = 'connected'
+			const missing = [link.accessibility === false ? 'Accessibility' : null, link.screenRecording === false ? 'Screen Recording' : null].filter(Boolean)
+			if (missing.length) s.computerError = `Connected, but CuaDriver needs ${missing.join(' and ')}. Grant it from the AI tile.`
+			link.bridge.on('serverDisconnected', () => {
+				if (s.computer !== link) return
+				void this.dropComputer(s).then(() => {
+					s.computerStatus = 'failed'
+					s.computerError = 'cua-driver stopped. It starts again with the next message.'
+					this.computerFrame(s)
+				})
+			})
+		} catch (err: any) {
+			s.computerStatus = 'failed'
+			s.computerError = String(err?.message ?? err).split('\n')[0]!.slice(0, 240)
+			console.error(`[workbench] could not start computer use for ${s.assistant}: ${s.computerError}`)
+		}
+	}
+
+	private computerFrame(s: Session) {
+		this.frame(s, 'chat-computer-use', { computerUse: chatComputerUseView(s) })
+	}
+
+	/** Build a session again on the same history: what a coding agent is given is fixed when it starts. */
+	private async rebuild(s: Session): Promise<Session> {
+		await this.dropComputer(s)
+		this.sessions.delete(this.key(s.assistant, s.conversationId))
+		try { s.instance.removeAllListeners?.() } catch {}
+		return this.session(s.assistant, s.conversationId)
+	}
+
+	/**
+	 * Turn computer use on or off for one conversation. Kept with it, so a
+	 * reopen has it again. Refused while the machine switch is off or
+	 * cua-driver is missing. A `chat-computer-use` frame follows.
+	 */
+	async setComputerUse(name: string, conversationId: string, value: unknown): Promise<{ status: number; body: any }> {
+		if (typeof value !== 'boolean') return { status: 400, body: { ok: false, error: 'enabled must be true or false' } }
+		const { s, error } = await this.idle(name, conversationId)
+		if (!s) return error!
+		if (!this.computer) return { status: 409, body: { ok: false, error: 'This host has no computer use.' } }
+		if (value) {
+			const blocked = await this.computer.blocked()
+			if (blocked) return { status: 409, body: { ok: false, error: blocked } }
+		}
+		const stored = await this.stored(s.thread)
+		const { computerUse: _was, ...rest } = stored
+		await this.store(s.thread, value ? { ...rest, computerUse: true } : rest)
+		s.computerUse = value
+		let current = s
+		if (s.agent) {
+			try { current = await this.rebuild(s) } catch (err: any) {
+				await this.store(s.thread, stored)
+				this.sessions.delete(this.key(s.assistant, s.conversationId))
+				return { status: 200, body: { ok: false, error: `could not switch: ${err?.message ?? err}` } }
+			}
+		} else {
+			await this.applyComputer(s)
+		}
+		this.computerFrame(current)
+		return { status: 200, body: this.view(current) }
+	}
+
+	/**
+	 * The machine switch changed. Off cuts every chat's connection at once,
+	 * also in the middle of a reply. On brings back the chats that asked.
+	 */
+	async computerSwitched(on: boolean) {
+		for (const s of [...this.sessions.values()]) {
+			if (!s.computerUse) continue
+			try {
+				if (!on) {
+					await this.dropComputer(s)
+					s.computerStatus = 'failed'
+					s.computerError = 'Computer use is off on this Mac. Turn it on in the AI tile first.'
+				} else if (!s.turn && !s.agent && !s.computer) {
+					await this.applyComputer(s)
+				}
+				// A coding agent's servers are fixed when it starts: build it again, without or with cua-driver.
+				if (s.agent && (!on || !s.turn)) {
+					if (s.turn) { try { s.instance.abort() } catch {} }
+					this.computerFrame(await this.rebuild(s))
+					continue
+				}
+				this.computerFrame(s)
+			} catch (err: any) {
+				console.error(`[workbench] could not switch computer use for ${s.assistant}: ${err?.message ?? err}`)
+			}
+		}
 	}
 
 	private supportHost() {
@@ -884,8 +1064,9 @@ export class ChatSessions {
 			modelText: modelText(routing.provider, routing.model) || 'default model',
 			settings: s.settings,
 			routing,
-			tools: Object.keys(s.instance.tools || {}).filter((name) => !s.mounted.includes(name)),
+			tools: this.ownTools(s),
 			extensions: s.extensions.map(summary),
+			computerUse: chatComputerUseView(s),
 			target: s.target,
 			about: s.about,
 			messages,
@@ -921,6 +1102,11 @@ export class ChatSessions {
 			try {
 				// The list may have changed on disk since the last turn (another host, a hand edit).
 				await this.mount(s)
+				// A cua-driver that went away comes back here, before the model needs it.
+				if (s.computerUse && !s.agent && !s.computer) {
+					await this.applyComputer(s)
+					this.computerFrame(s)
+				}
 				const answer = await ask()
 				this.frame(s, 'chat-done', { text: typeof answer === 'string' ? answer : turn.text, aborted: false, ms: Date.now() - turn.startedAt })
 			} catch (err: any) {
@@ -995,9 +1181,7 @@ export class ChatSessions {
 		await this.store(s.thread, { ...stored, settings: next })
 		let current = s
 		if ((next.provider ?? '') !== (s.settings.provider ?? '') || (next.model ?? '') !== (s.settings.model ?? '')) {
-			this.sessions.delete(this.key(s.assistant, s.conversationId))
-			try { s.instance.removeAllListeners?.() } catch {}
-			try { current = await this.session(s.assistant, s.conversationId) } catch (err: any) {
+			try { current = await this.rebuild(s) } catch (err: any) {
 				await this.store(s.thread, stored)
 				this.sessions.delete(this.key(s.assistant, s.conversationId))
 				return { status: 200, body: { ok: false, error: `could not switch: ${err?.message ?? err}` } }
@@ -1088,6 +1272,7 @@ export class ChatSessions {
 		if (!s) return error!
 		const deleted = await this.history.deleteThread(s.thread)
 		try { await this.history.diskCache.rm(this.storeKey(s.thread)) } catch {}
+		await this.dropComputer(s)
 		this.sessions.delete(this.key(s.assistant, s.conversationId))
 		this.frame(s, 'chat-deleted', {})
 		return { status: 200, body: { ok: true, deleted } }
@@ -1155,6 +1340,7 @@ export class ChatSessions {
 	closeAll() {
 		for (const s of this.sessions.values()) {
 			try { if (s.turn) s.instance.abort() } catch {}
+			void this.dropComputer(s)
 		}
 		this.sessions.clear()
 	}

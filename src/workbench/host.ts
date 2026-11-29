@@ -195,6 +195,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	chats.chatMcpUrl = (key) => `http://127.0.0.1:${boundPort}/mcp/chat/${key}`
 	// Guides: scripted chats with no model. They look like assistants named `guide:<id>`.
 	const guides = new Guides(container, (frame) => broadcast(frame))
+	chats.computer = ai.computer
 	guides.attach(canvases)
 	// The first-time-user guide checks this Mac for a way to reach a model and picks the default.
 	for (const [name, task] of Object.entries(new FirstRun(container, ai).tasks())) guides.tasks.set(name, task)
@@ -471,6 +472,16 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 
 		// What `luca prompt` can run a doc or a file with, and the path to give it.
 		if (method === 'POST' && path === '/prompt/targets') {
+		// The machine switch for computer use. Off cuts every chat's cua-driver at once.
+		if (method === 'POST' && path === '/ai/computer-use') {
+			let body: any
+			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
+			const answer = await ai.computer.setEnabled(body?.enabled)
+			if (answer.status !== 200) return sendJson(res, answer.status, answer.body)
+			await chats.computerSwitched(answer.body.computerUse.enabled)
+			return sendJson(res, 200, { ...answer.body, view: await ai.view() })
+		}
+
 			let body: any
 			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
 			const cwd = String(container.cwd).replace(/\/+$/, '')
@@ -724,6 +735,18 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 		}
 
 		if (method === 'GET' && seg[0] === 'chat' && seg.length === 2 && (seg[1] === 'models' || seg[1] === 'export')) {
+		// Computer use for one conversation: its own cua-driver, on or off.
+		if (method === 'POST' && path === '/chat/computer-use') {
+			let body: any
+			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
+			const assistant = typeof body?.assistant === 'string' ? body.assistant : ''
+			const conversationId = typeof body?.conversationId === 'string' ? body.conversationId : ''
+			if (!assistant || !conversationId || conversationId === 'new') return sendJson(res, 400, { error: 'assistant and conversationId are required' })
+			if (guides.owns(assistant)) return sendJson(res, 200, { ok: false, error: 'A guide is scripted: it has no tools.' })
+			const answer = await chats.setComputerUse(assistant, conversationId, body?.enabled)
+			return sendJson(res, answer.status, answer.body)
+		}
+
 			const assistant = String(url.searchParams.get('assistant') || '')
 			const conversationId = String(url.searchParams.get('conversationId') || '')
 			if (!assistant || !conversationId || conversationId === 'new') return sendJson(res, 400, { error: 'assistant and conversationId are required' })

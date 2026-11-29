@@ -173,6 +173,8 @@ struct WorkbenchEvent: Decodable, Equatable {
     var title: String? = nil
     /// `chat-history`: the saved messages after a retry or a clear.
     var messages: [WorkbenchChatMessage]? = nil
+    /// `chat-computer-use`: the conversation's computer use as it now is.
+    var computerUse: WorkbenchChatComputerUse? = nil
     /// `canvas-snapshot`: the request to answer with `POST /canvases/<id>/snapshot`.
     var requestId: String? = nil
 }
@@ -330,6 +332,40 @@ struct WorkbenchAi: Decodable, Equatable {
     let scannedAt: Double?
     let configFiles: [ConfigFile]
     let envWarning: String?
+    /// Computer use on this Mac. Nil from a host that has none.
+    var computerUse: WorkbenchComputerUse? = nil
+}
+
+/// Computer use (cua-driver) on this Mac, as the host reads it: the machine
+/// switch, whether the driver is installed and may act, and what fixes it.
+struct WorkbenchComputerUse: Decodable, Equatable {
+    /// The machine switch. Each chat still turns it on for itself.
+    let enabled: Bool
+    let installed: Bool
+    let path: String
+    let version: String
+    /// `running`, `stopped` or `unknown`.
+    let daemon: String
+    /// Nil when the driver is not running: only it can say.
+    let accessibility: Bool?
+    let screenRecording: Bool?
+    let ready: Bool
+    /// `off`, `not installed`, `needs permission` or `ready`.
+    let status: String
+    let statusText: String
+    /// The color of `status`: a `WorkbenchStyle.toneColor` name.
+    let tone: String
+    /// A `TerminalContent.startCommands` name that fixes it, or nil.
+    let fix: String?
+    let fixText: String?
+    let tools: String
+    let file: String
+}
+
+/// `POST /ai/computer-use`: the switch as it now is, and the new AI view.
+struct WorkbenchComputerUseChange: Decodable, Equatable {
+    let computerUse: WorkbenchComputerUse
+    let view: WorkbenchAi
 }
 
 /// The answer to a write in the AI tile: what changed, and the new view.
@@ -742,6 +778,11 @@ final class WorkbenchClient: @unchecked Sendable {
     }
 
     /// The key goes to the host once, over localhost. The answer never has it.
+    /// Turn the machine switch for computer use on or off.
+    func aiSetComputerUse(enabled: Bool) async throws -> WorkbenchComputerUseChange {
+        try await post("/ai/computer-use", ["enabled": enabled])
+    }
+
     func aiSetKey(env: String, value: String) async throws -> WorkbenchAiChange {
         try await post("/ai/key", ["env": env, "value": value])
     }

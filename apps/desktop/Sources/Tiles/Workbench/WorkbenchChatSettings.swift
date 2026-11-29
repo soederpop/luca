@@ -1,8 +1,8 @@
 import AppKit
 
 /// The `,` keys of a chat tile: model, provider and effort for this
-/// conversation, what the transcript shows, and the history actions (retry,
-/// rename, clear, delete, export). The host does each one and answers the
+/// conversation, computer use, what the transcript shows, and the history
+/// actions (retry, rename, clear, delete, export). The host does each one and answers the
 /// conversation as it now is; the tile only draws that.
 extension WorkbenchChatContent {
     static let prefs = UserDefaults.standard
@@ -30,6 +30,7 @@ extension WorkbenchChatContent {
                 self?.deleteConversation()
             }
         case "lucaChat.export": export()
+        case "lucaChat.computerUse": toggleComputerUse()
         default: return false
         }
         return true
@@ -110,6 +111,39 @@ extension WorkbenchChatContent {
                 if view.ok == false { return Shell.shared.flash(view.error ?? "The host did not take it") }
                 self?.adopt(view)
                 Shell.shared.flash("Next reply: \(view.modelText ?? "default model") · effort \(self?.effortText ?? "default")")
+            } catch {
+                Shell.shared.flash(ErrorText.message(error))
+            }
+        }
+    }
+
+    // MARK: Computer use
+
+    /// On asks first: the chat will read windows, click and type on this Mac.
+    func toggleComputerUse() {
+        if computerUse?.enabled == true { return setComputerUse(false) }
+        PaletteController.shared.choose("Let this chat control this Mac?", [
+            PaletteChoice(title: "Cancel", detail: "do nothing") {},
+            PaletteChoice(title: "Turn on", detail: "\(assistant) will read your windows, click and type in your apps") { [weak self] in
+                self?.setComputerUse(true)
+            },
+        ])
+    }
+
+    /// The host starts (or ends) this chat's own cua-driver and answers the
+    /// conversation as it now is. Its refusal says what to do first.
+    func setComputerUse(_ on: Bool) {
+        guard let host = ready() else { return }
+        guard !transcript.busy else { return Shell.shared.flash("Wait for the reply, or Ctrl-c stops it") }
+        let assistant = assistant, id = conversationId
+        applyingSettings = true
+        Task { [weak self] in
+            defer { self?.applyingSettings = false }
+            do {
+                let view = try await host.setChatComputerUse(assistant: assistant, conversationId: id, enabled: on)
+                if view.ok == false { return Shell.shared.flash(view.error ?? "The host did not take it") }
+                self?.adopt(view)
+                Shell.shared.flash(view.computerUse?.text ?? (on ? "Computer use is on for this chat" : "Computer use is off for this chat"))
             } catch {
                 Shell.shared.flash(ErrorText.message(error))
             }

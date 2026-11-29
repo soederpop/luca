@@ -212,6 +212,8 @@ bindings:
   lucaAi.setup:         { key: "x", label: "set up a local model", scope: kind.luca-ai }
   lucaAi.setupAll:      { key: "S", label: "run luca setup in a terminal (it asks what to set up)", scope: kind.luca-ai }
   lucaAi.reload:        { key: "r", label: "reload", scope: kind.luca-ai }
+  lucaAi.computerUse:   { key: "C", label: "computer use on or off: chats may control this Mac", scope: kind.luca-ai }
+  lucaAi.computerFix:   { key: "P", label: "computer use: install cua-driver or grant its permissions", scope: kind.luca-ai }
   lucaAi.restart:       { key: "R", label: "restart the workbench host", scope: kind.luca-ai }
   lucaServers.down:     { key: "j", label: "next server", scope: kind.luca-servers }
   lucaServers.up:       { key: "k", label: "previous server", scope: kind.luca-servers }
@@ -314,6 +316,7 @@ bindings:
   lucaChat.delete:      { key: ", D", label: "delete this chat", scope: kind.luca-chat }
   lucaRequest.serve:    { key: "s", label: "start or stop the server", scope: kind.luca-request }
   lucaRequest.edit:     { key: "i", label: "edit the first field", scope: kind.luca-request }
+  lucaChat.computerUse: { key: ", c", label: "computer use on or off: this chat controls this Mac", scope: kind.luca-chat }
   lucaRequest.headers:  { key: "h", label: "show or hide the response headers", scope: kind.luca-request }
   lucaRequest.view:     { key: "v", label: "body as a tree or as text", scope: kind.luca-request }
   lucaRequest.clear:    { key: "x", label: "clear the response", scope: kind.luca-request }

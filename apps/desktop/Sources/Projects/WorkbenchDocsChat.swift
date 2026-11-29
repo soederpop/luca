@@ -249,6 +249,24 @@ struct WorkbenchChatView: Decodable, Equatable {
     var about: WorkbenchChatAbout? = nil
     var settings: WorkbenchChatSettings? = nil
     var routing: WorkbenchChatRouting? = nil
+    /// This conversation's computer use. Nil from a host that has none.
+    var computerUse: WorkbenchChatComputerUse? = nil
+}
+
+/// One conversation's computer use (its own cua-driver), drawn as sent.
+struct WorkbenchChatComputerUse: Decodable, Equatable {
+    /// This chat asked for it.
+    let enabled: Bool
+    /// `off`, `connecting`, `connected` or `failed`.
+    let status: String
+    let toolCount: Int
+    let error: String?
+    /// The chip's few words: `on · 24 tools`.
+    let label: String
+    /// The chip's color: a `WorkbenchStyle.toneColor` name.
+    let tone: String
+    /// One line that says what the state means.
+    let text: String
 }
 
 struct WorkbenchChatTarget: Codable, Equatable {
@@ -455,6 +473,14 @@ extension WorkbenchClient {
     func setChatSettings(assistant: String, conversationId: String, provider: String? = nil, model: String? = nil, reasoningEffort: String? = nil) async throws -> WorkbenchChatView {
         struct Body: Encodable { let assistant: String; let conversationId: String; let provider: String?; let model: String?; let reasoningEffort: String? }
         return try await chatPost("/chat/settings", Body(assistant: assistant, conversationId: conversationId, provider: provider, model: model, reasoningEffort: reasoningEffort))
+    }
+
+    /// Turn computer use on or off for this conversation. Answers the
+    /// conversation as it now is; a refusal (the machine switch is off, a
+    /// reply is running) throws with the host's words.
+    func setChatComputerUse(assistant: String, conversationId: String, enabled: Bool) async throws -> WorkbenchChatView {
+        struct Body: Encodable { let assistant: String; let conversationId: String; let enabled: Bool }
+        return try await chatPost("/chat/computer-use", Body(assistant: assistant, conversationId: conversationId, enabled: enabled))
     }
 
     /// Run the last turn again. It streams as a new turn.

@@ -90,6 +90,29 @@ describe('Assistant', () => {
 			expect(Object.keys(conversation.tools)).toContain('searchDocs')
 			expect(Object.keys(conversation.tools)).toContain('evalCode')
 		})
+
+		it('a tool removed after start is gone from the conversation too', async () => {
+			const assistant = container.feature('assistant', {
+				folder: 'assistants/luca',
+				model: 'qwen/qwen3-8b',
+				cached: false,
+			})
+			await assistant.start()
+			const lookUp = () => 'found'
+			assistant.addTool('lookUp', lookUp)
+			expect(Object.keys(assistant.conversation.tools)).toContain('lookUp')
+
+			// The conversation keeps its own copy of the tools. A tool that only
+			// left the assistant would still be offered to the model.
+			assistant.removeTool('lookUp')
+			expect(Object.keys(assistant.tools)).not.toContain('lookUp')
+			expect(Object.keys(assistant.conversation.tools)).not.toContain('lookUp')
+			expect(Object.keys(assistant.conversation.tools)).toContain('evalCode')
+
+			assistant.addTool('lookUp', lookUp)
+			assistant.removeTool(lookUp)
+			expect(Object.keys(assistant.conversation.tools)).not.toContain('lookUp')
+		})
 	})
 
 	// assistants/luca ships no hooks.ts, so folder-based hook loading gets its own

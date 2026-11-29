@@ -155,6 +155,7 @@ enum CommandCatalog {
             CommandVerb(name: "model", args: "[provider] <name>", summary: "this chat's model"),
             CommandVerb(name: "effort", args: "<level | default>", summary: "reasoning effort"),
             CommandVerb(name: "voice", aliases: ["talk"], args: "[on | off]", summary: "talk to this chat and hear the reply", choices: ["on", "off"]),
+            CommandVerb(name: "computer-use", aliases: ["computer"], args: "[on | off]", summary: "let this chat control this Mac through cua-driver", choices: ["on", "off"]),
         ],
     ]
 

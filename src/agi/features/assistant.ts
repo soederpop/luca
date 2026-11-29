@@ -1067,8 +1067,10 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 */
 	removeTool(nameOrHandler: string | ((...args: any[]) => any)): this {
 		const current = { ...this.allTools }
+		let removed: string | undefined
 
 		if (typeof nameOrHandler === 'string') {
+			removed = nameOrHandler
 			delete current[nameOrHandler]
 			this._runtimeToolNames?.delete(nameOrHandler)
 			delete this._toolSchemas[nameOrHandler]
@@ -1076,6 +1078,7 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 		} else {
 			for (const [name, tool] of Object.entries(current)) {
 				if (tool.handler === nameOrHandler) {
+					removed = name
 					delete current[name]
 					this._runtimeToolNames?.delete(name)
 					delete this._toolSchemas[name]
@@ -1086,6 +1089,13 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 		}
 
 		this.state.set('tools', current)
+
+		// A started conversation holds its own copy of the tools, and the
+		// `toolsChanged` sync below only merges into it. Without this the model
+		// would still be offered a tool that was taken away.
+		const conversation = this.state.get('conversation') as Conversation | null
+		if (removed && conversation) conversation.removeTool(removed)
+
 		this.emit('toolsChanged')
 
 		return this

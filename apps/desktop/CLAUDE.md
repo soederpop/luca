@@ -265,10 +265,11 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `POST /console/complete` | `{code, cursor, session?}` (`cursor` is a UTF-16 offset). Answers `{from, to, items, signature?, hover?}` from the session's live scope and Luca's introspection (`src/workbench/complete.ts`). `items` are `{label, kind, detail, insert, doc}`; `signature` is `{doc, active}` for the call the caret is in; `hover` is the doc of the name the caret is on. A `doc` is a `DocCard`: `{title, kind, signature?, summary, params?, returns?, examples?, owner?, members?, value?, type?, documented}`. It never runs code: a chain is walked by reading properties, a call stops it, except `container.feature('x')`, `.client('x')`, `.server('x')`, which resolve to that helper's class, and the bare `feature('x')` shortcuts. Inside those strings the items are the registry's ids. A helper id not in scope resolves to its class (the console would make it), and after one typed letter the items include those ids |
 | `POST /console/describe` | `{target, session?}`: `{doc}` for a name in scope or a helper by id (`fs.readFile`, `features.fs`, `rest`); 404 when there are none |
 | `POST /console/reset` | `{session?}`: forget that session's names |
-| `GET /ai` | The project's AI environment (`src/workbench/ai.ts`): `{defaultProvider, defaultText, providers, keys, local, agents, servers, scannedAt, configFiles, envWarning}`. Read from `modelProviders` (`summary`, `resolveDefaultId`, `discoveredServers`), the `luca setup` checks, and each coding agent feature's `checkAvailability` (cached; `POST /ai/agents` asks again). A key's value is never in an answer |
+| `GET /ai` | The project's AI environment (`src/workbench/ai.ts`): `{defaultProvider, defaultText, providers, keys, local, agents, servers, scannedAt, configFiles, envWarning, computerUse}`. Read from `modelProviders` (`summary`, `resolveDefaultId`, `discoveredServers`), the `luca setup` checks, and each coding agent feature's `checkAvailability` (cached; `POST /ai/agents` asks again). A key's value is never in an answer |
 | `POST /ai/discover` | `modelProviders.discover({refresh: true})`: this Mac and the tailnet. Answers the new view. Takes a few seconds |
 | `POST /ai/providers/add` | `{baseURL, target, model?}`: add a server of the last scan to `~/.luca/model-providers.yml` (`machine`) or `assistants/options.yml` under `providers:` (`project`), with `suggestConfig` and `mergeProviderConfig`, then `loadConfigFiles()`. Answers `{added, file, view}` |
 | `POST /ai/key` | `{env, value}`: write the key to the project's `.env` (mode 600) and to the host's own environment, so it works at once. Only a name a provider reads is taken. Answers `{env, file, view}` |
+| `POST /ai/computer-use` | `{enabled}`: the machine switch for computer use (see Computer use). Answers `{ok, computerUse, view}`. Off ends every chat's cua-driver at once |
 | `POST /prompt/targets` | `{doc}` or `{file}`: `{file, defaultTarget, targets}`. `file` is the path to give `luca prompt`, from the project folder; `targets` are the project's assistants, then claude, codex and hermes with `available` |
 | `GET /servers` | `{kinds, instances, text}` (`src/workbench/servers.ts`). `kinds` are the `servers` registry: `{id, title, summary, options, optionsHint, address, running, origin?}`. `instances` are the ones the workbench started plus any the project's own code has listening: `{key, id, title, status, port, host, url, by, optionsText, state, error}`; `status` is `starting`, `listening`, `stopped` or `failed`; `by` is `workbench` or `project` |
 | `POST /servers/start` | `{id, options}`. `options` is what was typed: empty, a port, `name=value` pairs or a JSON object (`parseServerOptions`). Makes a fresh instance in the host's container (`cached: false`) and starts it; answers at once with `{instance}` and a `servers` frame follows each change. Host defaults to `127.0.0.1`; with no port it takes the first free one from the server's default. `mcp` is always `transport=http`: stdio is the host's line to the app |
@@ -317,6 +318,7 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `POST /chat/stop` | `{assistant, conversationId}`: aborts the reply (`chat-done` with `aborted: true`). `{ok, stopped}` |
 | `POST /chat/settings` | `{assistant, conversationId, provider?, model?, reasoningEffort?}`: this conversation's own routing, saved with it. A missing field stays, an empty one goes back to the assistant's own; a new provider with no model drops the old model. A provider or model change builds the assistant again on the same history. Answers the open view (now with `settings` and `routing` `{provider, model, reasoningEffort}`); 400 for an unknown provider or effort, 409 while a reply runs. A `chat-settings` frame follows |
 | `GET /chat/models?assistant=&conversationId=` | `{settings, routing, own {provider, model, text}, efforts, choices [{provider, model, title, detail, ready}]}`, from the AI view (`modelChoices`): providers that can answer, the default first, each with its default model, then models a found server or `KNOWN_MODELS` names |
+| `POST /chat/computer-use` | `{assistant, conversationId, enabled}`: computer use for this conversation, saved with it. On starts the chat's own `cua-driver mcp` and mounts its tools. Answers the open view (`computerUse`: `{enabled, status off/connecting/connected/failed, toolCount, error, label, tone, text}`); 409 while the machine switch is off, cua-driver is missing, or a reply runs. A `chat-computer-use` frame follows |
 | `POST /chat/retry` | The last turn again: a failed turn reruns its input; a good one is taken out and its message sent again. `chat-history` (`messages`) comes first, then the turn's frames. Answers `{ok, turnId}` |
 | `POST /chat/clear`, `/chat/rename` `{title}`, `/chat/delete` | Clear the transcript (keeps tools and settings; `chat-history` with no messages), name it (history title and `metadata.workbenchTitle`; a chat with nothing saved says so), delete its history and stored settings (`chat-deleted`) |
 | `GET /chat/export?assistant=&conversationId=` | `{title, filename, markdown}` (`transcriptMarkdown`) |
@@ -327,7 +329,7 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `GET /voice/engines` | `{engines, defaults}`: every speech engine (`voiceProviders.list()`: `id`, `kind` stt/tts, `label`, `engine`, `where`, `problem`) and the default spec of each kind |
 | `GET /voice/voices?tts=` | `{voices [{id, label}], error?}` of one text-to-speech engine |
 | `/voice` | `?assistant=&conversationId=` plus optional `stt`, `tts`, `voice`, `language`. The luca voice protocol (`src/voice/protocol.ts`): JSON control messages and binary PCM16 frames. Turns run through `ChatSessions.voiceTurn`, so `/ws` gets the same `chat-*` frames as a typed turn. Closes 1008 without a chat. See Voice |
-| `/ws` | `hello`, `subscribed`, and for attached helpers `state` (`text` = pretty state) and `event` (`name`, `text`, `at` ms) frames. For runs: `run-start` (`runId`, `display`), `run-output` (`runId`, `seq`, `stream` stdout/stderr/note, `text`, ANSI stripped), `run-exit` (`runId`, `code`, `signal`, `stopped`, `ms`, `text` = `exit 0 · 1.2 s`). `serve` (`serve` = the serve view) on every serve state change. `servers` and `chat-services` (no body: read the view again) when an instance of the servers tile or the chat services tile changes. Chat: `chat-start` (`text` = the user's message), `chat-delta` (`text` = the next piece), `chat-tool` (`tool` = `{id, name, argsText, status running/done/failed, resultText, ms}`, sent at start and at end with the same id), `chat-done` (`text`, `aborted`, `ms`), `chat-error` (`error`), `chat-reasoning` (`text` = the next piece of thinking, never saved), `chat-settings` (`settings`, `routing`, `modelText`, `title`), `chat-history` (`messages`), `chat-deleted`; each has `assistant`, `conversationId`, `turnId` |
+| `/ws` | `hello`, `subscribed`, and for attached helpers `state` (`text` = pretty state) and `event` (`name`, `text`, `at` ms) frames. For runs: `run-start` (`runId`, `display`), `run-output` (`runId`, `seq`, `stream` stdout/stderr/note, `text`, ANSI stripped), `run-exit` (`runId`, `code`, `signal`, `stopped`, `ms`, `text` = `exit 0 · 1.2 s`). `serve` (`serve` = the serve view) on every serve state change. `servers` and `chat-services` (no body: read the view again) when an instance of the servers tile or the chat services tile changes. Chat: `chat-start` (`text` = the user's message), `chat-delta` (`text` = the next piece), `chat-tool` (`tool` = `{id, name, argsText, status running/done/failed, resultText, ms}`, sent at start and at end with the same id), `chat-done` (`text`, `aborted`, `ms`), `chat-error` (`error`), `chat-reasoning` (`text` = the next piece of thinking, never saved), `chat-settings` (`settings`, `routing`, `modelText`, `title`), `chat-history` (`messages`), `chat-computer-use` (`computerUse`), `chat-deleted`; each has `assistant`, `conversationId`, `turnId` |
 
 Every helper view (registry cards, `GET /helper`, `GET /command`) carries
 `origin`: `{kind, tag, label, file?, dir?, root?, plugin?}`, kind `own`,
@@ -522,7 +524,8 @@ path outside the receiving project (or the plugins folder, for a link).
 - **Chat settings** (`WorkbenchChatSettings.swift`, the strip under the
   header, `LucaChatSettingsStrip`): a full chat. `, m` model, provider and reasoning effort for this
   conversation (`:model [provider] <name>`, `:effort <level|default>`),
-  `, T` show thinking, `, o` show tool output (both app-wide, in the app's
+  `, c` computer use for this chat (`:computer-use [on|off]`; a chip, first
+  in the strip, says so while it is on), `, T` show thinking, `, o` show tool output (both app-wide, in the app's
   defaults; with tool output hidden each call is one line), `o` opens one
   message's calls and thinking, `] ]` / `[ [` move between messages,
   `y m` copies one, `, i` the tool call history (`ChatToolHistory`, pure;
@@ -635,6 +638,55 @@ spoken. One chat has the mic at a time.
   host with fake speech servers), `Tests/LucaDesktopTests/VoiceTests.swift`
   (holds a frame encoded by the TypeScript side, so the two cannot drift).
 
+## Computer use
+
+An assistant reads windows, clicks, types and presses keys in real apps on
+this Mac. cua-driver (https://cua.ai) does the work; the host reaches it
+with the `mcpBridge` feature (`src/workbench/computer-use.ts`, tests
+`test/workbench-computer-use.test.ts` with a stand-in driver,
+`Tests/LucaDesktopTests/ComputerUseTests.swift`).
+
+- **Two switches.** The machine switch is `C` in the AI tile
+  (`POST /ai/computer-use`), kept in `~/.luca/store/computer-use.json`, so
+  every project's host reads the same answer. Then each chat turns it on
+  for itself with `, c` (`POST /chat/computer-use`), kept with the
+  conversation. A chat that never asked gets no tools: what an assistant
+  reads on screen is untrusted text.
+- **The AI tile** draws `computerUse` of `GET /ai` as sent: `status`
+  (`off`, `not installed`, `needs permission`, `ready`), `statusText`,
+  `tone`, the driver's version, whether it runs, and its two macOS
+  permissions (`cua-driver permissions status --json`, null while it does
+  not run). `fix` names a `TerminalContent.startCommands` entry: turning
+  the switch on with no driver opens `…/terminal/cua-driver?run=cua-driver`
+  (the driver's own installer, then `cua-driver permissions grant`);
+  `cua-permissions` is the grant alone. `P` runs the fix again; `r` reads
+  the result.
+- **One `cua-driver mcp` per chat.** `ComputerUse.connect()` makes an
+  uncached `mcpBridge` with one stdio server named `computer`, so tools are
+  `computer__click`, `computer__get_window_state`… The chat gets them as a
+  `{schemas, handlers}` bundle (`bridge.materializedTools()`), so the
+  handlers run in the host whether the assistant runs in the host or in a
+  forked process. The driver's own instructions and a short rule list go in
+  the prompt (`workbenchComputerUse`).
+- **24 of the driver's 56 tools** by default (`CORE_EXCLUDE`: no typed
+  browser tools, recording, session or cursor management). All 56 are about
+  135 000 characters of schema. `"tools": "all"` in the store file gives a
+  chat every tool.
+- **Screenshots reach the model.** `mcpBridge` returns an MCP image part as
+  a data URL in `images`, which `Conversation.serializeToolResult` sends as
+  image input. A window snapshot keeps `tree_markdown` and drops the JSON
+  copy of the same tree (`shapeComputerResult`).
+- **Off means off.** Turning the machine switch off removes the tools and
+  ends the driver of every open chat, also in the middle of a reply
+  (`ChatSessions.computerSwitched`). A chat that asked keeps its choice and
+  shows `not connected`; it connects again when the switch is back on, and
+  a driver that stopped is started again before the next turn.
+- **A coding agent** (Claude Code, Codex) runs its own MCP client: it gets
+  cua-driver as a stdio server in `providerOptions.mcpServers`, fixed when
+  the session starts, so a change builds the session again.
+- `LUCA_CUA_DRIVER` names the binary (tests, check runs); else the PATH,
+  `~/.local/bin` and `/Applications/CuaDriver.app`.
+
 ## The command line (`:`)
 
 `Shell.runCommand` dispatches: the tile in focus first (its
@@ -657,7 +709,7 @@ Registered in `TileKinds.registerBuiltIns()`. `*` marks a card-stack index
 | `luca-project` | `luca://<project>/project` (`Space o`) | `Tiles/Workbench/ProjectOverviewContent.swift` |
 | `luca-registry`* | `luca://<project>/registry?stack=<registry>` (`Space r`) | `Tiles/Workbench/RegistryContent.swift` |
 | `luca-helper` | `luca://<project>/helper/<registry>/<id>?view=docs\|source` | `Tiles/Workbench/HelperContent.swift` |
-| `luca-ai` | `luca://<project>/ai` (`Space a`) | `Tiles/Workbench/AiContent.swift`: coding agents, API keys, model providers, found servers, local models. `s` scans, `a` adds a found server as a provider (model, then which file), `k` sets a key (a hidden field; `PaletteController.ask(secret:)`), `c` checks the agents again, `x` opens `luca setup` for a missing local model (not run until `r`) |
+| `luca-ai` | `luca://<project>/ai` (`Space a`) | `Tiles/Workbench/AiContent.swift`: coding agents, API keys, model providers, found servers, local models. `s` scans, `a` adds a found server as a provider (model, then which file), `k` sets a key (a hidden field; `PaletteController.ask(secret:)`), `c` checks the agents again, `x` opens `luca setup` for a missing local model (not run until `r`), `C` turns computer use on or off for this Mac, `P` installs cua-driver or grants its permissions in a terminal |
 | `luca-servers` | `luca://<project>/servers` (`Space s`, `s` in the registry) | `Tiles/Workbench/ServersContent.swift`: running instances, then the registry's servers. `s` starts with defaults or stops, `S` asks for options, `Enter` opens an HTTP server as a page tile. `:start <id> [options]`, `:stop`, `:stop all` |
 | `luca-chat-services` | `luca://<project>/chat-services` (`Space C`) | `Tiles/Workbench/ChatServicesContent.swift`, shapes in `Projects/WorkbenchChatServices.swift`: the chat servers the host runs for the project, each with its URL, WebSocket URL, assistants, isolation, token mark and live counts. `s` starts one (the palette asks the assistants as a pick list that stays up, the default, then a review list where a row changes the port, token or isolation), `x` stops, `c` copies the URL, `w` the WebSocket URL, `Enter` shows its sessions (read again on each `chat-services` frame and every 3 s). `:start [assistants…] [default=] [port=] [token=] [isolation=]`, `:stop [port \| key \| all]`, `:copy [ws]`, `:sessions [port \| key]`. Tests: `test/workbench-chat-services.test.ts`, `ChatServicesTests.swift` |
 | `luca-console` | `luca://<project>/console[/<session>]?run=<code>` (`Space e`) | `Tiles/Workbench/ConsoleContent.swift` (model, transcript, docs pane), `ConsoleAssist.swift` (what the list shows, when `Enter` runs; pure), `ConsoleInput.swift` (the `NSTextView` input), `ConsoleDocViews.swift` (`DocCardView`, the list, the signature strip) |

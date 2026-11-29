@@ -9,7 +9,9 @@ import Combine
 ///
 /// `s` scans for servers, `a` adds a found one as a provider, `k` sets an
 /// API key (into this project's `.env`), `c` checks the agents again, `x`
-/// opens `luca setup` for a local model that is missing.
+/// opens `luca setup` for a local model that is missing. `C` is the switch
+/// for computer use on this Mac (cua-driver); `P` installs the driver or
+/// grants its permissions in a terminal.
 @MainActor
 final class AiContent: WorkbenchContent {
     static let kind = TileKind(id: "luca-ai", label: "AI", glyph: "sparkles") { uri, _ in
@@ -40,6 +42,8 @@ final class AiContent: WorkbenchContent {
         case "lucaAi.agents": checkAgents()
         case "lucaAi.setup": pickSetup()
         case "lucaAi.setupAll": _ = Shell.shared.open(TerminalContent.setupAddress(project: projectId), near: tileId)
+        case "lucaAi.computerUse": toggleComputerUse()
+        case "lucaAi.computerFix": fixComputerUse()
         case "lucaAi.reload": reload()
         case "lucaAi.restart": restartHost()
         default: return false
@@ -160,6 +164,44 @@ final class AiContent: WorkbenchContent {
         }
     }
 
+    // MARK: Computer use
+
+    /// On asks first: it lets a chat control this Mac. Off is at once, and
+    /// the host ends every chat's driver.
+    func toggleComputerUse() {
+        guard let current = view?.computerUse else { return Shell.shared.flash("This host has no computer use. Update luca") }
+        if current.enabled { return setComputerUse(false) }
+        PaletteController.shared.choose("Let chats control this Mac?", [
+            PaletteChoice(title: "Cancel", detail: "do nothing") {},
+            PaletteChoice(title: "Turn on", detail: "an assistant can read windows, click and type · each chat still turns it on for itself") { [weak self] in
+                self?.setComputerUse(true)
+            },
+        ])
+    }
+
+    private func setComputerUse(_ on: Bool) {
+        guard let host else { return Shell.shared.flash("The workbench host is not running") }
+        Task { [weak self] in
+            do {
+                let answer = try await host.aiSetComputerUse(enabled: on)
+                guard let self else { return }
+                self.take(answer.view)
+                Shell.shared.flash(answer.computerUse.statusText)
+                // On with no driver, or a driver that may not act yet: fix it where the user can see it.
+                if on, answer.computerUse.fix != nil { self.fixComputerUse() }
+            } catch {
+                Shell.shared.flash(ErrorText.message(error))
+            }
+        }
+    }
+
+    /// The host names the fix; a terminal runs it. The installer asks for
+    /// nothing, the permission flow opens System Settings. `r` reads the result.
+    func fixComputerUse() {
+        guard let fix = view?.computerUse?.fix else { return Shell.shared.flash("Nothing to fix: cua-driver is in place") }
+        _ = Shell.shared.open(TerminalContent.startAddress(project: projectId, command: fix), near: tileId)
+    }
+
     // MARK: Setup
 
     /// `luca setup --chat-model` as the command tile's address, flags set, not yet run.
@@ -211,6 +253,7 @@ struct AiView: View {
                         }
                     }
                     agents(view)
+                    if let computer = view.computerUse { computerUse(computer) }
                     keys(view)
                     providers(view)
                     servers(view)
@@ -306,6 +349,58 @@ struct AiView: View {
                             Text(agent.version).font(WorkbenchStyle.code(KitTokens.TypeScale.xs)).foregroundStyle(p.textMuted.color).lineLimit(1)
                         }
                         Text(agent.detail).font(WorkbenchStyle.meta).foregroundStyle(p.textFaint.color).lineLimit(2)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Computer use
+
+    private func permission(_ title: String, _ granted: Bool?) -> some View {
+        WorkbenchTag(text: "\(title): \(granted == nil ? "not known" : granted == true ? "granted" : "missing")",
+                     color: granted == nil ? p.textFaint.color : granted == true ? p.good.color : p.warn.color)
+    }
+
+    private func computerUse(_ computer: WorkbenchComputerUse) -> some View {
+        let tone = WorkbenchStyle.toneColor(computer.tone) ?? p.textFaint.color
+        return VStack(alignment: .leading, spacing: WorkbenchStyle.Gap.row) {
+            sectionHead("Computer use", count: nil, color: p.syntax.type.color, note: "an assistant reads windows, clicks and types on this Mac") {
+                action(computer.enabled ? "Turn off" : "Turn on", "cursorarrow.click.2", computer.enabled ? p.textMuted.color : p.syntax.type.color, key: "lucaAi.computerUse") {
+                    model.toggleComputerUse()
+                }
+                if let fix = computer.fixText {
+                    action(fix, "arrow.down.circle", p.warn.color, key: "lucaAi.computerFix") { model.fixComputerUse() }
+                }
+            }
+            WorkbenchCard(tint: tone, padding: KitTokens.Space.s5) {
+                VStack(alignment: .leading, spacing: KitTokens.Space.s3) {
+                    HStack(spacing: KitTokens.Space.s4) {
+                        dot(tone)
+                        Text("cua-driver").font(WorkbenchStyle.heading).foregroundStyle(p.text.color)
+                        if !computer.version.isEmpty {
+                            Text(computer.version).font(WorkbenchStyle.code(KitTokens.TypeScale.xs)).foregroundStyle(p.textMuted.color)
+                        }
+                        Spacer(minLength: 0)
+                        WorkbenchTag(text: computer.status, color: tone)
+                    }
+                    Text(computer.statusText).font(WorkbenchStyle.meta).foregroundStyle(p.textMuted.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if computer.installed {
+                        HStack(spacing: KitTokens.Space.s3) {
+                            WorkbenchTag(text: "driver: \(computer.daemon)", color: computer.daemon == "running" ? p.good.color : p.textFaint.color)
+                            permission("Accessibility", computer.accessibility)
+                            permission("Screen Recording", computer.screenRecording)
+                        }
+                        Text(computer.path).font(WorkbenchStyle.code(KitTokens.TypeScale.xs)).foregroundStyle(p.textFaint.color)
+                            .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    }
+                    if computer.enabled {
+                        HStack(spacing: KitTokens.Space.s3) {
+                            Text("Each chat turns it on for itself:").font(WorkbenchStyle.meta).foregroundStyle(p.textFaint.color)
+                            BoundKey(action: "lucaChat.computerUse", tint: p.syntax.type.color)
+                            Text("in a chat.").font(WorkbenchStyle.meta).foregroundStyle(p.textFaint.color)
+                        }
                     }
                 }
             }

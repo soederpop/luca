@@ -44,6 +44,11 @@ final class TerminalContent: TileContent, LocalProcessTerminalViewDelegate {
         "claude": #"command -v claude >/dev/null || [ -x ~/.local/bin/claude ] || curl -fsSL https://claude.ai/install.sh | bash; export PATH="$HOME/.local/bin:$PATH"; claude auth login && claude auth status --text"#,
         "codex": #"command -v codex >/dev/null || { if command -v brew >/dev/null; then brew install --cask codex; elif command -v npm >/dev/null; then npm install -g @openai/codex; else echo "Codex needs Homebrew (https://brew.sh) or Node (https://nodejs.org). Install one, then try again."; fi; }; command -v codex >/dev/null && codex login && codex login status"#,
         "chat-model": "luca setup --chat-model",
+        // Computer use (the AI tile): cua-driver's own installer when it is
+        // missing, then its permission flow, which opens CuaDriver so macOS
+        // asks for Accessibility and Screen Recording in its name.
+        "cua-driver": #"command -v cua-driver >/dev/null || [ -x ~/.local/bin/cua-driver ] || /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"; export PATH="$HOME/.local/bin:$PATH"; cua-driver permissions grant"#,
+        "cua-permissions": #"export PATH="$HOME/.local/bin:$PATH"; cua-driver permissions grant"#,
     ]
 
     /// Commands the command line handed over, by terminal id. Read once, at launch.
@@ -62,6 +67,11 @@ final class TerminalContent: TileContent, LocalProcessTerminalViewDelegate {
     /// Our own watch on the shell's pid. SwiftTerm's misses most exits: the
     /// pty's end of file arrives first and cancels its watcher.
     private var exitWatch: DispatchSourceProcess?
+
+    /// A terminal of its own (id = the name) that runs one of `startCommands`.
+    nonisolated static func startAddress(project: String, command: String) -> TileURI {
+        TileURI.luca(project: project, tool: "terminal", id: command, options: [.init(name: "run", value: command)])
+    }
 
     /// A terminal of its own (id `setup`) that runs `luca setup`.
     nonisolated static func setupAddress(project: String) -> TileURI {

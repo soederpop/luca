@@ -113,7 +113,7 @@ struct WorkbenchChatTranscript: Equatable {
 ///
 /// `i` writes, `Enter` sends, `Ctrl-c` stops the reply, `h` past
 /// conversations, `n` a new chat, `t` tools for this chat, `s` tech support,
-/// `, i` the tool call history at the side.
+/// `, i` the tool call history at the side, `, c` computer use for this chat.
 /// `:say <text>` sends from the command line. `/console` as a message opens
 /// a console beside the chat with `assistant` in scope.
 @MainActor
@@ -145,6 +145,8 @@ final class WorkbenchChatContent: WorkbenchContent {
     @Published private(set) var modelText: String?
     /// A settings change is on its way to the host.
     @Published var applyingSettings = false
+    /// This conversation's computer use, as the host last said (`, c`).
+    @Published var computerUse: WorkbenchChatComputerUse?
     /// View preferences, for every chat tile (`, T` and `, o`).
     @Published var showThinking = WorkbenchChatContent.prefs.bool(forKey: WorkbenchChatContent.thinkingKey)
     @Published var showToolOutput = WorkbenchChatContent.prefs.object(forKey: WorkbenchChatContent.toolOutputKey) as? Bool ?? true
@@ -245,6 +247,9 @@ final class WorkbenchChatContent: WorkbenchContent {
             modelText = frame.modelText
             if let name = frame.title, !name.isEmpty { title = "\(assistant) · \(name)" }
             return
+        case "chat-computer-use":
+            computerUse = frame.computerUse
+            return
         case "chat-deleted":
             Shell.shared.flash("Deleted the chat")
             Shell.shared.close(tileId)
@@ -306,6 +311,7 @@ final class WorkbenchChatContent: WorkbenchContent {
         settings = view.settings ?? WorkbenchChatSettings()
         routing = view.routing
         modelText = view.modelText
+        computerUse = view.computerUse
         title = "\(assistant) · \(view.title ?? "chat")"
         refreshLabel()
     }
@@ -465,6 +471,13 @@ final class WorkbenchChatContent: WorkbenchContent {
             case "on": if voice == nil { toggleVoice() }
             case "off": voiceOff()
             default: Shell.shared.flash("Usage: voice [on|off]")
+            }
+        case "computer-use", "computer":
+            switch rest {
+            case "": toggleComputerUse()
+            case "on": setComputerUse(true)
+            case "off": setComputerUse(false)
+            default: Shell.shared.flash("Usage: computer-use [on|off]")
             }
         default: return false
         }
@@ -837,6 +850,14 @@ struct LucaChatSettingsStrip: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: KitTokens.Space.s3) {
+                // First in the strip: a chat that controls this Mac says so without a scroll.
+                if let computer = model.computerUse, computer.enabled {
+                    chip("computer", computer.label, color: WorkbenchStyle.toneColor(computer.tone) ?? p.textMuted.color, strong: true,
+                         action: "lucaChat.computerUse") {
+                        model.toggleComputerUse()
+                    }
+                    .help(computer.text)
+                }
                 let ownModel = !(model.settings.provider ?? "").isEmpty || !(model.settings.model ?? "").isEmpty
                 chip("model", model.modelText ?? "…", color: p.syntax.function.color, strong: ownModel, action: "lucaChat.set.model") {
                     model.chooseModel()

@@ -380,6 +380,52 @@ describe('McpBridge', () => {
 			expect(handlers.listMcpCapabilities).toBeDefined()
 			expect(handlers.useMcpTool).toBeDefined()
 		})
+
+		it('materializedTools is a bundle a host can mount itself', async () => {
+			const c = new AGIContainer()
+			bridge = c.feature('mcpBridge', {
+				servers: { test: { command: 'bun', args: ['run', TEST_SERVER_SCRIPT] } },
+			})
+			expect(Object.keys(bridge.materializedTools().schemas)).toEqual([])
+
+			await bridge.connectAll()
+
+			const { schemas, handlers } = bridge.materializedTools()
+			expect(Object.keys(schemas).sort()).toEqual(bridge.allTools.map((t) => t.materializedName).sort())
+			expect(schemas.test__echo.toJSONSchema().properties).toHaveProperty('message')
+			expect(JSON.stringify(await handlers.test__echo!({ message: 'hi' }))).toContain('hi')
+		}, 15_000)
+	})
+
+	describe('tool results', () => {
+		const format = (result: any) => {
+			const c = new AGIContainer()
+			bridge = c.feature('mcpBridge', { servers: {} })
+			return (bridge as any)._formatCallToolResult(result)
+		}
+
+		it('hands an image part to the model as a data URL in images', () => {
+			// What a screenshot tool sends: without this the model gets a placeholder and sees nothing.
+			expect(format({ content: [{ type: 'image', mimeType: 'image/png', data: 'AAAA' }, { type: 'text', text: 'a window' }] }))
+				.toEqual({ text: 'a window', images: ['data:image/png;base64,AAAA'] })
+			expect(format({ content: [{ type: 'image', mimeType: 'image/jpeg', data: 'BBBB' }] }))
+				.toEqual({ images: ['data:image/jpeg;base64,BBBB'] })
+		})
+
+		it('keeps structured content and adds the images to it', () => {
+			expect(format({ content: [{ type: 'image', mimeType: 'image/png', data: 'AAAA' }], structuredContent: { window_id: 2 } }))
+				.toEqual({ window_id: 2, images: ['data:image/png;base64,AAAA'] })
+			expect(format({ content: [{ type: 'text', text: 'x' }], structuredContent: { window_id: 2 } })).toEqual({ window_id: 2 })
+		})
+
+		it('leaves text results as they were', () => {
+			expect(format({ content: [{ type: 'text', text: 'one' }] })).toBe('one')
+			expect(format({ content: [{ type: 'text', text: 'one' }, { type: 'text', text: 'two' }] })).toEqual({ results: ['one', 'two'] })
+			expect(format({ content: [] })).toEqual({ ok: true })
+			expect(format({ isError: true, content: [{ type: 'text', text: 'bad' }] })).toEqual({ error: 'bad' })
+			// An image part with no bytes is still named, never dropped without a word.
+			expect(format({ content: [{ type: 'image', mimeType: 'image/png' }] })).toBe('[image: image/png]')
+		})
 	})
 
 	describe('disconnection', () => {
