@@ -7,6 +7,7 @@ import { VoiceBoxClient } from '../clients/voicebox'
 import { ClaudeSessionController } from './features/claude-session-controller'
 import { SemanticSearch } from '../node/features/semantic-search'
 import { ContentDb } from '../node/features/content-db'
+import { ChatServiceServer } from '../servers/chat-service'
 
 // All agi feature imports, value re-exports, type re-exports, and the
 // GeneratedAGIFeatures interface come from the generated barrel.
@@ -28,6 +29,7 @@ export {
 	ClaudeSessionController,
 	SemanticSearch,
 	ContentDb,
+	ChatServiceServer,
 	NodeContainer,
 	OpenAIClient,
 	ElevenLabsClient,

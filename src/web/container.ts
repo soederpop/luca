@@ -22,6 +22,7 @@ import type { Transformers } from './features/transformers.js'
 import type { LocalLlm } from './features/local-llm.js'
 import type { Transcriber } from './features/transcriber.js'
 import type { Vision } from './features/vision.js'
+import type { BrowserAssistant } from './features/browser-assistant.js'
 
 import * as WebContainerExtensions from './extension.js'
 
@@ -43,6 +44,7 @@ export interface WebFeatures extends AvailableFeatures {
   localLlm: typeof LocalLlm
   transcriber: typeof Transcriber
   vision: typeof Vision
+  browserAssistant: typeof BrowserAssistant
 }
 
 export interface WebContainer extends ClientsInterface {
@@ -58,6 +60,7 @@ export interface WebContainer extends ClientsInterface {
   localLlm?: LocalLlm
   transcriber?: Transcriber
   vision?: Vision
+  browserAssistant?: BrowserAssistant
 }
 
 export interface WebContainerState extends ContainerState { }

@@ -16,6 +16,7 @@ import { Transformers } from './features/transformers.js'
 import { LocalLlm } from './features/local-llm.js'
 import { Transcriber } from './features/transcriber.js'
 import { Vision } from './features/vision.js'
+import { BrowserAssistant } from './features/browser-assistant.js'
 
 export function attach<K extends Container & ClientsInterface>(container: K, options?: any) : Container & ClientsInterface {
   container
@@ -35,6 +36,7 @@ export function attach<K extends Container & ClientsInterface>(container: K, opt
     .use(LocalLlm)
     .use(Transcriber)
     .use(Vision)
+    .use(BrowserAssistant)
 
   return container
 }
