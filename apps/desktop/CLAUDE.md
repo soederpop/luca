@@ -550,6 +550,18 @@ Guide for project authors: `docs/declaring-tools.md`.
 - Tests: `test/workbench-tools.test.ts`,
   `Tests/LucaDesktopTests/ProjectToolsTests.swift`.
 
+## The command line (`:`)
+
+`Shell.runCommand` dispatches: the tile in focus first (its
+`runCommand`), then the global verbs, then any keymap action id. The
+typeahead is `CommandCatalog` (pure, `CommandCatalogTests`): every global
+verb and each tile kind's own, with usage and a summary, kept by hand. **A
+verb added to a `runCommand` switch goes in `CommandCatalog` too.** The
+palette lists the matches as you type; `Tab` puts the row in focus in the
+line (again cycles); `Enter` runs the line as typed, except a bare word
+that is no verb, which takes the row in focus. Live arguments: assistant
+names for `:chat`, the project's commands for `:luca`, theme ids.
+
 ## Tile kinds
 
 Registered in `TileKinds.registerBuiltIns()`. `*` marks a card-stack index
@@ -654,7 +666,14 @@ Notes on the kinds:
   after an exit. `?run=<name>` types one of `TerminalContent.startCommands`
   into the new shell and takes the keyboard; only those names run (a page
   can open tiles), and the option is dropped once typed so a restore is a
-  plain shell. **Running `luca setup`**: `:setup`, or `S` / the "Run luca
+  plain shell. `:luca <args>` and `:!<shell command>` open a terminal
+  beside the tile in focus and type the command into its shell
+  (`TerminalContent.runAddress`): the command is handed over in memory by
+  terminal id, never in the address, so a page cannot do the same. A local
+  shell's exit (`exit`, `Ctrl-d`) closes its tile; a remote one stays with
+  its code (a dropped link ends it too). The exit is caught by our own
+  `DispatchSourceProcess` on the shell's pid: SwiftTerm's own watcher is
+  cancelled by the pty's end of file before it fires. **Running `luca setup`**: `:setup`, or `S` / the "Run luca
   setup" button in the AI tile, opens `luca://<p>/terminal/setup?run=setup`,
   so its questions get a real terminal (command tiles have stdin closed).
 - **File**: the source editor (CodeMirror with vim keys) on one file,

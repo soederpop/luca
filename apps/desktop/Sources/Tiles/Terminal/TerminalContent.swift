@@ -15,6 +15,12 @@ import SwiftTerm
 /// those names run: a web page may open tiles of its project, and must not
 /// get to type into a shell. The option is dropped once typed, so a restored
 /// tile is a plain shell.
+///
+/// `:luca …` and `:!…` run any command: the command line hands it over in
+/// memory (`runAddress`), never in the address, so a page cannot do the same.
+///
+/// When a local shell exits (`exit`, `Ctrl-d`) the tile closes. A shell on
+/// another machine stays with its exit code, since a dropped link ends it too.
 @MainActor
 final class TerminalContent: TileContent, LocalProcessTerminalViewDelegate {
     static let kind = TileKind(id: "luca-terminal", label: "Terminal", glyph: "terminal") { uri, owner in
@@ -28,6 +34,7 @@ final class TerminalContent: TileContent, LocalProcessTerminalViewDelegate {
     nonisolated(unsafe) private var schemeObserver: NSObjectProtocol?
 
     let projectId: String
+    private var isRemote: Bool { ProjectHub.shared.project(projectId)?.host != nil }
 
     /// The first-time-user guide opens `claude`, `codex` and `chat-model`:
     /// install if missing, then sign in. A CLI the installer just wrote may
@@ -38,6 +45,23 @@ final class TerminalContent: TileContent, LocalProcessTerminalViewDelegate {
         "codex": #"command -v codex >/dev/null || { if command -v brew >/dev/null; then brew install --cask codex; elif command -v npm >/dev/null; then npm install -g @openai/codex; else echo "Codex needs Homebrew (https://brew.sh) or Node (https://nodejs.org). Install one, then try again."; fi; }; command -v codex >/dev/null && codex login && codex login status"#,
         "chat-model": "luca setup --chat-model",
     ]
+
+    /// Commands the command line handed over, by terminal id. Read once, at launch.
+    private static var pendingRuns: [String: String] = [:]
+
+    /// A new terminal (its own id) that types `command` once its shell is up.
+    static func runAddress(project: String, command: String) -> TileURI {
+        let id = "run-" + String(UUID().uuidString.prefix(8)).lowercased()
+        pendingRuns[id] = command
+        return TileURI.luca(project: project, tool: "terminal", id: id)
+    }
+
+    /// True once `stop()` ends the shell: the tile is closing or the app
+    /// quits, so the exit must not close it again.
+    private var stopping = false
+    /// Our own watch on the shell's pid. SwiftTerm's misses most exits: the
+    /// pty's end of file arrives first and cancels its watcher.
+    private var exitWatch: DispatchSourceProcess?
 
     /// A terminal of its own (id `setup`) that runs `luca setup`.
     nonisolated static func setupAddress(project: String) -> TileURI {
@@ -85,6 +109,7 @@ final class TerminalContent: TileContent, LocalProcessTerminalViewDelegate {
             exited = nil
             terminal.startProcess(executable: "/usr/bin/ssh", args: RemoteProject.shellArguments(host: host, path: path),
                                   environment: env.map { "\($0.key)=\($0.value)" }, execName: "ssh")
+            watchExit()
             stateLabel = "ssh \(host)"
             typeStartCommand()
             return
@@ -99,20 +124,29 @@ final class TerminalContent: TileContent, LocalProcessTerminalViewDelegate {
         let shell = env["SHELL"].flatMap { FileManager.default.isExecutableFile(atPath: $0) ? $0 : nil } ?? "/bin/zsh"
         let name = "-" + (shell as NSString).lastPathComponent
         terminal.startProcess(executable: shell, args: [], environment: env.map { "\($0.key)=\($0.value)" }, execName: name, currentDirectory: path)
+        watchExit()
         stateLabel = (shell as NSString).lastPathComponent
         typeStartCommand()
     }
 
     /// The shell reads it once it is up: typed input waits in the terminal.
     private func typeStartCommand() {
+        if let id = uri.id, let command = Self.pendingRuns.removeValue(forKey: id) {
+            return typeAndFocus(command)
+        }
         guard let name = uri.option("run") else { return }
         uri = uri.with(option: "run", nil)
         Shell.shared.scheduleSave()
         guard let command = Self.startCommands[name] else {
             return Shell.shared.flash("No start command '\(name)'. Known: \(Self.startCommands.keys.sorted().joined(separator: ", "))")
         }
+        typeAndFocus(command)
+    }
+
+    private func typeAndFocus(_ command: String) {
+        stateLabel = command
         terminal.send(txt: command + "\n")
-        // It is about to ask questions: give it the keyboard once its window is up.
+        // It may ask questions: give it the keyboard once its window is up.
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard let self, Shell.shared.focusedId == self.tileId, self.terminal.window != nil else { return }
@@ -156,6 +190,7 @@ final class TerminalContent: TileContent, LocalProcessTerminalViewDelegate {
     }
 
     override func stop() {
+        stopping = true
         if exited == nil, started { terminal.terminate() }
         super.stop()
     }
@@ -173,11 +208,35 @@ final class TerminalContent: TileContent, LocalProcessTerminalViewDelegate {
     nonisolated func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
 
     nonisolated func processTerminated(source: TerminalView, exitCode: Int32?) {
-        Task { @MainActor in
-            self.exited = exitCode ?? 0
-            self.stateLabel = "exited \(exitCode ?? 0)"
-            if self.editorHasKeyboard { Shell.shared.leaveEditor() }
+        Task { @MainActor in self.shellEnded(exitCode) }
+    }
+
+    private func watchExit() {
+        exitWatch?.cancel()
+        let pid = terminal.process.shellPid
+        guard pid > 0 else { return }
+        let watch = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+        watch.setEventHandler { [weak self] in
+            var status: Int32 = 0
+            // Reaps it too: SwiftTerm only waits in the path it missed.
+            let code: Int32? = waitpid(pid, &status, WNOHANG) == pid ? (status >> 8) & 0xff : nil
+            MainActor.assumeIsolated { self?.shellEnded(code) }
         }
+        exitWatch = watch
+        watch.resume()
+    }
+
+    /// Either watcher may report the exit; the first one counts.
+    private func shellEnded(_ exitCode: Int32?) {
+        exitWatch?.cancel()
+        exitWatch = nil
+        guard started, exited == nil else { return }
+        exited = exitCode ?? 0
+        stateLabel = "exited \(exitCode ?? 0)"
+        if editorHasKeyboard { Shell.shared.leaveEditor() }
+        // A local shell's end is the user's `exit`: the tile goes with it.
+        guard !stopping, !isRemote else { return }
+        Shell.shared.close(tileId)
     }
 }
 

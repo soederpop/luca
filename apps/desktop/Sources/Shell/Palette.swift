@@ -3,7 +3,7 @@ import SwiftUI
 
 /// One row in the palette.
 struct PaletteItem: Identifiable {
-    enum Group: String { case open = "open", command = "command", choice = "pick", project = "project", tool = "tool", declared = "own tool" }
+    enum Group: String { case open = "open", command = "command", choice = "pick", project = "project", tool = "tool", declared = "own tool", verb = "verb" }
     let id: String
     let group: Group
     let title: String
@@ -20,7 +20,7 @@ struct PaletteItem: Identifiable {
         case .project: return "shippingbox"
         case .command: return "command"
         case .declared: return "diamond"
-        case .choice: return "chevron.right"
+        case .choice, .verb: return "chevron.right"
         default: return "square"
         }
     }
@@ -38,7 +38,7 @@ struct PaletteItem: Identifiable {
         case .project: return Theme.kindColor("luca-project")
         case .tool: return Theme.kindColor("luca-registry")
         case .declared: return Theme.kindColor("luca-tool")
-        case .command, .choice: return Color.kitFaint
+        case .command, .choice, .verb: return Color.kitFaint
         }
     }
 }
@@ -81,14 +81,14 @@ final class PaletteModel: ObservableObject {
     /// A page's request uses it to hear about Esc.
     var onEnd: (() -> Void)?
 
-    /// One line, no list: the command line and `ask`.
-    var isLineOnly: Bool { mode == .command || mode == .ask }
+    /// One line, no list: `ask`.
+    var isLineOnly: Bool { mode == .ask }
 
     var placeholder: String {
         switch mode {
         case .all: return "tiles, project tools, commands"
         case .projects: return "open a project"
-        case .command: return "command: open-project <path or host:path> · file <path> · page <path or URL> · canvas <name> · chat [assistant] · edit-assistant [name] · new-doc [Model] [title] · scaffold [type] [name] · bootstrap [path] · guide [id] · first-time-user · terminal · layout · mode · ws <n> · keys · q"
+        case .command: return "a command · luca <command> · !<shell command> · Tab completes"
         case .choose, .ask: return customTitle
         }
     }
@@ -105,7 +105,9 @@ final class PaletteModel: ObservableObject {
         finish()
         secret = false
         // Fetched again each time: an assistant added since should complete.
-        assistantNames = [:]
+        argumentNames = [:]
+        suggestions = []
+        cycle = nil
         self.mode = mode
         query = ""
         selected = 0
@@ -140,84 +142,105 @@ final class PaletteModel: ObservableObject {
     }
 
     private func queryChanged() {
-        if !completing { completion = nil }
-        if mode == .command, Self.chatVerbs.contains(commandVerb) { loadAssistants() }
+        if !completing { cycle = nil }
+        if mode == .command { loadArguments() }
         rebuild()
     }
 
-    // MARK: Command-line completion
+    // MARK: Command-line typeahead
 
     /// Verbs whose argument is an assistant name.
     static let chatVerbs: Set<String> = ["chat", "assistant", "edit-assistant"]
-    /// Assistant names by project, fetched once the verb is typed.
-    private var assistantNames: [String: [String]] = [:]
-    private var loadingAssistants: Set<String> = []
-    /// The Tab cycle in progress: what was typed and the matches for it.
-    private var completion: (stem: String, matches: [String], index: Int)?
-    /// True while a completion writes `query`, so it is not reset.
+    /// Live argument names by `<project>:<what>`, fetched once the verb is typed.
+    private var argumentNames: [String: [String]] = [:]
+    private var loadingArguments: Set<String> = []
+    /// What the `:` line lists, in the same order as `items`.
+    private(set) var suggestions: [CommandSuggestion] = []
+    /// A Tab cycle in progress: the line each Tab filled.
+    private var cycle: String?
+    /// True while Tab writes `query`, so the cycle is not reset.
     private var completing = false
 
-    private var commandVerb: String {
-        String(query.drop { $0 == " " }.prefix { $0 != " " })
+    private var commandVerb: String { CommandCatalog.split(query).verb }
+
+    /// What the verb's argument is, when it is a live list.
+    private var argumentKind: String? {
+        let verb = commandVerb
+        if Self.chatVerbs.contains(verb) { return "assistants" }
+        if verb == "luca" { return "commands" }
+        return nil
     }
 
-    /// The argument of the command line, when the verb takes an assistant.
-    private var chatArgument: String? {
-        let line = query.drop { $0 == " " }
-        guard Self.chatVerbs.contains(commandVerb), let space = line.firstIndex(of: " ") else { return nil }
-        return String(line[line.index(after: space)...]).trimmingCharacters(in: .whitespaces)
+    private func liveArguments() -> [String] {
+        if commandVerb == "theme" { return ["default"] + KitTokens.themes.map(\.id) }
+        guard let what = argumentKind, let project = Shell.shared.impliedProject else { return [] }
+        return argumentNames[project + ":" + what] ?? []
     }
 
-    private func loadAssistants(then: (() -> Void)? = nil) {
-        guard let project = Shell.shared.impliedProject, assistantNames[project] == nil,
-              !loadingAssistants.contains(project), let host = ProjectHub.shared.client(project) else { return }
-        loadingAssistants.insert(project)
+    private func loadArguments() {
+        guard let what = argumentKind, CommandCatalog.split(query).hasSpace,
+              let project = Shell.shared.impliedProject else { return }
+        let key = project + ":" + what
+        guard argumentNames[key] == nil, !loadingArguments.contains(key), let host = ProjectHub.shared.client(project) else { return }
+        loadingArguments.insert(key)
         Task { @MainActor [weak self] in
-            defer { self?.loadingAssistants.remove(project) }
-            guard let reply = try? await host.assistants() else { return }
-            self?.assistantNames[project] = reply.assistants.map(\.name)
-            then?()
+            defer { self?.loadingArguments.remove(key) }
+            let names: [String]?
+            if what == "assistants" {
+                names = (try? await host.assistants())?.assistants.map(\.name)
+            } else {
+                let cards = (try? await host.registries())?.stacks.first { $0.id == "commands" }?.cards
+                names = cards?.map { $0.address.hasPrefix("command/") ? String($0.address.dropFirst("command/".count)) : $0.title }
+            }
+            guard let self, let names else { return }
+            self.argumentNames[key] = names.sorted()
+            if self.mode == .command { self.rebuild() }
         }
     }
 
-    /// Tab on `:chat <name>`: completes the name from the project's
-    /// assistants, cycling through the matches. True when the line is one
-    /// that completes, whether or not a name was found.
+    /// Tab: put the selected row in the line. Tab again moves to the next
+    /// row and puts that one. True when the command line took the key.
     func complete(reverse: Bool) -> Bool {
         guard mode == .command else { return false }
-        guard Self.chatVerbs.contains(commandVerb) else { return false }
-        let verb = commandVerb
-        guard let project = Shell.shared.impliedProject else {
-            Shell.shared.flash("Open a project first, then Tab completes its assistants")
-            return true
+        guard !suggestions.isEmpty else { return true }
+        if let cycle, cycle == query {
+            move(reverse ? -1 : 1)
         }
-        guard let names = assistantNames[project] else {
-            if ProjectHub.shared.client(project) == nil { Shell.shared.flash("The project's host is starting; try Tab again") }
-            loadAssistants { [weak self] in _ = self?.complete(reverse: reverse) }
-            return true
+        // The usage row of a typed verb only repeats the line: skip it.
+        if suggestions.indices.contains(selected), suggestions[selected].line == query, suggestions.count > 1 {
+            move(reverse ? -1 : 1)
         }
-        let typed = chatArgument ?? ""
-        if var cycle = completion, cycle.matches.indices.contains(cycle.index), typed == cycle.matches[cycle.index] {
-            cycle.index = (cycle.index + (reverse ? -1 : 1) + cycle.matches.count) % cycle.matches.count
-            completion = cycle
-            setLine(verb: verb, argument: cycle.matches[cycle.index])
-            return true
-        }
-        let matches = names.filter { $0.lowercased().hasPrefix(typed.lowercased()) }
-        guard !matches.isEmpty else {
-            Shell.shared.flash(names.isEmpty ? "No assistants in this project" : "No assistant starts with '\(typed)'. Assistants: " + names.joined(separator: ", "))
-            return true
-        }
-        completion = (stem: typed, matches: matches, index: 0)
-        if matches.count > 1 { Shell.shared.flash("Tab cycles: " + matches.joined(separator: ", ")) }
-        setLine(verb: verb, argument: matches[0])
+        guard suggestions.indices.contains(selected) else { return true }
+        let line = suggestions[selected].line
+        completing = true
+        let keep = selected
+        query = line
+        completing = false
+        cycle = line
+        // Filling the line rebuilds the list: keep the row the user is on.
+        if let at = suggestions.firstIndex(where: { $0.line == line }) { selected = at } else { selected = min(keep, max(0, items.count - 1)) }
         return true
     }
 
-    private func setLine(verb: String, argument: String) {
-        completing = true
-        query = verb + " " + argument
-        completing = false
+    private func rebuildCommandLine() {
+        let shell = Shell.shared
+        // While Tab cycles, the list stays the one the cycle started from.
+        // A line that ends in a space wants its argument list instead.
+        if completing, !suggestions.isEmpty, !query.hasSuffix(" ") { return }
+        let map = shell.keymap.map
+        let actions = map.bindings.filter { $0.isBound && !$0.action.hasPrefix("resize.") && !$0.action.hasPrefix("workspace.send.") }
+            .map { (id: $0.action, label: $0.label, keys: Optional($0.display(modSymbol: map.modSymbol))) }
+        suggestions = CommandCatalog.suggestions(line: query, kind: shell.focusedTile?.content.kindId, actions: actions,
+                                                 arguments: liveArguments())
+        items = suggestions.enumerated().map { index, s in
+            PaletteItem(id: "line:\(index):\(s.line)", group: .verb, title: s.title, detail: s.detail, keys: s.keys) {}
+        }
+        if argumentKind != nil, CommandCatalog.split(query).hasSpace, liveArguments().isEmpty {
+            note = shell.impliedProject == nil ? "Open a project to complete names" : "Loading names…"
+        } else {
+            note = nil
+        }
+        selected = min(selected, max(0, items.count - 1))
     }
 
     // MARK: Items
@@ -238,6 +261,7 @@ final class PaletteModel: ObservableObject {
     ]
 
     private func rebuild() {
+        if mode == .command { return rebuildCommandLine() }
         let shell = Shell.shared
         var all: [PaletteItem] = []
 
@@ -343,7 +367,21 @@ final class PaletteModel: ObservableObject {
     /// Enter. True when the palette should close.
     func accept() -> Bool {
         if mode == .command {
-            let line = query
+            var line = query
+            let (verb, _, hasSpace) = CommandCatalog.split(line)
+            let known = CommandCatalog.verb(verb, kind: Shell.shared.focusedTile?.content.kindId) != nil
+                || Shell.shared.keymap.map.binding(for: verb) != nil
+            // A bare word that is no verb yet: take the row in focus.
+            if !hasSpace, !known, !verb.isEmpty, suggestions.indices.contains(selected) {
+                let pick = suggestions[selected]
+                guard pick.runsAlone else {
+                    completing = true
+                    query = pick.line
+                    completing = false
+                    return false
+                }
+                line = pick.line
+            }
             PaletteController.shared.hide()
             Shell.shared.runCommand(line)
             return false
@@ -404,7 +442,7 @@ final class PaletteController {
         let model = Shell.shared.palette
         let mode = model.mode
         guard let screen = NSScreen.screens.first else { return }
-        let height: CGFloat = model.isLineOnly ? 76 : (mode == .choose ? 400 : 660)
+        let height: CGFloat = model.isLineOnly ? 76 : (mode == .choose || mode == .command ? 400 : 660)
         let width: CGFloat = 920
         let frame = CGRect(x: screen.visibleFrame.midX - width / 2, y: screen.visibleFrame.maxY - height - screen.visibleFrame.height * 0.18, width: width, height: height)
         panel.setFrame(frame, display: true)
@@ -514,14 +552,14 @@ struct PaletteView: View {
     private func row(_ item: PaletteItem, selected: Bool) -> some View {
         let p = Theme.palette
         return HStack(spacing: KitTokens.Space.s5) {
-            if model.mode == .choose || model.mode == .projects && item.group != .project {
+            if model.mode == .choose || model.mode == .command || model.mode == .projects && item.group != .project {
                 Circle().fill(selected ? p.accent.color : p.textFaint.color.opacity(0.6)).frame(width: 7, height: 7)
                     .frame(width: 28)
             } else {
                 ThingGlyph(symbol: item.glyph, color: item.tint, size: 28)
             }
             Text(item.title)
-                .font(WorkbenchStyle.ui(KitTokens.TypeScale.sm, weight: selected ? .semibold : .medium))
+                .font(item.group == .verb ? WorkbenchStyle.code(KitTokens.TypeScale.sm) : WorkbenchStyle.ui(KitTokens.TypeScale.sm, weight: selected ? .semibold : .medium))
                 .foregroundStyle(selected ? p.text.color : p.textBody.color)
                 .lineLimit(1)
                 .layoutPriority(1)
@@ -576,6 +614,7 @@ struct PaletteView: View {
         case .declared: return "Own tools"
         case .command: return "Commands"
         case .choice: return "Pick"
+        case .verb: return "Commands"
         }
     }
 }

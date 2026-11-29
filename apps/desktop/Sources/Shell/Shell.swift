@@ -1074,9 +1074,15 @@ final class Shell: ObservableObject {
     // MARK: - Commands (`:`)
 
     func runCommand(_ line: String) {
-        let words = line.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1).map(String.init)
-        guard let verb = words.first else { return }
-        let rest = words.count > 1 ? words[1].trimmingCharacters(in: .whitespaces) : ""
+        let (verb, rest, _) = CommandCatalog.split(line.trimmingCharacters(in: .whitespaces))
+        guard !verb.isEmpty else { return }
+        // `:luca …` and `:!…` are the user's own typing: they run in a new
+        // terminal beside the tile, whatever tile has focus.
+        if verb == "luca" { return runInTerminal(rest.isEmpty ? "luca" : "luca " + rest) }
+        if verb == "!" {
+            guard !rest.isEmpty else { return flash("Usage: !<shell command>") }
+            return runInTerminal(rest)
+        }
         // The tile in focus first: a doc takes `:w`, a chat `:say`.
         if let tile = focusedTile, tile.content.runCommand(verb, rest) { return }
         switch verb {
@@ -1175,6 +1181,15 @@ final class Shell: ObservableObject {
         default:
             if keymap.map.binding(for: verb) != nil { perform(verb, count: nil) }
             else { flash("Unknown command: \(verb)") }
+        }
+    }
+
+    /// A terminal beside the tile in focus, in the project's folder, with
+    /// `command` typed into its shell. The shell stays after the command
+    /// ends; `exit` closes the tile.
+    func runInTerminal(_ command: String) {
+        withProject("run it in which project") { [weak self] project in
+            _ = self?.open(TerminalContent.runAddress(project: project, command: command), near: self?.focusedId)
         }
     }
 
