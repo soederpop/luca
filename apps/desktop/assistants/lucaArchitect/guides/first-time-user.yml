@@ -1,14 +1,17 @@
 # The first-time-user guide: get a new user to a working model.
 #
 # Open it in Luca Desktop with `:first-time-user` (it runs in the portfolio
-# project, so it needs no project of its own). The `ai-check` and
-# `ai-use-best` tasks are host code in src/workbench/first-run.ts; installs and
-# sign-ins run in terminal tiles from TerminalContent.startCommands.
+# project, so it needs no project of its own). The `ai-check`, `ai-use-best`
+# and `tailscale-check` tasks are host code in src/workbench/first-run.ts;
+# installs and sign-ins run in terminal tiles from TerminalContent.startCommands.
+#
+# Two parts: get a model working, then offer Tailscale (the `network` node).
+# Every way out of the first part goes through `network` before `finish`.
 # Format: apps/desktop/docs/writing-guides.md.
 
 id: first-time-user
 title: Set up Luca
-description: Checks this Mac for Claude Code, Codex, API keys and model servers, and helps you get one working. Scripted, no model.
+description: Checks this Mac for Claude Code, Codex, API keys and model servers, helps you get one working, then offers Tailscale. Scripted, no model.
 start: welcome
 
 nodes:
@@ -58,7 +61,7 @@ nodes:
       choices:
         - label: I'm done
           match: [done, finish, ok, good]
-          next: finish
+          next: network
         - label: Set up Claude Code too
           if: "!claudeLoggedIn"
           match: [claude]
@@ -77,7 +80,7 @@ nodes:
       - if: "!chosen"
         next: choose
     say: Luca will use {{chosenText}}
-    next: finish
+    next: network
 
   choose:
     say: There's no way to reach a model on this Mac yet. Pick one and I'll walk you through it.
@@ -234,7 +237,110 @@ nodes:
   skip:
     say: |
       That's fine. You have the `luca` CLI already, and everything that needs no model works now. Come back with `:first-time-user` when you have Claude Code, Codex, a key or a model server.
+    next: network
+
+  # ------------------------------------------------------------------
+  # Tailscale: open this Mac's projects from a phone, share them privately
+  # ------------------------------------------------------------------
+
+  network:
+    task: tailscale-check
+    when:
+      # An older `luca` has no such task: say nothing about Tailscale rather than guess.
+      - if: taskError
+        next: finish
+      - if: tailscaleRunning
+        next: tailscale-ready
+      - if: tailscaleInstalled
+        next: tailscale-connect
+    next: tailscale-offer
+
+  tailscale-ready:
+    say: |
+      Tailscale is {{tailscaleText}}. So `luca serve --tailnet` in a project gives it a private HTTPS address that your phone and your other devices can open.
+
+      The first time, Tailscale may ask you to turn on HTTPS for your network. The command prints the link.
     next: finish
+
+  tailscale-offer:
+    say: |
+      One more thing, and it is optional. This Mac does not have **Tailscale**, and it is awesome with Luca.
+
+      Tailscale puts your own devices on one private network. With it you can talk to your Luca projects from your phone, or share a project with a friend or a coworker, and nothing is open to the public internet. It is free for personal use.
+    card:
+      kicker: Optional
+      title: Reach your projects from anywhere
+      body: |
+        **Tailscale** joins your devices into one private, encrypted network. It is free for personal use.
+
+        - **From your phone**: open a project and talk to it, at home or away.
+        - **With people you pick**: share a project with a friend or a coworker. Nobody else can reach it.
+        - **Safe**: no router setup and no open ports. Only devices signed in to your network connect.
+        - **More models**: Luca finds the model servers on your other machines.
+
+        In a project, `luca serve --tailnet` is all it takes.
+    ask:
+      prompt: Want to install Tailscale?
+      choices:
+        - label: Yes, show me the steps
+          match: [yes, install, steps, sure, tailscale]
+          next: tailscale-install
+        - label: Not now
+          match: [no, not, later, skip]
+          next: finish
+
+  tailscale-install:
+    say: |
+      Here are the steps. For the first one, press **Open the terminal**: it installs Tailscale with Homebrew, or opens the download page when there's no Homebrew. The installer may ask for your Mac password.
+
+      Come back here when the Tailscale icon in your menu bar says **Connected**.
+    card:
+      kicker: Tailscale
+      title: Install and sign in
+      body: |
+        1. **Install it.** Press **Open the terminal**, or download it from **tailscale.com/download**.
+        2. **Open Tailscale.** Its icon shows in the menu bar. When macOS asks to allow its VPN, say yes.
+        3. **Sign in.** Pick **Log in** from the menu bar icon. Your browser opens: use a Google, Microsoft, GitHub or Apple account, then press **Connect**.
+        4. **Add your phone.** Install the Tailscale app from the App Store or Google Play, and sign in with the same account.
+
+        To share with a friend or a coworker later, invite them in the admin console at **login.tailscale.com/admin**.
+    actions:
+      - label: Open the terminal
+        open: terminal/tailscale?run=tailscale
+    ask:
+      prompt: Connected?
+      choices:
+        - label: Done, check again
+          match: [done, check, again, yes, connected]
+          next: network
+        - label: Skip for now
+          match: [skip, later, no]
+          next: finish
+
+  tailscale-connect:
+    say: |
+      This Mac has Tailscale ({{tailscaleText}}). When it is on, you can talk to your Luca projects from your phone and share them with people you pick.
+
+      Press **Open the terminal** to open Tailscale, then follow the card.
+    card:
+      kicker: Tailscale
+      title: Turn Tailscale on
+      body: |
+        1. **Open Tailscale.** Press **Open the terminal**, or open it from Applications. Its icon shows in the menu bar.
+        2. **Connect.** Pick **Log in** or **Connect** from the menu bar icon, and finish the sign-in in your browser.
+        3. **Add your phone.** Install the Tailscale app there and sign in with the same account.
+    actions:
+      - label: Open the terminal
+        open: terminal/tailscale?run=tailscale
+    ask:
+      prompt: Connected?
+      choices:
+        - label: Done, check again
+          match: [done, check, again, yes, connected]
+          next: network
+        - label: Skip for now
+          match: [skip, later, no]
+          next: finish
 
   finish:
     say: |

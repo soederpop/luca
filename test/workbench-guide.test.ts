@@ -3,8 +3,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import { validateGuide, matchChoice, command, fill, guideIdOf, guideFolders, askText, pieces, guideCanvasSetup, holds, visibleChoices } from '../src/workbench/guide'
-import { findBinary, pickDefault } from '../src/workbench/first-run'
+import { Guides, validateGuide, matchChoice, command, fill, guideIdOf, guideFolders, askText, pieces, guideCanvasSetup, holds, visibleChoices } from '../src/workbench/guide'
+import { NodeContainer } from '../src/node/container'
+import { findBinary, pickDefault, tailscaleFacts } from '../src/workbench/first-run'
 
 const LUCA_ROOT = join(import.meta.dir, '..')
 const CLI = join(LUCA_ROOT, 'src/cli/cli.ts')
@@ -282,6 +283,12 @@ describe('guide helpers', () => {
 		expect(guide.id).toBe('first-time-user')
 		expect(guide.nodes.check!.task).toBe('ai-check')
 		expect(guide.nodes.pick!.task).toBe('ai-use-best')
+		expect(guide.nodes.network!.task).toBe('tailscale-check')
+		// Every way out of the model part offers Tailscale before the end.
+		const toFinish = Object.entries(guide.nodes).filter(([, n]) => n.next === 'finish' || n.ask?.choices.some((c) => c.next === 'finish')).map(([id]) => id)
+		expect(toFinish.sort()).toEqual(['tailscale-connect', 'tailscale-install', 'tailscale-offer', 'tailscale-ready'])
+		// A host with no such task (an older luca) skips the Tailscale part.
+		expect(guide.nodes.network!.when[0]).toEqual({ if: 'taskError', next: 'finish' })
 		const seen = new Set<string>()
 		const walk = (id: string) => {
 			if (seen.has(id)) return
@@ -296,7 +303,7 @@ describe('guide helpers', () => {
 		expect([...seen].sort()).toEqual(Object.keys(guide.nodes).sort())
 		// Every terminal it opens is one the app's whitelist knows.
 		const runs = Object.values(guide.nodes).flatMap((n) => n.actions).map((a) => /[?&]run=([\w-]+)/.exec(a.open)?.[1]).filter(Boolean)
-		expect(runs.sort()).toEqual(['chat-model', 'claude', 'codex'])
+		expect([...new Set(runs)].sort()).toEqual(['chat-model', 'claude', 'codex', 'tailscale'])
 		const swift = readFileSync(join(LUCA_ROOT, 'apps/desktop/Sources/Tiles/Terminal/TerminalContent.swift'), 'utf8')
 		for (const r of runs) expect(swift).toContain(`"${r}":`)
 	})
@@ -323,6 +330,89 @@ describe('guide helpers', () => {
 		expect(pickDefault({ serverProvider: 'lmstudio-1234', localReady: true })).toBe('lmstudio-1234')
 		expect(pickDefault({ localReady: true })).toBe('local')
 		expect(pickDefault({})).toBeNull()
+	})
+
+	it('says where Tailscale stands: missing, signed out, stopped or running', () => {
+		expect(tailscaleFacts({ installed: false })).toEqual({ tailscaleInstalled: false, tailscaleRunning: false, tailscaleState: 'missing', tailscaleName: '', tailscaleText: 'not installed' })
+		// A daemon state without an install (a stale read) is still "missing".
+		expect(tailscaleFacts({ installed: false, backendState: 'Running' }).tailscaleRunning).toBe(false)
+		expect(tailscaleFacts({ installed: true, backendState: 'NeedsLogin' })).toMatchObject({ tailscaleInstalled: true, tailscaleRunning: false, tailscaleState: 'signed-out', tailscaleText: 'installed, but not signed in' })
+		expect(tailscaleFacts({ installed: true, backendState: 'Stopped', dnsName: 'mac.tail1.ts.net.' })).toMatchObject({ tailscaleRunning: false, tailscaleState: 'stopped', tailscaleName: '' })
+		// The app is there but its CLI answered nothing.
+		expect(tailscaleFacts({ installed: true }).tailscaleState).toBe('stopped')
+		expect(tailscaleFacts({ installed: true, backendState: 'Running', dnsName: 'mac.tail1.ts.net.' })).toEqual({ tailscaleInstalled: true, tailscaleRunning: true, tailscaleState: 'running', tailscaleName: 'mac.tail1.ts.net', tailscaleText: 'connected as mac.tail1.ts.net' })
+		expect(tailscaleFacts({ installed: true, backendState: 'Running' }).tailscaleText).toBe('connected')
+	})
+
+	it('offers Tailscale after the model part, gives the steps, and goes on once it is connected', async () => {
+		// The real guide file with stand-in tasks: no host, no machine checks, nothing saved to disk.
+		const real: any = new NodeContainer({ cwd: makeProject() })
+		const saved = new Map<string, any>()
+		const diskCache = { has: async (k: string) => saved.has(k), get: async (k: string) => saved.get(k), set: async (k: string, v: any) => { saved.set(k, v) }, rm: async (k: string) => { saved.delete(k) } }
+		const container = new Proxy(real, {
+			get(target, key) {
+				if (key === 'feature') return (name: string, ...rest: any[]) => (name === 'conversationHistory' ? { diskCache } : target.feature(name, ...rest))
+				return Reflect.get(target, key, target)
+			},
+		})
+		const delay = process.env.LUCA_GUIDE_DELAY_MS
+		process.env.LUCA_GUIDE_DELAY_MS = '0'
+		const done: any[] = []
+		const guides = new Guides(container, (f) => { if (f.type === 'chat-done') done.push(f) })
+		if (delay === undefined) delete process.env.LUCA_GUIDE_DELAY_MS
+		else process.env.LUCA_GUIDE_DELAY_MS = delay
+		let tailscale = tailscaleFacts({ installed: false })
+		guides.tasks.set('ai-check', () => ({ defaultProvider: 'claude-code', aiReady: true, claudeLoggedIn: true, codexLoggedIn: true, found: '- ✓ **Claude Code**: signed in' }))
+		guides.tasks.set('tailscale-check', () => tailscale)
+		const reply = async (act: () => Promise<{ status: number; body: any }>) => {
+			const before = done.length
+			const answer = await act()
+			expect(answer.status).toBe(200)
+			await until(() => done.length > before)
+			return { text: String(done[done.length - 1].text), body: answer.body }
+		}
+		const name = 'guide:first-time-user'
+
+		// No Tailscale: the pitch, then the steps on a yes, then the end once it is connected.
+		const opened = await reply(() => guides.open(name, 'new'))
+		expect(opened.text).toContain('Luca is ready')
+		const id = opened.body.conversationId
+		const offer = await reply(() => guides.send(name, id, "I'm done"))
+		expect(offer.text).toContain('does not have **Tailscale**')
+		expect(offer.text).toContain('from your phone')
+		expect(offer.text).toContain('Want to install Tailscale?')
+		expect(offer.text).not.toContain('To learn Luca')
+		const steps = await reply(() => guides.send(name, id, 'yes'))
+		expect(steps.text).toContain('Here are the steps')
+		expect(steps.text).toContain('Connected?')
+		// Not connected yet: the same check sends them to the steps again, not to the end.
+		tailscale = tailscaleFacts({ installed: true, backendState: 'NeedsLogin' })
+		const again = await reply(() => guides.send(name, id, 'Done, check again'))
+		expect(again.text).toContain('installed, but not signed in')
+		expect(again.text).not.toContain('To learn Luca')
+		tailscale = tailscaleFacts({ installed: true, backendState: 'Running', dnsName: 'mac.tail1.ts.net.' })
+		const ready = await reply(() => guides.send(name, id, 'Done, check again'))
+		expect(ready.text).toContain('Tailscale is connected as mac.tail1.ts.net.')
+		expect(ready.text).toContain('luca serve --tailnet')
+		expect(ready.text).toContain('To learn Luca')
+		expect((await guides.open(name, id)).body.guide.ended).toBe(true)
+
+		// A host that cannot check (an older luca) never claims Tailscale is missing.
+		guides.tasks.delete('tailscale-check')
+		const old = (await reply(() => guides.open(name, 'new'))).body.conversationId
+		const skipped = await reply(() => guides.send(name, old, "I'm done"))
+		expect(skipped.text).toContain('To learn Luca')
+		expect(skipped.text).not.toContain('does not have **Tailscale**')
+		guides.tasks.set('tailscale-check', () => tailscale)
+
+		// A no goes straight to the end.
+		tailscale = tailscaleFacts({ installed: false })
+		const second = (await reply(() => guides.open(name, 'new'))).body.conversationId
+		await reply(() => guides.send(name, second, "I'm done"))
+		const no = await reply(() => guides.send(name, second, 'not now'))
+		expect(no.text).toContain('To learn Luca')
+		expect(no.text).not.toContain('Here are the steps')
+		guides.closeAll()
 	})
 
 	it('builds a card renderer that is plain JavaScript', () => {

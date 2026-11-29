@@ -974,8 +974,12 @@ A scripted chat with no model (`src/workbench/guide.ts`, tests in
   `default:` in `~/.luca/model-providers.yml`. With none, it offers to
   install and sign in to Claude Code or Codex in a terminal tile
   (`?run=claude`, `?run=codex`), start LM Studio's server, download the
-  local model (`?run=chat-model`), or skip, and ends with the website and
-  repo. The guide file is `assistants/lucaArchitect/guides/first-time-user.yml`. lucaArchitect ships `assistants/lucaArchitect/guides/onboarding.yml`, the
+  local model (`?run=chat-model`), or skip. Then it offers Tailscale
+  (`network` node, task `tailscale-check`): connected says so and goes on;
+  missing gets the pitch and, on a yes, numbered install steps with a
+  terminal tile (`?run=tailscale`: the app, else Homebrew's cask, else the
+  download page); installed but off gets the steps to connect. It ends with
+  the website and repo. The guide file is `assistants/lucaArchitect/guides/first-time-user.yml`. lucaArchitect ships `assistants/lucaArchitect/guides/onboarding.yml`, the
   welcome tour (a developer track and a new-to-code track, ending in a
   handoff to lucaArchitect).
 - `LUCA_GUIDE_DELAY_MS` is the pause per streamed word (14; tests use 0).

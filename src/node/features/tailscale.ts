@@ -171,6 +171,7 @@ export class Tailscale extends Feature<TailscaleState, TailscaleOptions> {
 
   /**
    * Find a working tailscale binary and record it in state. Never throws.
+   * A found binary is remembered; a miss is not, so a call after an install finds it.
    *
    * @returns The binary path, or null when tailscale is not installed
    *
@@ -182,7 +183,9 @@ export class Tailscale extends Feature<TailscaleState, TailscaleOptions> {
   async ensureAvailable(): Promise<string | null> {
     const known = this.state.get('binaryPath')
     if (known) return known
-    this._resolving ??= this._resolveBinary()
+    // Share one search between concurrent callers, then drop it: a long-lived
+    // process must see a tailscale that was installed after its first look.
+    this._resolving ??= this._resolveBinary().finally(() => { this._resolving = undefined })
     return this._resolving
   }
 

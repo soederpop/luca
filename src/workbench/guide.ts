@@ -57,7 +57,7 @@ const nodeSchema = z.object({
 	say: z.string().default('').describe('Markdown, streamed into the chat'),
 	card: z.object({
 		title: z.string().optional(),
-		body: z.string().optional().describe('Markdown-ish: paragraphs, bullets, **bold**, `code`, fenced code'),
+		body: z.string().optional().describe('Markdown-ish: paragraphs, bullets, numbered steps, **bold**, `code`, fenced code'),
 		kicker: z.string().optional().describe('A small label over the title'),
 	}).optional().describe('What the canvas shows. Without it the card is made from `say`.'),
 	canvas: z.string().optional().describe('JavaScript to run in the canvas page after the card is drawn (custom visuals)'),
@@ -254,8 +254,9 @@ if (!window.guide) {
     .g-kicker { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--g-accent); font-weight: 600; margin-bottom: 8px; }
     .g-title { font-size: 22px; font-weight: 650; line-height: 1.25; margin: 0 0 14px; letter-spacing: -.01em; }
     .g-body p { margin: 0 0 12px; color: var(--g-body); }
-    .g-body ul { margin: 0 0 12px; padding-left: 20px; color: var(--g-body); }
+    .g-body ul, .g-body ol { margin: 0 0 12px; padding-left: 20px; color: var(--g-body); }
     .g-body li { margin: 4px 0; }
+    .g-body ol li { margin: 7px 0; padding-left: 2px; }
     .g-body strong { color: var(--g-text); font-weight: 620; }
     .g-body code, .g-body pre { font: 13px ui-monospace, Menlo, monospace; }
     .g-body code { background: var(--g-code); padding: 1px 5px; border-radius: 4px; }
@@ -291,7 +292,7 @@ if (!window.guide) {
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
   const inline = (s) => esc(s).replace(/\\\`([^\\\`]+)\\\`/g, '<code>$1</code>').replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>').replace(/\\*([^*]+)\\*/g, '<em>$1</em>')
-  // A small markdown: paragraphs, "- " bullets, fenced code. Enough for a card.
+  // A small markdown: paragraphs, "- " bullets, "1. " steps, fenced code. Enough for a card.
   const md = (text) => {
     const out = []
     const lines = String(text || '').replace(/\\r/g, '').split('\\n')
@@ -312,9 +313,15 @@ if (!window.guide) {
         out.push('<ul>' + items.join('') + '</ul>')
         continue
       }
+      if (/^\\s*\\d+[.)] /.test(line)) {
+        const items = []
+        while (i < lines.length && /^\\s*\\d+[.)] /.test(lines[i])) items.push('<li>' + inline(lines[i++].replace(/^\\s*\\d+[.)] /, '')) + '</li>')
+        out.push('<ol>' + items.join('') + '</ol>')
+        continue
+      }
       if (!line.trim()) { i++; continue }
       const buf = []
-      while (i < lines.length && lines[i].trim() && !/^\\s*[-*] /.test(lines[i]) && !/^\\s*\\\`\\\`\\\`/.test(lines[i])) buf.push(lines[i++])
+      while (i < lines.length && lines[i].trim() && !/^\\s*[-*] /.test(lines[i]) && !/^\\s*\\d+[.)] /.test(lines[i]) && !/^\\s*\\\`\\\`\\\`/.test(lines[i])) buf.push(lines[i++])
       out.push('<p>' + inline(buf.join(' ')) + '</p>')
     }
     return out.join('')

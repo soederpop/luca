@@ -9,6 +9,9 @@
  *
  * The guide never types into a shell itself. Installs and sign-ins run in a
  * terminal tile that the app starts from its own short list of commands.
+ *
+ * Last, `tailscale-check` says whether this Mac is on a tailnet, so the guide
+ * can offer Tailscale to a user who does not have it.
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -70,6 +73,31 @@ export function pickDefault(found: {
 	if (found.serverProvider) return found.serverProvider
 	if (found.localReady) return 'local'
 	return null
+}
+
+/** Where the Tailscale app lives when its CLI is not on PATH. */
+const TAILSCALE_APPS = ['/Applications/Tailscale.app', `${homedir()}/Applications/Tailscale.app`]
+
+/**
+ * What the guide says about Tailscale, from what the check saw. `backendState`
+ * is the daemon's own word (`Running`, `Stopped`, `NeedsLogin`, …). Pure.
+ */
+export function tailscaleFacts(seen: { installed: boolean; backendState?: string; dnsName?: string }) {
+	const name = String(seen.dnsName ?? '').replace(/\.$/, '')
+	const state = !seen.installed ? 'missing' : seen.backendState === 'Running' ? 'running' : seen.backendState === 'NeedsLogin' ? 'signed-out' : 'stopped'
+	const text = {
+		missing: 'not installed',
+		running: name ? `connected as ${name}` : 'connected',
+		'signed-out': 'installed, but not signed in',
+		stopped: 'installed, but not connected',
+	}[state]
+	return {
+		tailscaleInstalled: seen.installed,
+		tailscaleRunning: state === 'running',
+		tailscaleState: state,
+		tailscaleName: state === 'running' ? name : '',
+		tailscaleText: text,
+	}
 }
 
 const mark = (ok: boolean) => (ok ? '✓' : '·')
@@ -182,6 +210,30 @@ export class FirstRun {
 		return { ...found, serverProvider, chosen, chosenText: `${label[chosen] ?? `${found.serverTitle} (${chosen})`}. Saved as \`default: ${chosen}\` in \`${file}\`.`, defaultProvider: chosen }
 	}
 
+	/**
+	 * `tailscale-check`: whether this Mac has Tailscale and is connected. Sets
+	 * `tailscaleInstalled`, `tailscaleRunning`, `tailscaleState` (`missing`,
+	 * `signed-out`, `stopped`, `running`), `tailscaleName` (this Mac's tailnet
+	 * name) and `tailscaleText` (one phrase). Never throws: a CLI that hangs
+	 * or fails reads as not connected.
+	 */
+	tailscale: GuideTask = async () => {
+		const ts = this.container.feature('tailscale')
+		const late = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), CHECK_MS))
+		const bin: string | null = await Promise.race([ts.ensureAvailable().catch(() => null), late(null)])
+		let status: any = null
+		if (bin) {
+			// A stopped daemon still prints its state as JSON, so read stdout whatever the exit code.
+			const out = await Promise.race([ts.run(['status', '--json']).catch(() => null), late(null)])
+			try { status = JSON.parse(String(out?.stdout ?? '')) } catch {}
+		}
+		return tailscaleFacts({
+			installed: !!bin || TAILSCALE_APPS.some((app) => existsSync(app)),
+			backendState: status?.BackendState,
+			dnsName: status?.Self?.DNSName,
+		})
+	}
+
 	/** Write `default: <id>` to the machine file and load it. Returns the file, with `~`. */
 	private writeDefault(id: string): string {
 		const yaml = this.container.feature('yaml')
@@ -203,6 +255,6 @@ export class FirstRun {
 
 	/** The tasks, by the names a guide's `task:` uses. */
 	tasks(): Record<string, GuideTask> {
-		return { 'ai-check': this.check, 'ai-use-best': this.useBest }
+		return { 'ai-check': this.check, 'ai-use-best': this.useBest, 'tailscale-check': this.tailscale }
 	}
 }

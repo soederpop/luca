@@ -31,6 +31,20 @@ describe('Tailscale', () => {
     await expect(ts.run(['status'])).rejects.toThrow('tailscale is not installed')
   })
 
+  it('looks again after a miss, so an install made later is found', async () => {
+    run.mockRestore()
+    const proc = ts.container.feature('proc')
+    const spawn = spyOn(proc, 'spawnAndCapture').mockRejectedValueOnce(new Error('ENOENT'))
+    expect(await ts.ensureAvailable()).toBeNull()
+    spawn.mockResolvedValue({ stdout: '1.99.0', stderr: '', exitCode: 0 } as any)
+    expect(await ts.ensureAvailable()).toBe('/nonexistent/luca-test-tailscale')
+    expect(ts.available).toBe(true)
+    // A hit is remembered: no third search.
+    await ts.ensureAvailable()
+    expect(spawn).toHaveBeenCalledTimes(2)
+    spawn.mockRestore()
+  })
+
   it('maps status nodes, dropping the trailing dot and picking the v4 address', () => {
     const node = tailscaleNodeFromStatus(rawPeer('n1', 'chief', '100.64.0.2', true))
     expect(node).toMatchObject({ id: 'n1', dnsName: 'chief.tail.ts.net', shortName: 'chief', ipv4: '100.64.0.2', online: true, exitNodeOption: true, tags: [] })

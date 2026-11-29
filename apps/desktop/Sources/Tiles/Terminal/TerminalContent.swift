@@ -36,14 +36,18 @@ final class TerminalContent: TileContent, LocalProcessTerminalViewDelegate {
     let projectId: String
     private var isRemote: Bool { ProjectHub.shared.project(projectId)?.host != nil }
 
-    /// The first-time-user guide opens `claude`, `codex` and `chat-model`:
-    /// install if missing, then sign in. A CLI the installer just wrote may
+    /// The first-time-user guide opens `claude`, `codex`, `chat-model` and
+    /// `tailscale`: install if missing, then sign in. A CLI the installer just wrote may
     /// not be on this shell's PATH yet, so they try its usual place too.
     static let startCommands: [String: String] = [
         "setup": "luca setup",
         "claude": #"command -v claude >/dev/null || [ -x ~/.local/bin/claude ] || curl -fsSL https://claude.ai/install.sh | bash; export PATH="$HOME/.local/bin:$PATH"; claude auth login && claude auth status --text"#,
         "codex": #"command -v codex >/dev/null || { if command -v brew >/dev/null; then brew install --cask codex; elif command -v npm >/dev/null; then npm install -g @openai/codex; else echo "Codex needs Homebrew (https://brew.sh) or Node (https://nodejs.org). Install one, then try again."; fi; }; command -v codex >/dev/null && codex login && codex login status"#,
         "chat-model": "luca setup --chat-model",
+        // Tailscale (the first-time-user guide): open the app when it is
+        // there, else install Homebrew's cask and open it, else show the
+        // download page in the browser. Sign-in happens in the app.
+        "tailscale": #"if [ -d /Applications/Tailscale.app ]; then open -a Tailscale; elif command -v tailscale >/dev/null; then tailscale up; elif command -v brew >/dev/null; then brew install --cask tailscale-app && open -a Tailscale; else open https://tailscale.com/download/mac; fi"#,
         // Computer use (the AI tile): cua-driver's own installer when it is
         // missing, then its permission flow, which opens CuaDriver so macOS
         // asks for Accessibility and Screen Recording in its name.

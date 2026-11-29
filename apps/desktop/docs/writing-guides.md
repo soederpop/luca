@@ -50,7 +50,7 @@ nodes:
       kicker: Welcome       #   defaults to the title
       title: Pick a tour    #   no title: the card shows `say`
       body: |               #   markdown-ish: paragraphs, "- " bullets,
-        **bold**, `code`, fenced code blocks
+        "1. " numbered steps, **bold**, `code`, fenced code blocks
     ask:
       prompt: Which one are you?
       choices:
@@ -126,11 +126,16 @@ The tasks the workbench host has (`src/workbench/first-run.ts`):
   Anthropic key, a running server, the local model). A server is added as
   a provider with a model it has. Sets `chosen` (empty when nothing works)
   and `chosenText`.
+- `tailscale-check`: `tailscaleInstalled`, `tailscaleRunning`,
+  `tailscaleState` (`missing`, `signed-out`, `stopped`, `running`),
+  `tailscaleName` (this Mac's tailnet name while it is connected) and
+  `tailscaleText` (one phrase, like `connected as mac.tail1.ts.net`). It
+  never fails: a CLI that does not answer reads as not connected.
 
 To run a command for the person, open a terminal tile with
 `open: terminal/<id>?run=<name>`. Only names in
 `TerminalContent.startCommands` run (`setup`, `claude`, `codex`,
-`chat-model`); add one there for a new command.
+`chat-model`, `tailscale`); add one there for a new command.
 
 ## How answers match
 

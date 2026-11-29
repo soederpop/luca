@@ -101,6 +101,10 @@ final class SetupTerminalTests: XCTestCase {
         XCTAssertTrue(codex.contains("npm install -g @openai/codex"))
         XCTAssertTrue(codex.contains("codex login"))
         XCTAssertEqual(TerminalContent.startCommands["chat-model"], "luca setup --chat-model")
+        let tailscale = TerminalContent.startCommands["tailscale"] ?? ""
+        XCTAssertTrue(tailscale.contains("open -a Tailscale"))
+        XCTAssertTrue(tailscale.contains("brew install --cask tailscale-app"))
+        XCTAssertTrue(tailscale.contains("https://tailscale.com/download/mac"))
     }
 
     func testFirstLaunchWelcomesUnlessACheckRunSaysNot() {
