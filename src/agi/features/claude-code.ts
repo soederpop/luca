@@ -188,8 +188,8 @@ export const ClaudeCodeOptionsSchema = FeatureOptionsSchema.extend({
   disallowedTools: z.array(z.string()).optional().describe('Default disallowed tools for sessions'),
   /** Whether to stream partial messages (token-by-token). Defaults to false. */
   streaming: z.boolean().optional().describe('Whether to stream partial messages token-by-token'),
-  /** Include hook lifecycle events in the CLI stream (--include-hook-events). Surfaced as session:hook events. */
-  includeHookEvents: z.boolean().optional().describe('Include hook lifecycle events in the CLI stream, surfaced as session:hook events'),
+  /** Include hook lifecycle events in the CLI stream (--include-hook-events). Surfaced as session:hook events. Defaults to false, or true when LUCA_CLAUDE_HOOK_EVENTS is "1" or "true". */
+  includeHookEvents: z.boolean().optional().describe('Include hook lifecycle events in the CLI stream, surfaced as session:hook events. Defaults to LUCA_CLAUDE_HOOK_EVENTS (1/true), else false'),
   /** MCP config file paths to pass to sessions. */
   mcpConfig: z.array(z.string()).optional().describe('MCP config file paths to pass to sessions'),
   /** MCP servers to inject into sessions, keyed by server name. Automatically written to a temp config file. */
@@ -613,7 +613,9 @@ export class ClaudeCode extends Feature<ClaudeCodeState, ClaudeCodeOptions> {
       args.push('--include-partial-messages')
     }
 
-    const includeHookEvents = options.includeHookEvents ?? this.options.includeHookEvents ?? false
+    // Off by default: CLIs too old to know the flag reject it and the session dies.
+    const envHookEvents = /^(1|true)$/i.test(process.env.LUCA_CLAUDE_HOOK_EVENTS ?? '')
+    const includeHookEvents = options.includeHookEvents ?? this.options.includeHookEvents ?? envHookEvents
     if (includeHookEvents) args.push('--include-hook-events')
 
     const model = options.model ?? this.options.model

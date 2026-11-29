@@ -26,6 +26,21 @@ describe('claudeCode hook events', () => {
     expect(await (cc as any).buildArgs('hi', { includeHookEvents: true })).toContain('--include-hook-events')
   })
 
+  it('defaults from LUCA_CLAUDE_HOOK_EVENTS, and explicit options win', async () => {
+    const cc = new AGIContainer().feature('claudeCode')
+    const prev = process.env.LUCA_CLAUDE_HOOK_EVENTS
+    try {
+      process.env.LUCA_CLAUDE_HOOK_EVENTS = '1'
+      expect(await (cc as any).buildArgs('hi', {})).toContain('--include-hook-events')
+      expect(await (cc as any).buildArgs('hi', { includeHookEvents: false })).not.toContain('--include-hook-events')
+      process.env.LUCA_CLAUDE_HOOK_EVENTS = '0'
+      expect(await (cc as any).buildArgs('hi', {})).not.toContain('--include-hook-events')
+    } finally {
+      if (prev === undefined) delete process.env.LUCA_CLAUDE_HOOK_EVENTS
+      else process.env.LUCA_CLAUDE_HOOK_EVENTS = prev
+    }
+  })
+
   it('emits session:hook for hook events and session:init only for init', () => {
     const { seen, feed } = setup()
     // Hook events arrive before init in the real stream.
