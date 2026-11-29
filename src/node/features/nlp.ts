@@ -1,9 +1,15 @@
 import { z } from 'zod'
 import { Feature } from '../feature.js'
 import { FeatureStateSchema, FeatureOptionsSchema } from '../../schemas/base.js'
-import compromise from 'compromise'
-import winkNLP from 'wink-nlp'
-import model from 'wink-eng-lite-web-model'
+import type compromiseType from 'compromise'
+import type winkNLPType from 'wink-nlp'
+
+// Loaded on first use: the wink model is a large JSON parse and compromise builds
+// its lexicon at import, which cost every CLI boot even though few commands use NLP.
+const loadCompromise = (): typeof compromiseType => {
+  const mod = require('compromise')
+  return mod.default ?? mod
+}
 
 export const NLPStateSchema = FeatureStateSchema.extend({
   parseCalls: z.number().default(0).describe('Total parse() invocations'),
@@ -69,14 +75,16 @@ export class NLP extends Feature<z.infer<typeof NLPStateSchema>, z.infer<typeof 
   static override optionsSchema = NLPOptionsSchema
   static { Feature.register(this, 'nlp') }
 
-  private _wink?: ReturnType<typeof winkNLP>
+  private _wink?: ReturnType<typeof winkNLPType>
 
   /** Lazily initializes the wink-nlp instance on first use. */
-  private get wink(): ReturnType<typeof winkNLP> {
+  private get wink(): ReturnType<typeof winkNLPType> {
     if (!this._wink) {
-      this._wink = winkNLP(model)
+      const wink = require('wink-nlp')
+      const model = require('wink-eng-lite-web-model')
+      this._wink = (wink.default ?? wink)(model.default ?? model)
     }
-    return this._wink
+    return this._wink!
   }
 
   /**
@@ -109,7 +117,7 @@ export class NLP extends Feature<z.infer<typeof NLPStateSchema>, z.infer<typeof 
    */
   parse(text: string): ParsedCommand {
     // Use a separate doc for verb normalization (toInfinitive modifies terms in place)
-    const verbDoc = compromise(text)
+    const verbDoc = loadCompromise()(text)
     const verbs = verbDoc.verbs().toInfinitive()
     const verbArray = (verbs as any).out('array') as string[]
     // First verb phrase — take just the root verb word
@@ -119,7 +127,7 @@ export class NLP extends Feature<z.infer<typeof NLPStateSchema>, z.infer<typeof 
       : null
 
     // Fresh doc for structure extraction
-    const doc = compromise(text)
+    const doc = loadCompromise()(text)
 
     let target: string | null = null
     let subject: string | null = null

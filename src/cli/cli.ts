@@ -27,9 +27,11 @@ if (process.env.LUCA_INTERNAL === 'llama-watchdog') {
 	process.exit(0)
 }
 
-import container from 'luca/agi'
-import '@/commands/index.js'
-import { runCli } from './runner.js'
+// Dynamic, not static: static imports are hoisted above the fast paths, so
+// `luca --version` used to pay the full container boot.
+const { default: container } = await import('luca/agi')
+await import('@/commands/index.js')
+const { runCli } = await import('./runner.js')
 
 await runCli(container, {
 	binaryName: 'luca',

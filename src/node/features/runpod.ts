@@ -1,7 +1,13 @@
 import { z } from 'zod'
 import { FeatureStateSchema, FeatureOptionsSchema } from '../../schemas/base.js'
 import { Feature } from '../feature'
-import axios from 'axios'
+import type { AxiosStatic } from 'axios'
+
+// Loaded on first use: axios is heavy at boot (see src/clients/rest.ts).
+const loadAxios = (): AxiosStatic => {
+  const mod = require('axios')
+  return mod.default ?? mod
+}
 
 export const RunpodStateSchema = FeatureStateSchema.extend({})
 export type RunpodState = z.infer<typeof RunpodStateSchema>
@@ -64,7 +70,7 @@ export class Runpod extends Feature<RunpodState, RunpodOptions> {
 	}
 
 	private api(path: string, options: any = {}) {
-		return axios({
+		return loadAxios()({
 			baseURL: 'https://rest.runpod.io/v1',
 			url: path,
 			headers: {

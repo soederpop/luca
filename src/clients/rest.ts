@@ -1,9 +1,16 @@
-import axios, { type AxiosError, type AxiosInstance, type AxiosRequestConfig } from "axios";
+import type { AxiosError, AxiosInstance, AxiosRequestConfig, AxiosStatic } from "axios";
 import { Client, type ClientOptions, type ClientState } from '../client-base.js'
 import type { HelperStability, HelperCategory } from '../introspection/index.js'
 import type { ContainerContext } from '../container.js'
 import { ClientEventsSchema, ClientOptionsSchema } from '../schemas/base.js'
 import { z } from 'zod'
+
+// Loaded on first use: axios pulls in form-data, node:crypto and the stream modules,
+// about 40% of CLI boot time, and most commands never make a REST call.
+const loadAxios = (): AxiosStatic => {
+  const mod = require('axios')
+  return mod.default ?? mod
+}
 
 export const RestClientEventsSchema = ClientEventsSchema.extend({}).describe('REST client events')
 
@@ -127,7 +134,7 @@ export class RestClient<
   constructor(options: K, context: ContainerContext) {
     super(options, context);
 
-    this.axios = axios.create({
+    this.axios = loadAxios().create({
       baseURL: this.baseURL,
     });
 

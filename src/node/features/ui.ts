@@ -3,7 +3,9 @@ import { FeatureStateSchema } from '../../schemas/base.js'
 import { Feature } from "../feature.js";
 import colors from "chalk";
 import type { FontName as Fonts } from "figlet";
-import { figlet, fontNames } from "./figlet-fonts.js";
+// figlet-fonts.ts registers 296 fonts at import. Load it on first use so the
+// CLI does not pay for that on every boot.
+const loadFiglet = (): typeof import("./figlet-fonts.js") => require("./figlet-fonts.js")
 import inquirer from "inquirer";
 import { TerminalCanvas, type CanvasColor, type CanvasRenderer, lerpColor } from "./terminal-canvas.js";
 import { marked } from 'marked';
@@ -319,7 +321,7 @@ export class UI<T extends UIState = UIState> extends Feature<T> {
     const fonts = this.state.get("fonts")! || [];
 
     if (!fonts.length) {
-      this.state.set("fonts", fontNames);
+      this.state.set("fonts", loadFiglet().fontNames);
     }
 
     return this.state.get("fonts")!;
@@ -500,7 +502,7 @@ export class UI<T extends UIState = UIState> extends Feature<T> {
    * ```
    */
   asciiArt(text: string, font: Fonts): string {
-    return figlet.textSync(text, font as any);
+    return loadFiglet().figlet.textSync(text, font as any);
   }
 
   /**
