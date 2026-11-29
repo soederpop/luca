@@ -285,6 +285,9 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `GET /tools/<id>?<params>` | `{ok, id, title, hint, origin, fileDisplay, keys, kind, renderer, ms}` plus `stacks` (`id`, `title`, `tone`, `count`, `cards` `{id, title, subtitle, preview, badge, tone, address}`), `tree` (the console's tree) or `markdown` (`table` comes as markdown). `ok: false` with `error` when `data()` throws or returns the wrong shape; a file that did not load answers by its file name with `declarationError: true`. 404 for no such tool |
 | `POST /tools/<id>/actions/<action>` | `{params, target: {stack, card}}`. Answers `{ok, done: false, token, step}` (step `{kind: choose, title, items [{title, detail}]}`, `{kind: ask, title, initial}`, `{kind: confirm, question, yes}`) or `{ok, done: true, result: {flash, reload, open}}` or `{ok: false, error}` |
 | `POST /tools/actions/<token>/answer`, `…/cancel` | `{value}`: a row index, text or a boolean; a null value cancels. Same answers; a cancel is `{done: true, cancelled: true}`. Unanswered actions end after 10 min |
+| `GET /voice/engines` | `{engines, defaults}`: every speech engine (`voiceProviders.list()`: `id`, `kind` stt/tts, `label`, `engine`, `where`, `problem`) and the default spec of each kind |
+| `GET /voice/voices?tts=` | `{voices [{id, label}], error?}` of one text-to-speech engine |
+| `/voice` | `?assistant=&conversationId=` plus optional `stt`, `tts`, `voice`, `language`. The luca voice protocol (`src/voice/protocol.ts`): JSON control messages and binary PCM16 frames. Turns run through `ChatSessions.voiceTurn`, so `/ws` gets the same `chat-*` frames as a typed turn. Closes 1008 without a chat. See Voice |
 | `/ws` | `hello`, `subscribed`, and for attached helpers `state` (`text` = pretty state) and `event` (`name`, `text`, `at` ms) frames. For runs: `run-start` (`runId`, `display`), `run-output` (`runId`, `seq`, `stream` stdout/stderr/note, `text`, ANSI stripped), `run-exit` (`runId`, `code`, `signal`, `stopped`, `ms`, `text` = `exit 0 · 1.2 s`). `serve` (`serve` = the serve view) on every serve state change. Chat: `chat-start` (`text` = the user's message), `chat-delta` (`text` = the next piece), `chat-tool` (`tool` = `{id, name, argsText, status running/done/failed, resultText, ms}`, sent at start and at end with the same id), `chat-done` (`text`, `aborted`, `ms`), `chat-error` (`error`), `chat-reasoning` (`text` = the next piece of thinking, never saved), `chat-settings` (`settings`, `routing`, `modelText`, `title`), `chat-history` (`messages`), `chat-deleted`; each has `assistant`, `conversationId`, `turnId` |
 
 Every helper view (registry cards, `GET /helper`, `GET /command`) carries
@@ -549,6 +552,46 @@ Guide for project authors: `docs/declaring-tools.md`.
   tone also colors its badge.
 - Tests: `test/workbench-tools.test.ts`,
   `Tests/LucaDesktopTests/ProjectToolsTests.swift`.
+
+## Voice
+
+Talk to a chat and hear the reply. `, v` in a chat tile (`lucaChat.voice`,
+`:voice [on|off]`, `:talk`) turns it on; `, s` stops a reply that is being
+spoken. One chat has the mic at a time.
+
+- **The host does the speech work** (`src/workbench/voice.ts`, the
+  `voiceChat` and `voiceProviders` features in `src/agi/features/`). The app
+  only records and plays: `Tiles/Workbench/Voice/` (`VoiceCoordinator` the
+  audio engine and voice-activity detection, `VoiceSocket` the `/voice`
+  socket, `VoiceProtocol` the frame format, `VoiceBar` the strip under the
+  header). Ported from the agentic-loop presenter app.
+- **Turn taking is hands-free**: the app hears speech start (an onset
+  threshold over a learned noise floor, 0.28 s), streams 16 kHz PCM16, and
+  ends the utterance after 0.9 s of quiet. The host transcribes, runs the
+  chat turn, speaks the reply clause by clause as it streams
+  (`SpeechTurn`), and sends PCM back. The app says when playback ends.
+- **Barge-in** (talking over a reply stops it) is on only with headphones,
+  judged by the output device's name, since speakers would hear
+  themselves. `bargeIn: on|off|auto` in settings changes that.
+- **Engines** come from `voice:` in `settings.yml` (`VoiceSettings`, sent
+  as the socket's query), else the host's defaults: the first `kind: stt`
+  and `kind: tts` entries of `~/.luca/model-providers.yml`, else
+  `whisper-cli` for speech-to-text.
+
+      voice:
+        stt: whisper            # a provider id, openai, or whisper-cli[:base.en]
+        tts: kokoro             # a provider id, openai, elevenlabs, voicebox
+        voice: af_heart
+        bargeIn: auto
+
+- Keys for a provider are read from its `apiKeyEnv` in the host's
+  environment, so they must be in the shell the app starts the host from.
+- The mic needs `NSMicrophoneUsageDescription` (Info.plist) and, under the
+  hardened runtime, `com.apple.security.device.audio-input`. An ad-hoc
+  build asks for the mic again after each rebuild.
+- Tests: `test/voice-*.test.ts`, `test/workbench-voice.test.ts` (a real
+  host with fake speech servers), `Tests/LucaDesktopTests/VoiceTests.swift`
+  (holds a frame encoded by the TypeScript side, so the two cannot drift).
 
 ## The command line (`:`)
 

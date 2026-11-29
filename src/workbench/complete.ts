@@ -795,7 +795,9 @@ export function rank(items: CompletionItem[], prefix: string): CompletionItem[] 
 		else if (subsequence(label.toLowerCase(), lower)) score = 3
 		else continue
 		if (label.startsWith('_') && !prefix.startsWith('_')) score += 10
-		if (!item.doc.documented && item.kind !== 'helper' && item.kind !== 'container' && item.kind !== 'value') score += 0.5
+		// Registries and helper ids are catalog entries, not undocumented names:
+		// penalizing a registry sank it under every helper id, past the item cap.
+		if (!item.doc.documented && item.kind !== 'helper' && item.kind !== 'registry' && item.kind !== 'container' && item.kind !== 'value') score += 0.5
 		if (item.kind === 'keyword' || item.kind === 'global') score += 0.25
 		score += item.weight ?? 0
 		scored.push({ item, score })

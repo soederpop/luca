@@ -884,6 +884,19 @@ final class WorkbenchClient: @unchecked Sendable {
         receive(task)
     }
 
+    /// A socket of its own on the host (`/voice`), with the host's token.
+    func webSocket(path: String, query: [URLQueryItem]) -> URLSessionWebSocketTask {
+        var parts = URLComponents(string: "ws://127.0.0.1:\(port)\(path)")!
+        parts.queryItems = query
+        var request = URLRequest(url: parts.url!)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let task = session.webSocketTask(with: request)
+        // Speech comes back in 40 ms frames; the default 1 MB limit is fine,
+        // but a long reply's backlog must not close the socket.
+        task.maximumMessageSize = 4 * 1024 * 1024
+        return task
+    }
+
     /// Ask for a helper's `state` and `event` frames.
     func subscribe(registry: String, id: String) {
         connect()

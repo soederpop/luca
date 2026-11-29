@@ -27,7 +27,9 @@ import { ModelProviders } from "./features/model-providers";
 import { OpenAICodex } from "./features/openai-codex";
 import { OpenAPI } from "./features/openapi";
 import { SkillsLibrary } from "./features/skills-library";
+import { VoiceChat } from "./features/voice-chat";
 import { VoiceMode } from "./features/voice-mode";
+import { VoiceProviders } from "./features/voice-providers";
 
 export { Memory } from "./features/agent-memory";
 export type { MemoryState, MemoryOptions, MemoryNamespaceSummary, MemoryLegacyNamespaceStatus, MemoryNamespaceMigrationOptions, MemoryNamespaceMigrationReport, MemoryRecord, MemorySearchResult, MemoryConsolidateOptions, MemoryConsolidateAction, MemoryConsolidateReport } from "./features/agent-memory";
@@ -63,8 +65,12 @@ export { OpenAPI } from "./features/openapi";
 export type { OpenAPIRequest, OpenAPIBeforeRequestHook, OpenAPIOptions, OpenAPIState, EndpointInfo, OpenAPIParameter, OpenAIFunctionDef, OpenAIToolDef } from "./features/openapi";
 export { SkillsLibrary } from "./features/skills-library";
 export type { SkillInfo, SkillsPluginSpec, SkillInstallResult, SkillsLibraryState, SkillsLibraryOptions } from "./features/skills-library";
+export { VoiceChat } from "./features/voice-chat";
+export type { VoicePeer, VoiceChatHost, VoiceSessionOptions, VoiceChatOptions, VoiceChatState, VoiceSession } from "./features/voice-chat";
 export { VoiceMode } from "./features/voice-mode";
 export type { VoiceModeOptions, VoiceModeState, TtsProvider, TtsSynthesizeOptions, VoiceConfig } from "./features/voice-mode";
+export { VoiceProviders } from "./features/voice-providers";
+export type { SpeechToTextEngine, TextToSpeechEngine, VoiceEngineSummary, VoiceProvidersOptions } from "./features/voice-providers";
 
 export interface GeneratedAGIFeatures {
   assistant: typeof Assistant;
@@ -85,7 +91,9 @@ export interface GeneratedAGIFeatures {
   openaiCodex: typeof OpenAICodex;
   openapi: typeof OpenAPI;
   skillsLibrary: typeof SkillsLibrary;
+  voiceChat: typeof VoiceChat;
   voiceMode: typeof VoiceMode;
+  voiceProviders: typeof VoiceProviders;
 }
 
 /** Every registered feature class, keyed by class name — for use() loops and VM module seeding. */
@@ -108,5 +116,7 @@ export const generatedAgiFeatureExports = {
   OpenAICodex,
   OpenAPI,
   SkillsLibrary,
+  VoiceChat,
   VoiceMode,
+  VoiceProviders,
 } as const;

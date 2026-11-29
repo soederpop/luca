@@ -301,6 +301,8 @@ bindings:
   lucaChat.prev:        { key: "[ [", label: "previous message", scope: kind.luca-chat }
   lucaChat.details:     { key: "o", label: "open or close a message's tool calls and thinking", scope: kind.luca-chat }
   lucaChat.copyMessage: { key: "y m", label: "copy the message", scope: kind.luca-chat }
+  lucaChat.voice:       { key: ", v", label: "voice on or off: talk to this chat, hear the reply", scope: kind.luca-chat }
+  lucaChat.voiceInterrupt: { key: ", s", label: "voice: stop the spoken reply", scope: kind.luca-chat }
   lucaChat.set.model:   { key: ", m", label: "model, provider, reasoning effort", scope: kind.luca-chat }
   lucaChat.set.thinking: { key: ", T", label: "show or hide thinking", scope: kind.luca-chat }
   lucaChat.set.toolOutput: { key: ", o", label: "show or hide tool output", scope: kind.luca-chat }

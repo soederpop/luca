@@ -23,6 +23,7 @@ import { EndpointIndex, ServeControl, endpointsView } from './endpoints.js'
 import { DocsIndex, docsView, modelsView, docView, saveDoc, createDoc } from './docs.js'
 import { ModelsEditor, runQuery } from './models.js'
 import { ChatSessions, parseAbout } from './chat.js'
+import { WorkbenchVoice } from './voice.js'
 import { fileView, saveFile, listFiles } from './files.js'
 import { ToolIndex, plainParams } from './tools.js'
 import { Canvases } from './canvas.js'
@@ -183,6 +184,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	const docsIndex = new DocsIndex(container)
 	const modelsEditor = new ModelsEditor(container, docsIndex)
 	const chats = new ChatSessions(container, (frame) => broadcast(frame))
+	const voice = new WorkbenchVoice(container, chats)
 	const ai = new AiEnvironment(container)
 	const servers = new ServerControl(container, (frame) => broadcast(frame), () => origins())
 	const tools = new ToolIndex(container)
@@ -668,6 +670,10 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 			return sendJson(res, 200, { assistant: seg[1], conversations: await chats.conversations(seg[1]!) })
 		}
 
+		// --- Voice: engines here, audio on the /voice socket ---
+		if (method === 'GET' && path === '/voice/engines') return sendJson(res, 200, voice.engines())
+		if (method === 'GET' && path === '/voice/voices') return sendJson(res, 200, await voice.voices(url.searchParams.get('tts') || undefined))
+
 		if (method === 'POST' && seg[0] === 'chat' && seg.length === 2 && ['open', 'send', 'stop'].includes(seg[1]!)) {
 			let body: any
 			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
@@ -856,6 +862,8 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
 	// A canvas page sends results and snapshots, which can be large.
 	const canvasWss = new WebSocketServer({ noServer: true, maxPayload: 40 * 1024 * 1024 })
+	// Mic audio comes in 40-100 ms frames; 1 MB leaves room for a slow client's backlog.
+	const voiceWss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 })
 	const openSockets = new Set<Socket>()
 	server.on('connection', (s: Socket) => { openSockets.add(s); s.on('close', () => openSockets.delete(s)) })
 
@@ -871,6 +879,10 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 			const body = JSON.stringify({ error: 'unauthorized' })
 			socket.write(`HTTP/1.1 401 Unauthorized\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${body}`)
 			socket.destroy()
+			return
+		}
+		if (url.pathname === '/voice') {
+			voiceWss.handleUpgrade(req, socket, head, (ws) => voice.attach(ws, url))
 			return
 		}
 		if (url.pathname !== '/ws') {
@@ -910,6 +922,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	const close = () => (closed ??= new Promise<void>((resolve) => {
 		try { container.off?.('featureEnabled', onFeatureEnabled) } catch {}
 		runs.killAll()
+		voice.closeAll()
 		chats.closeAll()
 		guides.closeAll()
 		tools.closeAll()
@@ -921,6 +934,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 		sockets.clear()
 		wss.close()
 		canvasWss.close()
+		voiceWss.close()
 		server.close(() => resolve())
 		for (const s of openSockets) { try { s.destroy() } catch {} }
 	}))

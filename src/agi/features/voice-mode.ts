@@ -242,9 +242,10 @@ export class VoiceMode extends Feature<VoiceModeState, VoiceModeOptions> {
 	 * ```typescript
 	 * voiceMode.useTtsProvider({
 	 *   name: 'kokoro-rest',
+	 *   format: 'wav',
 	 *   synthesize: async (text) => {
-	 *     const speech = container.client('speech', { baseURL: 'http://gpu-host:8002' })
-	 *     return speech.synthesize(text, { voice: 'af_heart' })
+	 *     const tts = container.client('textToSpeech', { baseURL: 'http://gpu-host:8002' })
+	 *     return Buffer.from(await tts.synthesize(text, { voice: 'af_heart' }))
 	 *   },
 	 * })
 	 * ```

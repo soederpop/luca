@@ -25,6 +25,9 @@
     <string>15.4</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <!-- Voice chat (, v in a chat tile) listens on the microphone. -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Luca Desktop listens while voice is on in a chat, so you can talk to the assistant.</string>
     <!-- Project hosts on other machines speak plain HTTP (on a tailnet, say).
          ATS only exempts unqualified names and .local. -->
     <key>NSAppTransportSecurity</key>

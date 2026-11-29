@@ -122,3 +122,4 @@ This means **JSDoc blocks on helpers (features, clients, servers) must be valid 
 - We generally roll all on main.  Commit your changes after you're done, only your changes.  Leave a good message, tell me why don't just tell me what.  Don't gimme that coauthored by whoever bullshit.  The streets know we're one.
 
 - Always commit your work
+- I often have multiple sessions going on at the same time and don't use worktrees too much.  Don't overly stress out if sometimes your work or another agents work gets swept up in a git commit.  Humans aren't reviewing commits line by line so that kind of hygiene discipline can be counter productive.  Obviously its good to be clean but I don't want you wasting a ton of turns when mistakes are made.  The tests passing, typechecks, rules being followed, I care about more.

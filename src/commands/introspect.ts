@@ -111,7 +111,7 @@ async function introspect(options: z.infer<typeof argsSchema>, context: Containe
 			},
 			{
 				name: 'web',
-				src: ['src/web/features', 'src/container.ts', 'src/web/container.ts'],
+				src: ['src/web/features', 'src/clients/speech-to-text.ts', 'src/clients/text-to-speech.ts', 'src/container.ts', 'src/web/container.ts'],
 				outputPath: 'src/introspection/generated.web.ts',
 			},
 			{

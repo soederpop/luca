@@ -3,6 +3,8 @@ import { Container } from '../container.js'
 import { Client } from '../client.js'
 import { RestClient } from '../clients/rest.js'
 import { SocketClient } from './clients/socket.js'
+import { SpeechToTextClient } from '../clients/speech-to-text.js'
+import { TextToSpeechClient } from '../clients/text-to-speech.js'
 import type { AvailableFeatures } from '../feature.js'
 import type { ContainerState, ContainerArgv } from '../container.js' 
 import type { ClientsInterface } from '../client.js'
@@ -23,7 +25,9 @@ import type { Vision } from './features/vision.js'
 
 import * as WebContainerExtensions from './extension.js'
 
-export { Client, RestClient, SocketClient }
+export { Client, RestClient, SocketClient, SpeechToTextClient, TextToSpeechClient }
+export * from '../voice/audio.js'
+export * from '../voice/protocol.js'
 
 export interface WebFeatures extends AvailableFeatures {
   assetLoader: typeof AssetLoader

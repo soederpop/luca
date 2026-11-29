@@ -153,6 +153,8 @@ final class WorkbenchChatContent: WorkbenchContent {
     @Published var expanded: Set<String> = []
     private var frameWatch: AnyCancellable?
     private var openTask: Task<Void, Never>?
+    /// This chat's voice link, while voice is on (`, v`).
+    @Published private(set) var voice: VoiceSocket?
 
     init(uri: TileURI) {
         assistant = uri.option("assistant") ?? ""
@@ -179,6 +181,7 @@ final class WorkbenchChatContent: WorkbenchContent {
         frameWatch = nil
         guard let client else {
             if transcript.busy { transcript.abandon("The workbench host stopped during the reply") }
+            voiceOff()
             return
         }
         client.connect()
@@ -191,7 +194,40 @@ final class WorkbenchChatContent: WorkbenchContent {
     override func stop() {
         openTask?.cancel()
         frameWatch = nil
+        voiceOff()
         super.stop()
+    }
+
+    // MARK: Voice
+
+    /// Talk to this chat: the mic listens, each pause sends what was said,
+    /// and the reply is spoken. The host does the speech work.
+    func toggleVoice() {
+        if voice != nil { return voiceOff() }
+        guard let host else { return Shell.shared.flash("No workbench host yet") }
+        guard opened != nil, conversationId != "new" else { return Shell.shared.flash("Still opening the chat") }
+        guard !assistant.hasPrefix("guide:") else { return Shell.shared.flash("A guide has no voice") }
+        let socket = VoiceSocket(assistant: assistant, conversationId: conversationId)
+        voice = socket
+        Task { [weak self] in
+            await VoiceCoordinator.shared.start(socket, client: host)
+            guard let self else { return }
+            if !VoiceCoordinator.shared.isActive(socket) {
+                self.voice = nil
+                Shell.shared.flash(VoiceCoordinator.shared.lastError ?? "Voice did not start")
+            }
+        }
+    }
+
+    func voiceOff() {
+        guard let socket = voice else { return }
+        VoiceCoordinator.shared.stop(ifUsing: socket)
+        voice = nil
+    }
+
+    /// Another chat took the mic, or the link dropped.
+    func voiceLost() {
+        if let socket = voice, !VoiceCoordinator.shared.isActive(socket) { voice = nil }
     }
 
     private func take(_ frame: WorkbenchEvent) {
@@ -370,6 +406,10 @@ final class WorkbenchChatContent: WorkbenchContent {
         case "lucaChat.next", "lucaChat.prev": moveCursor(action == "lucaChat.next" ? 1 : -1)
         case "lucaChat.details": toggleDetails()
         case "lucaChat.copyMessage": copyMessage()
+        case "lucaChat.voice": toggleVoice()
+        case "lucaChat.voiceInterrupt":
+            guard voice != nil else { Shell.shared.flash("Voice is off"); return true }
+            VoiceCoordinator.shared.interrupt()
         default: return performSetting(action)
         }
         return true
@@ -415,6 +455,13 @@ final class WorkbenchChatContent: WorkbenchContent {
         case "export": _ = perform("lucaChat.export")
         case "model": rest.isEmpty ? chooseModel() : setModelText(rest)
         case "effort": rest.isEmpty ? chooseEffort() : applySettings(reasoningEffort: rest == "default" ? "" : rest)
+        case "voice", "talk":
+            switch rest {
+            case "": toggleVoice()
+            case "on": if voice == nil { toggleVoice() }
+            case "off": voiceOff()
+            default: Shell.shared.flash("Usage: voice [on|off]")
+            }
         default: return false
         }
         return true
@@ -478,6 +525,9 @@ struct LucaChatView: View {
         VStack(spacing: 0) {
             header
             LucaChatSettingsStrip(model: model)
+            if let voice = model.voice {
+                LucaChatVoiceBar(model: model, socket: voice, audio: VoiceCoordinator.shared)
+            }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: KitTokens.Space.s7) {

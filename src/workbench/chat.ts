@@ -893,12 +893,13 @@ export class ChatSessions {
 	 * Start a turn: `chat-start` (`text` = the user's message, empty when it
 	 * is already in the history), then frames, then `chat-done` or `chat-error`.
 	 */
-	private runTurn(s: Session, user: string, ask: () => Promise<unknown>): { status: number; body: any } {
+	private runTurn(s: Session, user: string, ask: () => Promise<unknown>): { status: number; body: any; done: Promise<void> } {
 		const turnId = String(this.container.utils.uuid()).slice(0, 8)
 		s.turn = { turnId, text: '', reasoning: '', tools: [], startedAt: Date.now(), user }
 		this.frame(s, 'chat-start', { text: user })
 		const turn = s.turn
-		void (async () => {
+		// Settles when the turn ends, however it ends. It never rejects.
+		const done = (async () => {
 			try {
 				// The list may have changed on disk since the last turn (another host, a hand edit).
 				await this.mount(s)
@@ -914,7 +915,7 @@ export class ChatSessions {
 				if (s.turn === turn) s.turn = null
 			}
 		})()
-		return { status: 200, body: { ok: true, turnId, conversationId: s.conversationId, assistant: s.assistant } }
+		return { status: 200, body: { ok: true, turnId, conversationId: s.conversationId, assistant: s.assistant }, done }
 	}
 
 	// --- Settings, retry, clear, rename, delete, export ---
@@ -1089,6 +1090,41 @@ export class ChatSessions {
 	liveInstance(conversationId: string): any | null {
 		for (const s of this.sessions.values()) if (s.conversationId === conversationId) return s.instance
 		return null
+	}
+
+	/**
+	 * A turn for voice: the same turn a typed message gets (its frames, its
+	 * history), but it resolves when the reply is done and hands each reply
+	 * chunk to `onTextDelta` for text-to-speech. Throws when a reply is running.
+	 */
+	async voiceTurn(name: string, conversationId: string, text: string, options: { signal: AbortSignal; onTextDelta: (delta: string) => void }): Promise<void> {
+		const opened = await this.open(name, conversationId)
+		if (opened.status !== 200 || opened.body.ok === false) throw new Error(opened.body?.error || `could not open ${name}`)
+		const s = this.sessions.get(this.key(name, conversationId))!
+		if (s.turn) throw new Error('A reply is still coming. Stop it first.')
+		if (options.signal.aborted) return
+		let note: string | null = null
+		try { note = this.turnNote?.(conversationId) ?? null } catch {}
+		const asked = note ? `${note}\n\n${text}` : text
+		const onChunk = (chunk: string) => { if (chunk) options.onTextDelta(chunk) }
+		const onAbort = () => { try { s.instance.abort() } catch {} }
+		s.instance.on('chunk', onChunk)
+		options.signal.addEventListener('abort', onAbort, { once: true })
+		let failure: unknown = null
+		try {
+			await this.runTurn(s, text, async () => {
+				try {
+					return await s.instance.ask(asked)
+				} catch (err) {
+					failure = err
+					throw err
+				}
+			}).done
+			if (failure && !options.signal.aborted) throw failure
+		} finally {
+			s.instance.off('chunk', onChunk)
+			options.signal.removeEventListener('abort', onAbort)
+		}
 	}
 
 	stop(name: string, conversationId: string): boolean {

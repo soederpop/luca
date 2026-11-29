@@ -9,6 +9,8 @@ import "../clients/rest";
 import "../clients/graph";
 import "../clients/websocket";
 import "../clients/socketio";
+import "../clients/speech-to-text";
+import "../clients/text-to-speech";
 import { Server, type ServersInterface } from "../server";
 import "../servers/express";
 import "../servers/socket";

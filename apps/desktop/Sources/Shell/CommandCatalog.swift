@@ -147,6 +147,7 @@ enum CommandCatalog {
             CommandVerb(name: "export", summary: "export as markdown"),
             CommandVerb(name: "model", args: "[provider] <name>", summary: "this chat's model"),
             CommandVerb(name: "effort", args: "<level | default>", summary: "reasoning effort"),
+            CommandVerb(name: "voice", aliases: ["talk"], args: "[on | off]", summary: "talk to this chat and hear the reply", choices: ["on", "off"]),
         ],
     ]
 
