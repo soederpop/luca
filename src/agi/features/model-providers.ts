@@ -250,6 +250,8 @@ export interface ModelRequest {
   responseFormat?: { name: string; schema: Record<string, any>; strict: true }
   /** Abort signal forwarded to the underlying network request. */
   signal?: AbortSignal
+  /** Extra HTTP headers for this one request (e.g. X-Luca-Source). Only the HTTP transports send them; CLI-backed transports (codex, claude-session) ignore them. */
+  headers?: Record<string, string>
   /** When true, transports that support incremental streaming from the underlying API should stream (emitting chunk events per delta). */
   stream?: boolean
   /** Extra keys merged verbatim into the chat-completions request body — the escape hatch for server-specific params the schema doesn't model (e.g. llama-server/vLLM's `chat_template_kwargs`). Request-level keys win over `providerOptions.extraBody` from the provider profile. */
@@ -536,6 +538,14 @@ function withRequestInstructions(messages: ModelMessage[], instructions?: string
   ]
 }
 
+/** Per-request options for the OpenAI SDK: the abort signal plus any request headers. */
+function httpRequestOptions(request: ModelRequest): { signal?: AbortSignal; headers?: Record<string, string> } | undefined {
+  const options: { signal?: AbortSignal; headers?: Record<string, string> } = {}
+  if (request.signal) options.signal = request.signal
+  if (request.headers && Object.keys(request.headers).length) options.headers = request.headers
+  return Object.keys(options).length ? options : undefined
+}
+
 function abortError(): Error {
   const error = new Error('The operation was aborted')
   error.name = 'AbortError'
@@ -683,7 +693,7 @@ export class OpenAIChatCompletionsTransport implements ModelTransport {
   async *stream(request: ModelRequest, provider: ResolvedModelProvider): AsyncIterable<ModelStreamEvent> {
     const client = this.resolveClient(request, provider)
     const params = this.buildParams(request, provider)
-    const requestOptions = request.signal ? { signal: request.signal } : undefined
+    const requestOptions = httpRequestOptions(request)
 
     if (request.stream) {
       yield* this.streamCompletion(client, params, requestOptions)
@@ -727,7 +737,7 @@ export class OpenAIChatCompletionsTransport implements ModelTransport {
     }
   }
 
-  private async *streamCompletion(client: OpenAI, params: Record<string, any>, requestOptions?: { signal?: AbortSignal }): AsyncIterable<ModelStreamEvent> {
+  private async *streamCompletion(client: OpenAI, params: Record<string, any>, requestOptions?: { signal?: AbortSignal; headers?: Record<string, string> }): AsyncIterable<ModelStreamEvent> {
     const stream = await client.chat.completions.create({ ...params, stream: true } as any, requestOptions) as any
 
     let content = ''
@@ -891,7 +901,7 @@ export class OpenAIResponsesTransport implements ModelTransport {
       ...(request.stop ? { stop: request.stop } : {}),
       ...(request.reasoningEffort ? { reasoning: { effort: request.reasoningEffort } } : {}),
       ...(request.responseFormat ? { text: { format: { type: 'json_schema' as const, ...request.responseFormat } } } : {}),
-    }, request.signal ? { signal: request.signal } : undefined)
+    }, httpRequestOptions(request))
 
     let content = ''
     let finalResponse: OpenAI.Responses.Response | undefined

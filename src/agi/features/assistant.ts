@@ -548,6 +548,7 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 				model: model || (defaultsToOpenAI ? 'gpt-5.4-mini' : undefined),
 				tools: this.tools,
 				api: 'chat',
+				sourceAssistant: this.assistantName,
 				// When a provider is configured, thread it through. The `assistant`
 				// providerOption drives claude-session's MCP tool wiring; default it
 				// to the folder name, which is what `luca mcp --assistant` resolves.

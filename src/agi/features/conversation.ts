@@ -82,6 +82,11 @@ export const ConversationOptionsSchema = FeatureOptionsSchema.extend({
 	/** Arbitrary metadata to attach to this conversation */
 	metadata: z.record(z.string(), z.any()).optional().describe('Arbitrary metadata to attach to this conversation'),
 
+	/** Send an X-Luca-Source header (project, assistant, conversation id) on each HTTP model request. Off by default; LUCA_SOURCE_HEADER=1 turns it on for every conversation. An explicit value here wins over the env var. */
+	sourceHeader: z.boolean().optional().describe('Send an X-Luca-Source header (project, assistant, conversation id) on HTTP model requests. Default off; LUCA_SOURCE_HEADER=1 enables it. An explicit value wins over the env var'),
+	/** The assistant that owns this conversation, reported in the X-Luca-Source header. Set by the Assistant feature. */
+	sourceAssistant: z.string().optional().describe('The owning assistant name, reported in the X-Luca-Source header'),
+
 	clientOptions: z.record(z.string(), z.any()).optional().describe('Options for the OpenAI client (e.g. baseURL, apiKey). Point baseURL at any OpenAI-compatible server — local or remote — to override the default connection.'), // the type of options for OpenAI client
 
 	/** Maximum number of output tokens per completion */
@@ -1735,6 +1740,38 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 		}
 	}
 
+	/**
+	 * Whether this conversation sends the X-Luca-Source header. Off unless the
+	 * sourceHeader option or the LUCA_SOURCE_HEADER env var turns it on. Off by
+	 * default because hosted APIs would otherwise receive local project and
+	 * folder names.
+	 */
+	get sourceHeaderEnabled(): boolean {
+		if (typeof this.options.sourceHeader === 'boolean') return this.options.sourceHeader
+		const env = String((typeof process !== 'undefined' && process.env?.LUCA_SOURCE_HEADER) || '').trim().toLowerCase()
+		return env !== '' && !['0', 'false', 'no', 'off'].includes(env)
+	}
+
+	/**
+	 * The X-Luca-Source header for model requests, or undefined when disabled.
+	 * Format: `project=<name>; assistant=<name>; conversation=<id>`. Values are
+	 * URL-encoded because header values must be ASCII, and a non-ASCII folder
+	 * name would make the request throw.
+	 */
+	get sourceHeaders(): Record<string, string> | undefined {
+		if (!this.sourceHeaderEnabled) return undefined
+		const parts: Array<[string, string | undefined]> = [
+			['project', (this.container as any).manifest?.name || this.container.cwd.split('/').pop()],
+			['assistant', this.options.sourceAssistant],
+			['conversation', this.state.get('id') as string | undefined],
+		]
+		const value = parts
+			.filter(([, v]) => v != null && v !== '')
+			.map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+			.join('; ')
+		return value ? { 'X-Luca-Source': value } : undefined
+	}
+
 	/** Returns the OpenAI client instance from the container. */
 	get openai() {
 		const baseURL = this.options.clientOptions?.baseURL ? this.options.clientOptions.baseURL : undefined
@@ -1845,6 +1882,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 					extraBody: this.state.get('extraBody') ?? undefined,
 					reasoningEffort: this.state.get('reasoningEffort') ?? undefined,
 					signal: this._abortController?.signal,
+					headers: this.sourceHeaders,
 					providerOptions: provider.providerOptions,
 				}, provider)
 
@@ -2222,6 +2260,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 				responseFormat: this.structuredOutputConfig,
 				reasoningEffort: this.state.get('reasoningEffort') ?? undefined,
 				signal: this._abortController?.signal,
+				headers: this.sourceHeaders,
 				stream: true,
 				providerOptions: {
 					input: context.input,
@@ -2431,6 +2470,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 				extraBody: this.state.get('extraBody') ?? undefined,
 				reasoningEffort: this.state.get('reasoningEffort') ?? undefined,
 				signal: this._abortController?.signal,
+				headers: this.sourceHeaders,
 				stream: true,
 			}, provider)
 
