@@ -22,7 +22,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-exec bun build ./src/cli/cli.ts --compile ${TARGET:+"$TARGET"} \
+# --bytecode ships precompiled JSC bytecode so boot skips parsing the ~1.1M-line
+# bundle: `luca eval 1` 0.56s -> 0.14s, for ~66MB more binary. --format=esm is
+# required with it because cli.ts uses top-level await (bytecode defaults to cjs).
+exec bun build ./src/cli/cli.ts --compile --bytecode --format=esm ${TARGET:+"$TARGET"} \
   --outfile "$OUTFILE" \
   --external node-llama-cpp \
   --define "process.env.LUCA_BUILD_SHA=\"$SHA\"" \
