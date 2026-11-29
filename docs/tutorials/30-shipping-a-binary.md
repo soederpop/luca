@@ -30,4 +30,23 @@ Replace command/helper placeholders with your project's actual names. The last c
 
 Check that commands, features, routes, selectors, and required assets work without your source folders or local node_modules. For services, start the binary, verify a request, then stop it and confirm listener cleanup. Supply test configuration explicitly: a fresh cwd still shares machine-level Luca configuration and external services.
 
+## Sign and notarize for macOS
+
+An unsigned binary that someone downloads is blocked by Gatekeeper. To distribute to other Macs, sign with your own Apple Developer ID and have Apple notarize the result:
+
+```sh
+luca bundle workshop --sign
+luca bundle workshop --notarize --notaryProfile my-notary
+```
+
+You need a paid Apple Developer account, a "Developer ID Application" certificate in your keychain, and a Mac to run the command on. Store the notary login once with `xcrun notarytool store-credentials my-notary --apple-id <you> --team-id <TEAMID>`. In CI, set `APPLE_ID`, `APPLE_APP_PASSWORD` and `APPLE_TEAM_ID` instead of a profile.
+
+- `--notarize` implies `--sign`. Only `darwin-*` targets are signed; other targets are left as built.
+- With more than one Developer ID certificate in the keychain, pick one with `--identity` (SHA, full name, or a unique part of the name).
+- The certificate and the notary login must belong to the same Apple team, or Apple rejects the upload. Luca checks both before it starts the build.
+- Luca signs with the JIT entitlements a compiled binary needs. Without them the binary still runs, but about 15x slower. Pass `--entitlements` only if you need more than the default.
+- A bare executable cannot carry a stapled notarization ticket. Gatekeeper fetches it online on first run. Wrap the binary in a `.pkg` or `.dmg` if it must pass on a machine with no network.
+
+Signing never happens on its own. `"luca": { "bundle": { "sign": { "identity", "notaryProfile" } } }` in package.json can record how to sign, but only the `--sign` or `--notarize` flag turns it on. Your name goes on every binary you sign, and Apple can revoke the certificate for all of them.
+
 Bundled assistants are materialized under `~/.luca/bundles/<name>/assistants`. Editing source assistant files does not update an already compiled binary; rebuild and verify the new artifact.

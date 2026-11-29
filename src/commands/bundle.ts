@@ -35,6 +35,8 @@ export const examples = [
 	{ command: 'luca bundle loopy --dryRun', description: 'Generate bundle files without running bun install/build' },
 	{ command: 'luca bundle loopy --assets skills,workflows,docs/templates', description: 'Embed on-disk assets; they materialize under ~/.luca/bundles/loopy/ at startup' },
 	{ command: 'luca bundle loopy --builtins prompt,eval,serve', description: 'Compile extra luca core commands into the binary' },
+	{ command: 'luca bundle loopy --sign', description: 'Sign the macOS binaries with your Developer ID certificate' },
+	{ command: 'luca bundle loopy --notarize --notaryProfile my-notary', description: 'Sign, then notarize with Apple so Gatekeeper accepts the binary' },
 ]
 
 /**
@@ -44,11 +46,20 @@ export const examples = [
  *
  * CLI flags add to these rather than replace them, so a project can declare
  * what its binary needs once and `luca bundle <name>` just works.
+ *
+ * "sign" only says HOW to sign ({ identity, notaryProfile, entitlements }).
+ * It never turns signing on: that takes --sign or --notarize on the command
+ * line, so a binary is only ever signed because a person asked for it.
  */
 interface ProjectBundleConfig {
 	assets?: string[]
 	builtins?: string[]
 	include?: string[]
+	sign?: {
+		identity?: string
+		notaryProfile?: string
+		entitlements?: string
+	}
 }
 
 export const argsSchema = CommandOptionsSchema.extend({
@@ -64,6 +75,11 @@ export const argsSchema = CommandOptionsSchema.extend({
 	skipPlugin: z.boolean().default(false).describe('Do not run the project\'s luca.plugin.ts attach() inside the binary'),
 	runtime: z.string().default('auto').describe("Luca package spec for the generated build dir. 'auto' (default) uses the local repo (file:) when running from a luca checkout, otherwise the latest published luca. Also accepts explicit specs like luca@3.3.0 or file:/path/to/luca."),
 	dryRun: z.boolean().default(false).describe('Generate bundle files but skip bun install/build'),
+	sign: z.boolean().default(false).describe('Sign the macOS binaries with a Developer ID certificate from your keychain (hardened runtime, JIT entitlements). macOS hosts only.'),
+	notarize: z.boolean().default(false).describe('Sign, then submit the macOS binaries to the Apple notary service and wait for the verdict. Implies --sign.'),
+	identity: z.string().default('').describe('Signing identity: certificate SHA, full name, or a unique part of the name. Default: the only Developer ID Application certificate in the keychain.'),
+	notaryProfile: z.string().default('').describe('Keychain profile created with `xcrun notarytool store-credentials`. Default: LUCA_NOTARY_PROFILE, else the APPLE_ID / APPLE_APP_PASSWORD / APPLE_TEAM_ID env vars.'),
+	entitlements: z.string().default('').describe('Path to an entitlements plist. Default: the JIT entitlements a bun-compiled binary needs to run at full speed.'),
 })
 
 const SELF_REGISTERING_DIRS = ['features', 'clients', 'servers', 'endpoints', 'selectors'] as const
@@ -362,6 +378,12 @@ export async function bundleCommand(
 		return
 	}
 
+	const targets = normalizeTargets(options.targets)
+
+	// Settle everything about signing before the slow install and compile, so a
+	// missing certificate or bad notary login fails in seconds, not minutes.
+	const signing = await prepareSigning(container, options, projectConfig, { source, buildDir, targets })
+
 	ui.print.info(`Installing build dependencies (luca: ${runtimeSpec})...`)
 	const install = await proc.execAndCapture('bun install', { cwd: buildDir, silent: false })
 	if (install.exitCode !== 0) {
@@ -369,10 +391,9 @@ export async function bundleCommand(
 	}
 	console.log()
 
-	const targets = normalizeTargets(options.targets)
 	ui.print.info(`Compiling for ${targets.length} target(s)...`)
 
-	const built: string[] = []
+	const built: { target: string; outFile: string }[] = []
 	const failed: string[] = []
 
 	for (const target of targets) {
@@ -394,7 +415,7 @@ export async function bundleCommand(
 			failed.push(target)
 		} else {
 			console.log(ui.colors.green('✓') + ui.colors.dim(` → ${outFile}`))
-			built.push(outFile)
+			built.push({ target, outFile })
 		}
 	}
 
@@ -405,6 +426,87 @@ export async function bundleCommand(
 		// otherwise ship a stale or missing binary.
 		throw new Error(`${failed.length} target(s) failed to compile: ${failed.join(', ')}`)
 	}
+
+	if (signing) {
+		console.log()
+		const mac = built.filter((b) => b.target.startsWith('darwin-'))
+		ui.print.info(`Signing ${mac.length} macOS binary(ies) as ${signing.identity.name}...`)
+		for (const { target, outFile } of mac) {
+			process.stdout.write(`  ${target.padEnd(18)} `)
+			await signing.codeSign.sign(outFile, { identity: signing.identity.sha, entitlements: signing.entitlements })
+			process.stdout.write(ui.colors.green('signed ✓'))
+			if (signing.notary) {
+				process.stdout.write(ui.colors.dim('  notarizing with Apple (usually 1-5 min)... '))
+				const result = await signing.codeSign.notarize(outFile, signing.notary)
+				process.stdout.write(ui.colors.green('notarized ✓') + ui.colors.dim(` ${result.id}`))
+			}
+			console.log()
+		}
+		if (signing.notary) {
+			// stapler only accepts .app, .dmg and .pkg, never a bare executable.
+			ui.print.dim('  The notarization ticket is held by Apple. Gatekeeper fetches it online on first run.')
+		}
+	}
+}
+
+/**
+ * Resolves everything --sign / --notarize need, or returns null when neither
+ * was passed. The codeSign feature is loaded here and nowhere else: it is not
+ * in the feature barrel, so no other command or container ever has it.
+ */
+async function prepareSigning(
+	container: any,
+	options: z.infer<typeof argsSchema>,
+	projectConfig: ProjectBundleConfig,
+	paths: { source: string; buildDir: string; targets: string[] },
+) {
+	if (!options.sign && !options.notarize) return null
+
+	const ui = container.feature('ui') as any
+	const fs = container.feature('fs') as any
+
+	const skipped = paths.targets.filter((t) => !t.startsWith('darwin-'))
+	if (skipped.length === paths.targets.length) {
+		ui.print.yellow(`  ! --sign only applies to macOS targets; nothing to sign in: ${skipped.join(', ')}`)
+		return null
+	}
+	if (skipped.length > 0) {
+		ui.print.yellow(`  ! --sign only applies to macOS targets; leaving unsigned: ${skipped.join(', ')}`)
+	}
+
+	const { CodeSign } = await import('./lib/code-sign.js')
+	const codeSign = container.feature('codeSign') as InstanceType<typeof CodeSign>
+
+	if (!codeSign.supported) {
+		throw new Error('--sign and --notarize need a macOS host: codesign and notarytool are Apple tools. Build without them here and sign on a Mac.')
+	}
+
+	const config = projectConfig.sign ?? {}
+	const identity = await codeSign.resolveIdentity(options.identity || process.env.LUCA_SIGN_IDENTITY || config.identity)
+
+	const customEntitlements = options.entitlements || config.entitlements
+	let entitlements: string
+	if (customEntitlements) {
+		// A flag is relative to where the command ran; config is relative to the project.
+		entitlements = options.entitlements
+			? resolveAbsolute(container, options.entitlements)
+			: container.paths.resolve(paths.source, config.entitlements!)
+		if (!fs.existsSync(entitlements)) throw new Error(`Entitlements file not found: ${entitlements}`)
+	} else {
+		entitlements = codeSign.writeDefaultEntitlements(paths.buildDir)
+	}
+
+	let notary = null
+	if (options.notarize) {
+		notary = codeSign.resolveNotaryCredentials(options.notaryProfile || config.notaryProfile)
+		await codeSign.checkNotaryCredentials(notary, identity)
+	}
+
+	ui.print.dim(`  signing as : ${identity.name}`)
+	if (notary) ui.print.dim(`  notary     : ${notary.kind === 'profile' ? `keychain profile "${notary.profile}"` : `Apple ID, team ${notary.teamId}`}`)
+	console.log()
+
+	return { codeSign, identity, entitlements, notary }
 }
 
 function splitList(input: string): string[] {
