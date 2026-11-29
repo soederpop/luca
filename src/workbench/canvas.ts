@@ -425,7 +425,7 @@ connect()
 }
 
 /** Where the Luca web runtime is on this machine, if it is. */
-function findWebBundle(container: any): string | undefined {
+export function findWebBundle(container: any): string | undefined {
 	const fs = container.feature('fs')
 	const paths = container.paths
 	const candidates: string[] = []
