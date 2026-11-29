@@ -8,6 +8,8 @@ import { ClaudeSessionController } from './features/claude-session-controller'
 import { SemanticSearch } from '../node/features/semantic-search'
 import { ContentDb } from '../node/features/content-db'
 import { ChatServiceServer } from '../servers/chat-service'
+import * as chatServerModule from '../servers/chat-service'
+import * as chatSchemasModule from '../schemas/chat-service'
 
 // All agi feature imports, value re-exports, type re-exports, and the
 // GeneratedAGIFeatures interface come from the generated barrel.
@@ -140,6 +142,12 @@ try {
 	}
 	vm.defineModule('luca/agi', agiExports)
 	vm.defineModule('@soederpop/luca/agi', agiExports)
+	// The chat protocol schemas and the chat server's helpers, for project code
+	// that builds on the chat service (a feature that validates chat events).
+	for (const prefix of ['luca', '@soederpop/luca']) {
+		vm.defineModule(`${prefix}/schemas/chat-service`, chatSchemasModule)
+		vm.defineModule(`${prefix}/servers/chat-service`, chatServerModule)
+	}
 } catch {}
 
 export default container

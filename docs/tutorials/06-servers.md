@@ -134,6 +134,99 @@ await Promise.all([
 console.log('HTTP on :3000, WebSocket on :8080')
 ```
 
+## Chat Service
+
+`chatService` is a chat server for assistants. It runs an `express` server for REST routes and a `websocket` server on the same port. Each session is one assistant with its own saved thread. The protocol is published as JSON Schema at `GET /api/chat/protocol`, and `container.client('chatService')` speaks it from node or the browser.
+
+```typescript
+const chat = container.server('chatService', {
+  port: 4410,
+  defaultAssistant: 'default',
+  assistants: ['default', 'researcher'], // optional allow-list
+})
+await chat.start()
+
+const client = container.client('chatService', { baseURL: 'http://localhost:4410' })
+await client.connect()
+client.on('chunk', (e) => process.stdout.write(e.text))
+await client.ask('What can you do?')
+```
+
+`client.state` mirrors the session: `messages` (each with an id and a timestamp), `queue`, `failedTurn`, `usage`, `status`. A client that connects while a turn runs gets the turn so far in the `live` frames of the snapshot, tool calls included, and the client replays them for you.
+
+The client can also send attachments (`client.send(text, { attachments })`), remove or promote a queued message (`unqueue`, `sendNow`), retry a failed turn (`retry`), page history (`historyPage`), and rename or delete threads.
+
+`GET /api/chat/info` reports the protocol version, the `isolation` mode, and the assistants the server offers.
+
+## Extending the Chat Service
+
+A host application adds its own chat features without touching the assistant. Work through the session handle and the server hooks.
+
+**Turn hooks.** `beforeTurn` is awaited before the assistant is asked. `afterTurn` runs when the turn ends, also when it failed or was aborted.
+
+```typescript
+chat.beforeTurn(({ session, source }) => {
+  // Removed again when this turn ends.
+  session.useTools({
+    schemas: { clock: z.object({}).describe('Read the time') },
+    handlers: { clock: () => new Date().toISOString() },
+  }, { scope: 'turn' })
+  session.addPromptExtension('today', `Today is ${new Date().toDateString()}.`, { scope: 'turn' })
+  if (source === 'voice') return { askOptions: { maxTokens: 64 } }
+})
+
+chat.afterTurn(async ({ session, status }) => {
+  if (status === 'complete') await session.setMetadata({ lastAnsweredAt: Date.now() })
+})
+```
+
+`beforeTurn` may also return `{ assistant }` to run that one turn on another assistant, or `{ text }` to change what the model gets.
+
+**The session handle.** Use these instead of `session.assistant`:
+
+- `session.useTools(bundle, { scope })`, `session.addPromptExtension(key, text, { scope })`, `session.intercept(point, fn, { scope })`. Scope is `'turn'` or `'session'`. Each returns a function that undoes it.
+- `session.setMetadata(patch)` and `session.getMetadata(key)`. Metadata is saved with the thread. Keys that start with `_` stay on the server. The rest go to clients in snapshots and thread lists, and `listThreads(name, { metadata })` filters on them.
+- `session.capabilityOf(ws, name)`, `session.socketsWith(name)`, `session.everySocketHas(name)`. A client declares its capabilities in `init` (the client option `capabilities`).
+
+**Talking to clients.**
+
+```typescript
+// Ask one client that can answer, and wait for the reply.
+const { approved } = await chat.askClient(session, 'approval.request', { action: 'deploy' }, { capability: 'approvals' })
+// client side: client.onAsk('approval.request', async ({ action }) => ({ approved: await confirm(action) }))
+
+// Push your own events. A host event type needs a namespace: it contains a dot.
+chat.publish(session, { type: 'canvas.updated', sessionId: session.id, docId })
+chat.publish(session, { type: 'voice.level', sessionId: session.id, level }, { to: (ws) => !!session.capabilityOf(ws, 'voice') })
+chat.broadcast({ type: 'build.finished', ok: true }) // every connection
+
+// Your own frames.
+chat.handle('ping', () => ({ pong: true }))                   // request with a reply
+chat.handleEvent('typing', (input, { session }) => { /* one-way frame */ })
+chat.onBinary((ws, data, { sessions }) => { /* audio */ })
+chat.sendBinary(ws, bytes)
+```
+
+**Settings.** `set_settings` takes model, provider, reasoning effort, the sampling keys (`maxTokens`, `temperature`, `topP`, `topK`, `frequencyPenalty`, `presencePenalty`, `stop`) and `extra`, a bag of host settings merged key by key. `chat.onSettings((session, settings, changedKeys) => ...)` tells the host. Settings are saved with the thread and restored when the session reopens.
+
+**Options for a host that owns the HTTP server.**
+
+| Option | What it does |
+|---|---|
+| `authorize(req)` | Checked at the WebSocket upgrade and on REST routes. An accepted socket needs no `auth` request. |
+| `noServer` | The host routes upgrades itself and calls `chat.handleUpgrade(req, socket, head)`. |
+| `threadId(assistant, sessionId)` and `sessionIdFromThread(threadId)` | Use your own thread ids. Both are needed to list threads. |
+| `createAssistant(name, sessionId, manager, isolation)` | Build the assistant for a session yourself. `isolation` is the server's `isolation` and `isolationOptions` in one object, to spread into `manager.create()`. |
+| `resolveAttachment(attachment)` | Turn an attachment into model input. The server never reads files. Large inline data is removed from history after the turn. |
+| `isolation` | `'inline'` or `'process'`: where session assistants run. With `'process'` each session's assistant runs in a child process: a tool that blocks cannot freeze the server or other sessions. |
+| `isolationOptions` | Process settings for `'process'`: `hangTimeoutMs` (default 30000), `idleStopMs` (stop the child of a quiet chat, also while a client has it open; the next message starts it again), `spawnTimeoutMs`, `stopTimeoutMs`, `forwardOutput`, `env`, and the rest of what `assistantsManager.create()` takes. Ignored for `'inline'`. |
+| `idleTimeoutMs` | Drop a session nobody is using. It reopens from its thread. |
+| `gateReasoning` | Send `reasoning` events only to sockets that set `capabilities.reasoning`. |
+
+**When an isolated assistant hangs or dies.** A child that is silent for `hangTimeoutMs` while a turn runs is killed. The turn ends with `turn_failed`, `errorClass` `AssistantProcessHangError` (or `AssistantProcessExitError` for a crash) and `retryable: true`. The session keeps its history from before that message. The next message, or `retry_turn`, starts a new child that resumes the thread. `chat.stop()` and an idle drop end the child process.
+
+Run `luca describe chatService` for every option, method and event.
+
 ## Discovering Servers
 
 ```typescript

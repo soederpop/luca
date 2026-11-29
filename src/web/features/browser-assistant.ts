@@ -3,7 +3,7 @@ import { FeatureStateSchema, FeatureOptionsSchema, FeatureEventsSchema } from '.
 import { Feature } from '../feature.js'
 import type { ContainerContext } from '../container.js'
 import type { ChatServiceClient } from '../../clients/chat-service.js'
-import type { ChatSettings, ChatThreadSummary, ChatTranscriptEntry } from '../../schemas/chat-service.js'
+import type { ChatAttachment, ChatFailedTurn, ChatQueuedMessage, ChatSettings, ChatThreadSummary, ChatTranscriptEntry } from '../../schemas/chat-service.js'
 
 export const BrowserAssistantOptionsSchema = FeatureOptionsSchema.extend({
 	baseURL: z.string().optional().describe('The chatService server origin. Default: the page origin.'),
@@ -11,6 +11,7 @@ export const BrowserAssistantOptionsSchema = FeatureOptionsSchema.extend({
 	token: z.string().optional().describe('chatService server token, when it has one.'),
 	assistant: z.string().optional().describe('Server-side assistant to talk to. Default: the server default.'),
 	sessionId: z.string().optional().describe('Resume this session. Omit to start a new one; read sessionId after start() to resume it later.'),
+	capabilities: z.record(z.string(), z.any()).optional().describe('What this page can do, sent to the server when the session opens, e.g. { reasoning: true }.'),
 })
 export type BrowserAssistantOptions = z.infer<typeof BrowserAssistantOptionsSchema>
 
@@ -32,7 +33,11 @@ export const BrowserAssistantEventsSchema = FeatureEventsSchema.extend({
 	toolResult: z.tuple([z.string().describe('Tool name'), z.any().describe('Result text, capped')]).describe('A tool returned.'),
 	toolError: z.tuple([z.string().describe('Tool name'), z.any().describe('Error or result text')]).describe('A tool failed.'),
 	response: z.tuple([z.string().describe('The final response text')]).describe('A turn finished with this answer.'),
-	turnFailed: z.tuple([z.string().describe('Error message'), z.boolean().describe('True when aborted')]).describe('A turn failed or was aborted.'),
+	turnFailed: z.tuple([z.string().describe('Error message'), z.boolean().describe('True when aborted'), z.any().describe('The turn_failed event: retryId, retryable, errorClass')]).describe('A turn failed or was aborted.'),
+	segmentEnd: z.tuple([]).describe('Text stopped and a tool call follows. Close the current text block.'),
+	steered: z.tuple([z.string().describe('The steer text'), z.any().describe('Its messageId')]).describe('A steer reached the model.'),
+	steerDropped: z.tuple([z.string().describe('messageId of the steer')]).describe('The turn ended before the model saw a steer.'),
+	queueChanged: z.tuple([z.any().describe('The queued messages, next first')]).describe('A message joined or left the queue behind the running turn.'),
 	toolsChanged: z.tuple([]).describe('A browser tool was added or removed.'),
 }).describe('BrowserAssistant events')
 
@@ -97,9 +102,9 @@ export class BrowserAssistant<
 	/** The chatService client this assistant talks through. Its state mirrors the session. */
 	get client(): ChatServiceClient {
 		if (this._client) return this._client
-		const { baseURL, basePath, token, assistant, sessionId } = this.options
+		const { baseURL, basePath, token, assistant, sessionId, capabilities } = this.options
 		const client = (this.container as any).client('chatService', {
-			baseURL, basePath, token, assistant, sessionId, cached: false,
+			baseURL, basePath, token, assistant, sessionId, capabilities, cached: false,
 		}) as ChatServiceClient
 		this._bindClient(client)
 		this._client = client
@@ -119,9 +124,20 @@ export class BrowserAssistant<
 		return this.client.sessionId
 	}
 
-	/** The conversation as user entries and assistant replies. */
+	/** The conversation as user entries and assistant replies. Entries have an id and a timestamp; replies have parts (text and tool calls in order). */
 	get messages(): ChatTranscriptEntry[] {
-		return this.client.transcript
+		const messages = this.client.messages
+		return messages.length ? messages : this.client.transcript
+	}
+
+	/** Messages waiting behind the running turn, next first. */
+	get queue(): ChatQueuedMessage[] {
+		return this.client.queue
+	}
+
+	/** The failed turn retry() would run again, or null. */
+	get failedTurn(): ChatFailedTurn | null {
+		return this.client.failedTurn
 	}
 
 	/** Names of the tools this page provides. */
@@ -158,9 +174,24 @@ export class BrowserAssistant<
 	}
 
 	/** Ask the assistant something and wait for the full answer. Starts the assistant if needed. */
-	async ask(question: string): Promise<string> {
+	async ask(question: string, options: { messageId?: string; attachments?: ChatAttachment[] } = {}): Promise<string> {
 		if (!this.isStarted) await this.start()
-		return this.client.ask(question)
+		return this.client.ask(question, options)
+	}
+
+	/** Run the failed turn again and wait for the answer. */
+	async retry(): Promise<string> {
+		return this.client.retry(this.client.failedTurn?.retryId)
+	}
+
+	/** Remove a queued message before it starts. */
+	async unqueue(messageId: string): Promise<boolean> {
+		return this.client.unqueue(messageId)
+	}
+
+	/** Send a queued message into the running turn now. */
+	async sendNow(messageId: string): Promise<'steered' | 'front' | 'missing'> {
+		return this.client.sendNow(messageId)
 	}
 
 	/** Stop the running turn. */
@@ -170,8 +201,8 @@ export class BrowserAssistant<
 	}
 
 	/** Add a message to the running turn. Returns false when no turn is running. */
-	async steer(text: string): Promise<boolean> {
-		return this.client.steer(text)
+	async steer(text: string, options: { messageId?: string } = {}): Promise<boolean> {
+		return this.client.steer(text, options)
 	}
 
 	/** Erase the conversation on the server. */
@@ -274,14 +305,19 @@ export class BrowserAssistant<
 		})
 		client.on('reasoning', (e: any) => this.emit('reasoning', e.text))
 		client.on('tool_start', (e: any) => this.emit('toolCall', e.name, e.args))
-		client.on('tool_end', (e: any) => (e.ok ? this.emit('toolResult', e.name, e.result) : this.emit('toolError', e.name, e.result)))
+		client.on('tool_end', (e: any) => (e.ok ? this.emit('toolResult', e.name, e.result) : this.emit('toolError', e.name, e.error ?? e.result)))
+		client.on('segment_end', () => this.emit('segmentEnd'))
+		client.on('steered', (e: any) => this.emit('steered', e.text, e.messageId))
+		client.on('steer_dropped', (e: any) => this.emit('steerDropped', e.messageId))
+		client.on('message_queued', () => this.emit('queueChanged', this.client.queue))
+		client.on('message_dequeued', () => this.emit('queueChanged', this.client.queue))
 		client.on('turn_complete', (e: any) => {
 			this.state.setState({ streaming: false, lastResponse: e.text } as any)
 			this.emit('response', e.text)
 		})
 		client.on('turn_failed', (e: any) => {
 			this.state.set('streaming', false)
-			this.emit('turnFailed', e.error, e.aborted)
+			this.emit('turnFailed', e.error, e.aborted, e)
 		})
 		client.on('session', (s: any) => this.state.set('sessionId', s.sessionId))
 	}
