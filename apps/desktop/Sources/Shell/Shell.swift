@@ -875,7 +875,13 @@ final class Shell: ObservableObject {
         case "layout.solo":
             setSolo(solo != nil ? nil : focusedTile?.owner)
         case _ where action.hasPrefix("workspace.go."):
-            if let n = Int(parts.last ?? "") { switchWorkspace(n - 1) }
+            guard let n = Int(parts.last ?? "") else { return }
+            if n - 1 == current, workspaces.indices.contains(current), workspaces[current].isEmpty,
+               let next = Workspace.nextOccupied(after: current, in: workspaces) {
+                switchWorkspace(next)
+            } else {
+                switchWorkspace(n - 1)
+            }
         case _ where action.hasPrefix("workspace.send."):
             if let n = Int(parts.last ?? ""), let id = focused { send(id, to: n - 1) }
 

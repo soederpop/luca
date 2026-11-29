@@ -14,6 +14,15 @@ enum WorkspaceMode: String, Codable {
 /// tree and keep their own frame. This type is pure, so the layout rules
 /// are tested without windows.
 struct Workspace: Codable, Equatable {
+    /// The first workspace after `index` that holds tiles, wrapping around.
+    /// A second `Mod-N` on an empty workspace goes here: the user meant a
+    /// neighbouring key, since the numbers stay put when a workspace empties.
+    static func nextOccupied(after index: Int, in workspaces: [Workspace]) -> Int? {
+        let count = workspaces.count
+        guard count > 1 else { return nil }
+        return (1..<count).map { (index + $0) % count }.first { !workspaces[$0].isEmpty }
+    }
+
     var mode: WorkspaceMode = .free
     /// Every tile on this workspace, in the order it opened.
     var tiles: [UUID] = []
