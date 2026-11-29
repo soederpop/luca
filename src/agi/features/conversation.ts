@@ -233,9 +233,9 @@ export const ConversationEventsSchema = FeatureEventsSchema.extend({
 	turnStart: z.tuple([z.object({ turn: z.number(), isFollowUp: z.boolean() })]).describe('Fired at the start of each completion turn'),
 	turnEnd: z.tuple([z.object({ turn: z.number(), hasToolCalls: z.boolean() })]).describe('Fired at the end of each completion turn'),
 	toolCallsStart: z.tuple([z.any().describe('Array of tool call objects from the model')]).describe('Fired when the model begins a batch of tool calls'),
-	toolCall: z.tuple([z.string().describe('Tool name'), z.any().describe('Parsed arguments object')]).describe('Fired before invoking a single tool handler'),
-	toolResult: z.tuple([z.string().describe('Tool name'), z.string().describe('Serialized result')]).describe('Fired after a tool handler returns successfully'),
-	toolError: z.tuple([z.string().describe('Tool name'), z.any().describe('Error object or message')]).describe('Fired when a tool handler throws or the tool is unknown'),
+	toolCall: z.tuple([z.string().describe('Tool name'), z.any().describe('Parsed arguments object'), z.string().optional().describe('Tool call id from the provider')]).describe('Fired before invoking a single tool handler'),
+	toolResult: z.tuple([z.string().describe('Tool name'), z.string().describe('Serialized result'), z.string().optional().describe('Tool call id from the provider')]).describe('Fired after a tool handler returns successfully'),
+	toolError: z.tuple([z.string().describe('Tool name'), z.any().describe('Error object or message'), z.string().optional().describe('Tool call id from the provider')]).describe('Fired when a tool handler throws or the tool is unknown'),
 	toolCallsEnd: z.tuple([]).describe('Fired after all tool calls in a turn have been executed'),
 	toolImages: z.tuple([z.string().describe('Tool name'), z.number().describe('Number of image parts queued')]).describe('Fired when a tool result carries images that will be injected as a user message before the next model turn'),
 	steerQueued: z.tuple([z.any().describe('The steer content (string or ContentPart[])')]).describe('Fired when steer() accepts content for injection into the in-flight turn'),
@@ -423,7 +423,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	 * name, parsed args, and the default handler. Return the serialized result string.
 	 * The Assistant replaces this to wire in beforeToolCall/afterToolCall interceptors.
 	 */
-	toolExecutor: ((name: string, args: Record<string, any>, handler: (...args: any[]) => Promise<any>) => Promise<string>) | null = null
+	toolExecutor: ((name: string, args: Record<string, any>, handler: (...args: any[]) => Promise<any>, callId?: string) => Promise<string>) | null = null
 
 	/**
 	 * Optional transform applied to tool-returned image parts before they are
@@ -1947,7 +1947,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 				if (this._abortController?.signal.aborted) {
 					throw new ConversationAbortError(accumulated)
 				}
-				const result = await this.executeTool(call.name, call.rawArguments ?? JSON.stringify(call.arguments ?? {}))
+				const result = await this.executeTool(call.name, call.rawArguments ?? JSON.stringify(call.arguments ?? {}), call.id || undefined)
 				this.pushMessage({ role: 'tool', tool_call_id: call.id || '', content: result })
 			}
 			const imageParts = await this.flushMidTurnInput()
@@ -2133,16 +2133,18 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 
 	/**
 	 * Execute a single tool call, routing through the pluggable toolExecutor
-	 * if one is set (e.g. by the Assistant's interceptor chain).
+	 * if one is set (e.g. by the Assistant's interceptor chain). `callId` is the
+	 * provider's id for this call; the tool events carry it as their last
+	 * argument so a listener can tell two calls of the same tool apart.
 	 */
-	private async executeTool(toolName: string, rawArgs: string): Promise<string> {
+	private async executeTool(toolName: string, rawArgs: string, callId?: string): Promise<string> {
 		const tool = this.tools[toolName]
 		const callCount = (this.state.get('toolCalls') || 0) + 1
 		this.state.set('toolCalls', callCount)
 
 		if (!tool) {
 			const result = JSON.stringify({ error: `Unknown tool: ${toolName}` })
-			this.emit('toolError', toolName, result)
+			this.emit('toolError', toolName, result, callId)
 			return result
 		}
 
@@ -2151,26 +2153,26 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 			args = rawArgs ? JSON.parse(rawArgs) : {}
 		} catch (parseErr: any) {
 			const result = JSON.stringify({ error: `Failed to parse tool arguments: ${parseErr.message}`, rawArgs })
-			this.emit('toolError', toolName, parseErr)
+			this.emit('toolError', toolName, parseErr, callId)
 			return result
 		}
 
 		if (this.toolExecutor) {
-			return this.abortable(this.toolExecutor(toolName, args, tool.handler), this.state.get('lastResponse') || '')
+			return this.abortable(this.toolExecutor(toolName, args, tool.handler, callId), this.state.get('lastResponse') || '')
 		}
 
 		try {
-			this.emit('toolCall', toolName, args)
+			this.emit('toolCall', toolName, args, callId)
 			const output = await this.abortable(Promise.resolve(tool.handler(args)), this.state.get('lastResponse') || '')
 			const result = this.serializeToolResult(toolName, output)
-			this.emit('toolResult', toolName, result)
+			this.emit('toolResult', toolName, result, callId)
 			return result
 		} catch (err: any) {
 			if (err instanceof ConversationAbortError || err?.name === 'AbortError' || this._abortController?.signal.aborted) {
 				throw err
 			}
 			const result = JSON.stringify({ error: err.message || String(err) })
-			this.emit('toolError', toolName, err)
+			this.emit('toolError', toolName, err, callId)
 			return result
 		}
 	}
@@ -2337,7 +2339,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 				if (this._abortController?.signal.aborted) {
 					throw new ConversationAbortError(accumulated)
 				}
-				const result = await this.executeTool(call.name, call.arguments || '{}')
+				const result = await this.executeTool(call.name, call.arguments || '{}', call.call_id || undefined)
 
 				this.pushMessage({
 					role: 'tool',
@@ -2544,7 +2546,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 				if (this._abortController?.signal.aborted) {
 					throw new ConversationAbortError(accumulated)
 				}
-				const result = await this.executeTool(tc.function.name, tc.function.arguments)
+				const result = await this.executeTool(tc.function.name, tc.function.arguments, tc.id || undefined)
 
 				const toolMessage: OpenAI.Chat.Completions.ChatCompletionToolMessageParam = {
 					role: 'tool',

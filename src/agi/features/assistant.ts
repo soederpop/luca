@@ -31,9 +31,9 @@ export const AssistantEventsSchema = FeatureEventsSchema.extend({
 	response: z.tuple([z.string().describe('The final response text')]).describe('Emitted when a complete response is produced (accumulated across all turns)'),
 	rawEvent: z.tuple([z.any().describe('A raw streaming event from the active model API')]).describe('Emitted for each raw streaming event from the underlying conversation transport'),
 	mcpEvent: z.tuple([z.any().describe('A raw MCP-related streaming event')]).describe('Emitted for MCP-specific streaming and output-item events when using Responses API MCP tools'),
-	toolCall: z.tuple([z.string().describe('Tool name'), z.any().describe('Tool arguments')]).describe('Emitted when a tool is called'),
-	toolResult: z.tuple([z.string().describe('Tool name'), z.any().describe('Result value')]).describe('Emitted when a tool returns a result'),
-	toolError: z.tuple([z.string().describe('Tool name'), z.any().describe('Error')]).describe('Emitted when a tool call fails'),
+	toolCall: z.tuple([z.string().describe('Tool name'), z.any().describe('Tool arguments'), z.string().optional().describe('Tool call id from the provider. toolResult or toolError for the same call carries the same id')]).describe('Emitted when a tool is called'),
+	toolResult: z.tuple([z.string().describe('Tool name'), z.any().describe('Result value'), z.string().optional().describe('Tool call id from the provider')]).describe('Emitted when a tool returns a result'),
+	toolError: z.tuple([z.string().describe('Tool name'), z.any().describe('Error'), z.string().optional().describe('Tool call id from the provider')]).describe('Emitted when a tool call fails'),
 	steerQueued: z.tuple([z.any().describe('The steer content (string or ContentPart[])')]).describe('Emitted when steer() accepts a message for the in-flight turn'),
 	steered: z.tuple([z.any().describe('The steer content (string or ContentPart[])')]).describe('Emitted when a steer is injected into history as a user message, between tool calls or as a follow-up turn'),
 	hookFired: z.tuple([z.string().describe('Hook/event name')]).describe('Emitted when a hook function is called'),
@@ -1986,17 +1986,19 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 			await this.triggerHook('mcpEvent', event)
 			this.emit('mcpEvent', event)
 		})
-		conversation.on('toolCall', async (name: string, args: any) => {
-			await this.triggerHook('toolCall', name, args)
-			this.emit('toolCall', name, args)
+		// The trailing callId is the provider's id for the call. It lets a
+		// listener match a result to its call when one tool runs twice in a turn.
+		conversation.on('toolCall', async (name: string, args: any, callId?: string) => {
+			await this.triggerHook('toolCall', name, args, callId)
+			this.emit('toolCall', name, args, callId)
 		})
-		conversation.on('toolResult', async (name: string, result: any) => {
-			await this.triggerHook('toolResult', name, result)
-			this.emit('toolResult', name, result)
+		conversation.on('toolResult', async (name: string, result: any, callId?: string) => {
+			await this.triggerHook('toolResult', name, result, callId)
+			this.emit('toolResult', name, result, callId)
 		})
-		conversation.on('toolError', async (name: string, error: any) => {
-			await this.triggerHook('toolError', name, error)
-			this.emit('toolError', name, error)
+		conversation.on('toolError', async (name: string, error: any, callId?: string) => {
+			await this.triggerHook('toolError', name, error, callId)
+			this.emit('toolError', name, error, callId)
 		})
 		conversation.on('steerQueued', async (content: any) => {
 			await this.triggerHook('steerQueued', content)
@@ -2008,7 +2010,7 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 		})
 
 		// Install interceptor-aware tool executor on the conversation
-		this.conversation.toolExecutor = async (name: string, args: Record<string, any>, handler: (...a: any[]) => Promise<any>) => {
+		this.conversation.toolExecutor = async (name: string, args: Record<string, any>, handler: (...a: any[]) => Promise<any>, callId?: string) => {
 			const ctx = { name, args, result: undefined as string | undefined, error: undefined, skip: false }
 
 			// Hook runs first (awaited), then interceptor chain
@@ -2017,14 +2019,14 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 
 			if (ctx.skip) {
 				const result = ctx.result ?? JSON.stringify({ skipped: true })
-				await this.triggerHook('toolResult', ctx.name, result)
-				this.emit('toolResult', ctx.name, result)
+				await this.triggerHook('toolResult', ctx.name, result, callId)
+				this.emit('toolResult', ctx.name, result, callId)
 				return result
 			}
 
 			try {
-				await this.triggerHook('toolCall', ctx.name, ctx.args)
-				this.emit('toolCall', ctx.name, ctx.args)
+				await this.triggerHook('toolCall', ctx.name, ctx.args, callId)
+				this.emit('toolCall', ctx.name, ctx.args, callId)
 				const output = await handler(ctx.args)
 				// Route through the conversation's serializer so tool results that
 				// carry an `images` array get queued for injection as image input.
@@ -2039,11 +2041,11 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 			await this.interceptors.afterToolCall.run(ctx, async () => {})
 
 			if (ctx.error && !ctx.result?.includes('"error"')) {
-				await this.triggerHook('toolError', ctx.name, ctx.error)
-				this.emit('toolError', ctx.name, ctx.error)
+				await this.triggerHook('toolError', ctx.name, ctx.error, callId)
+				this.emit('toolError', ctx.name, ctx.error, callId)
 			} else {
-				await this.triggerHook('toolResult', ctx.name, ctx.result!)
-				this.emit('toolResult', ctx.name, ctx.result!)
+				await this.triggerHook('toolResult', ctx.name, ctx.result!, callId)
+				this.emit('toolResult', ctx.name, ctx.result!, callId)
 			}
 
 			return ctx.result!
