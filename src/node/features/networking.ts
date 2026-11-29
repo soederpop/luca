@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import net from 'net'
-import detectPort from 'detect-port'
 import { Feature } from '../feature.js'
 import { FeatureStateSchema, FeatureOptionsSchema, FeatureEventsSchema } from '../../schemas/base.js'
 
@@ -272,38 +271,50 @@ export class Networking extends Feature<NetworkingState, NetworkingOptions> {
   
   /**
    * Finds the next available port starting from the specified port number.
-   * 
-   * This method will search for the first available port starting from the given
-   * port number. If the specified port is available, it returns that port.
-   * Otherwise, it returns the next available port.
-   * 
+   *
+   * If the specified port is free, it returns that port. Otherwise it returns
+   * the next free port after it. A port counts as taken when anything on this
+   * machine listens on it, on any address: all interfaces, `127.0.0.1` only,
+   * `::1` only, or one network address.
+   *
    * @param {number} [startAt=0] - The port number to start searching from (0 means system will choose)
    * @returns {Promise<number>} Promise that resolves to an available port number
-   * 
+   *
    * @example
    * ```typescript
    * // Find any available port
    * const anyPort = await networking.findOpenPort()
-   * 
+   *
    * // Find an available port starting from 3000
    * const port = await networking.findOpenPort(3000)
    * console.log(`Server can use port: ${port}`)
    * ```
    */
   async findOpenPort(startAt = 0) {
-    const nextPort = await detectPort(Number(startAt))
-    return nextPort
+    const first = Math.floor(Number(startAt)) || 0
+    if (first > 0) {
+      for (let port = first; port <= 65535; port++) {
+        if (await this.isPortFree(port)) return port
+      }
+    }
+    // No start port, or nothing free from it up: let the system pick, and
+    // check the pick on the addresses the system did not look at.
+    for (let tries = 0; tries < 20; tries++) {
+      const port = await this.systemPort()
+      if (port > 0 && await this.isPortFree(port)) return port
+    }
+    throw new Error(`findOpenPort(${startAt}) found no free port`)
   }
-  
+
   /**
    * Checks if a specific port is available for use.
-   * 
-   * This method attempts to detect if the specified port is available.
-   * It returns true if the port is available, false if it's already in use.
-   * 
+   *
+   * Returns true if nothing listens on the port, false if it is in use on any
+   * address of this machine (a listener bound to `127.0.0.1` only counts).
+   *
    * @param {number} [checkPort=0] - The port number to check for availability
    * @returns {Promise<boolean>} Promise that resolves to true if the port is available, false otherwise
-   * 
+   *
    * @example
    * ```typescript
    * // Check if port 8080 is available
@@ -316,8 +327,63 @@ export class Networking extends Feature<NetworkingState, NetworkingOptions> {
    * ```
    */
   async isPortOpen(checkPort = 0) {
-    const nextPort = await detectPort(Number(checkPort))
-    return nextPort && nextPort === Number(checkPort)
+    const port = Math.floor(Number(checkPort)) || 0
+    if (port <= 0 || port > 65535) return false
+    return this.isPortFree(port)
+  }
+
+  /**
+   * True when no address of this machine has a listener on the port.
+   *
+   * One bind test is not enough. A listener on `127.0.0.1` does not stop a
+   * bind to all interfaces (and on macOS the reverse holds too), so each
+   * address is tried by itself, and then the loopback addresses are asked
+   * directly whether something answers.
+   */
+  private async isPortFree(port: number): Promise<boolean> {
+    const hosts = ['0.0.0.0', '::', '127.0.0.1', '::1']
+    try {
+      for (const network of this.getLocalNetworks()) {
+        if (network.address && !hosts.includes(network.address)) hosts.push(network.address)
+      }
+    } catch {
+      // The loopback and wildcard checks still run.
+    }
+    for (const host of hosts) {
+      if (await this.tryBind(port, host) === 'taken') return false
+    }
+    for (const host of ['127.0.0.1', '::1']) {
+      const { status } = await this.probeTcpPort(host, port, 250, false)
+      if (status === 'open') return false
+    }
+    return true
+  }
+
+  /** Bind a port on one address and release it. `skip` means this machine does not have the address. */
+  private tryBind(port: number, host: string): Promise<'free' | 'taken' | 'skip'> {
+    return new Promise((resolve) => {
+      const server = net.createServer()
+      server.once('error', (err: any) => {
+        const missing = ['EADDRNOTAVAIL', 'EAFNOSUPPORT', 'EINVAL', 'ENOTFOUND'].includes(err?.code)
+        resolve(missing ? 'skip' : 'taken')
+      })
+      server.listen({ port, host, exclusive: true }, () => {
+        server.close(() => resolve('free'))
+      })
+    })
+  }
+
+  /** A port the system hands out, or 0 when it could not. */
+  private systemPort(): Promise<number> {
+    return new Promise((resolve) => {
+      const server = net.createServer()
+      server.once('error', () => resolve(0))
+      server.listen({ port: 0, host: '127.0.0.1', exclusive: true }, () => {
+        const address = server.address()
+        const port = address && typeof address === 'object' ? address.port : 0
+        server.close(() => resolve(port))
+      })
+    })
   }
 
   /**
