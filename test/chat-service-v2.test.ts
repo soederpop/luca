@@ -688,6 +688,28 @@ describe('chatService extension points', () => {
 		await second.chat.deleteThread(id, 'tester')
 	})
 
+	it('a provider switch keeps that provider\'s own model, and the startup model returns with the startup provider', async () => {
+		const { chat: server } = await makeServer()
+		const session = await server.openSession(`model-${Date.now()}`, 'tester')
+		const a = session.assistant as any
+		const calls: string[] = []
+		a.setProvider = (provider: any) => { calls.push(`provider:${provider}`); return a }
+		a.setModel = (model: string) => { calls.push(`model:${model}`); return a }
+		session.defaults = { ...session.defaults, model: 'startup-model', provider: 'startup' }
+
+		server.applySettings(session, { provider: 'local' }, { persist: false })
+		expect(calls).toEqual(['provider:local'])
+
+		calls.length = 0
+		server.applySettings(session, { model: 'picked' }, { persist: false })
+		expect(calls).toEqual(['model:picked'])
+
+		calls.length = 0
+		server.applySettings(session, { provider: 'startup', model: null }, { persist: false })
+		expect(calls).toEqual(['provider:startup', 'model:startup-model'])
+		await server.deleteThread(session.id, 'tester').catch(() => {})
+	})
+
 	it('rejects an upgrade and a REST call the authorize option refuses', async () => {
 		const seen: string[] = []
 		const { chat: guarded, url } = await makeServer({

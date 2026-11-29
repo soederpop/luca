@@ -2264,9 +2264,15 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 			changed.push(key)
 		}
 
-		if ('provider' in incoming && incoming.provider !== undefined) a.setProvider(incoming.provider ?? session.defaults.provider ?? null)
-		if (('model' in incoming && incoming.model !== undefined) || ('provider' in incoming && incoming.provider !== undefined)) {
-			const model = merged.model || session.defaults.model
+		const providerChanged = 'provider' in incoming && incoming.provider !== undefined
+		const modelGiven = 'model' in incoming && incoming.model !== undefined
+		if (providerChanged) a.setProvider(incoming.provider ?? session.defaults.provider ?? null)
+		if (modelGiven || providerChanged) {
+			// setProvider() already drops a model that belongs to the old provider.
+			// The startup model only comes back when the session returns to the
+			// startup provider; on any other provider it would name the wrong model.
+			const onStartupProvider = (merged.provider ?? null) === (session.defaults.provider ?? null)
+			const model = merged.model || (onStartupProvider ? session.defaults.model : '')
 			if (model) a.setModel(model)
 		}
 		if ('reasoningEffort' in incoming && incoming.reasoningEffort !== undefined) setAssistantReasoningEffort(a, incoming.reasoningEffort ?? null)
