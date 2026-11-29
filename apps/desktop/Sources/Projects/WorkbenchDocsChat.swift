@@ -5,7 +5,8 @@ import Foundation
 // color slots, tool call text.
 
 /// `GET /docs`: one stack per model, in the models file's order, `Base`
-/// last as `Other`. `notice` when the project has no collection.
+/// last as `Other`. The `docs/models/` files, when there are any, come first
+/// as the `@models` stack. `notice` when the project has no collection.
 struct WorkbenchDocs: Decodable, Equatable {
     struct Card: Decodable, Equatable {
         let id: String
@@ -14,6 +15,8 @@ struct WorkbenchDocs: Decodable, Equatable {
         let preview: String
         let badge: String
         let address: String
+        /// For a `docs/models/` file: the model it defines.
+        let model: String?
     }
     struct Stack: Decodable, Equatable {
         let id: String
@@ -22,6 +25,10 @@ struct WorkbenchDocs: Decodable, Equatable {
         let slot: Int
         let count: Int
         let cards: [Card]
+        /// A named tone (`kind:docs`) for a stack that is no model.
+        let tone: String?
+        /// The model definitions, not documents of a model.
+        var isModelFiles: Bool { id == "@models" }
     }
     let rootDisplay: String
     let notice: String?

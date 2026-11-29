@@ -29,6 +29,21 @@ final class DocsAndChatTests: XCTestCase {
         XCTAssertEqual(TileURI(spaced.description)?.id, "notes/b c")
     }
 
+    func testModelFilesStackOpensTheContentbaseTile() throws {
+        let json = """
+        {"rootDisplay":"p/docs","notice":null,"error":null,"count":0,
+         "stacks":[{"id":"@models","title":"Models","slot":-1,"count":1,"tone":"kind:docs","cards":[
+           {"id":"models/customer","title":"Customer","subtitle":"models/customer","preview":"","badge":"","address":"doc/models/customer","model":"Customer"}]}]}
+        """
+        let reply = try JSONDecoder().decode(WorkbenchDocs.self, from: Data(json.utf8))
+        XCTAssertTrue(reply.stacks[0].isModelFiles)
+        let stacks = LucaDocsContent.indexStacks(reply, project: "notes")
+        XCTAssertEqual(stacks.map(\.tone), ["kind:docs"])
+        let card = stacks[0].cards[0]
+        XCTAssertEqual(card.uri.kindKey, "luca-contentbase")
+        XCTAssertEqual(card.uri.option("model"), "Customer")
+    }
+
     func testModelsAndADocDecode() throws {
         let models = """
         {"rootDisplay":"p/docs","notice":null,"error":null,"models":[

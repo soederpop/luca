@@ -46,9 +46,43 @@ export type DocCard = {
 	/** `status` when the doc has one, else empty. */
 	badge: string
 	address: string
+	/** For a file under `docs/models/`: the model it defines, so the app opens it in the contentbase tile. */
+	model?: string
 }
 
-export type DocStack = { id: string; title: string; slot: number; count: number; cards: DocCard[] }
+export type DocStack = {
+	id: string
+	title: string
+	slot: number
+	count: number
+	cards: DocCard[]
+	/** A color by name for a stack that is no model (`kind:docs`); else the slot's color. */
+	tone?: string
+}
+
+/** The stack of `docs/models/` files: model definitions, not documents of a model. */
+export const MODELS_STACK_ID = '@models'
+
+/** True for a doc id under `docs/models/`, where model files live. Contentbase skips their `.template.md` files. */
+export function isModelFileId(id: string): boolean {
+	return id.startsWith('models/')
+}
+
+function specDescription(meta: Record<string, unknown>): string {
+	const spec = meta?.['luca-model'] as { description?: unknown } | undefined
+	return spec && typeof spec.description === 'string' ? spec.description.trim() : ''
+}
+
+/**
+ * The model a `docs/models/<name>.md` file defines: the tile's spec name,
+ * else the first `## Name` heading. Pure.
+ */
+export function definedModelName(meta: Record<string, unknown>, content: string): string | undefined {
+	const spec = meta?.['luca-model'] as { name?: unknown } | undefined
+	if (spec && typeof spec.name === 'string' && spec.name.trim()) return spec.name.trim()
+	const heading = /^##\s+(.+)$/m.exec(content || '')
+	return heading ? heading[1]!.trim() : undefined
+}
 
 export type DocFieldView = {
 	name: string
@@ -241,9 +275,23 @@ export async function docsView(index: DocsIndex) {
 	const error = await index.refresh()
 	const items: Map<string, any> = index.db.collection.items
 	const byModel = new Map<string, DocCard[]>()
+	const modelFiles: DocCard[] = []
 	for (const id of [...items.keys()].sort()) {
 		const item = items.get(id)
 		const meta = (item?.meta || {}) as Record<string, unknown>
+		if (isModelFileId(id)) {
+			const defines = definedModelName(meta, item?.content || '')
+			modelFiles.push({
+				id,
+				title: defines ?? id.slice('models/'.length),
+				subtitle: id,
+				preview: specDescription(meta) || docPreview(item?.content || ''),
+				badge: '',
+				address: `doc/${id}`,
+				...(defines ? { model: defines } : {}),
+			})
+			continue
+		}
 		const model = index.modelOf(id)
 		const card: DocCard = {
 			id,
@@ -263,6 +311,8 @@ export async function docsView(index: DocsIndex) {
 		stacks.push({ id: def.name, title: def.name === 'Base' ? 'Other' : def.name, slot, count: cards.length, cards })
 	}
 	const count = stacks.reduce((n, s) => n + s.count, 0)
+	// The model definitions the contentbase tile writes: their own column, first, since they shape the rest.
+	if (modelFiles.length) stacks.unshift({ id: MODELS_STACK_ID, title: 'Models', slot: -1, count: modelFiles.length, cards: modelFiles, tone: 'kind:docs' })
 	return {
 		rootPath: index.rootPath,
 		rootDisplay,
@@ -282,6 +332,7 @@ export async function modelsView(index: DocsIndex) {
 	const items: Map<string, any> = index.db.collection.items
 	const counts = new Map<string, number>()
 	for (const id of items.keys()) {
+		if (isModelFileId(id)) continue
 		const m = index.modelOf(id)
 		counts.set(m, (counts.get(m) || 0) + 1)
 	}

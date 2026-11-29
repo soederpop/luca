@@ -4,6 +4,9 @@ import Combine
 /// `luca://<project>/docs`: the project's contentbase documents, one card
 /// stack per model in the models file's order, `Other` last for documents no
 /// model matches (`GET /docs`). Each model has its color (`slotColor`).
+/// The files under `docs/models/` are model definitions, not documents: they
+/// come first as their own `Models` stack, and a card opens the contentbase
+/// tile on the model it defines.
 /// `Enter` opens a `doc` tile; `m` the models view. A project with no docs
 /// folder shows the host's one-line notice.
 @MainActor
@@ -87,11 +90,13 @@ final class LucaDocsContent: IndexContent {
         Task { @MainActor in
             do {
                 let reply = try await host.docs()
-                if reply.stacks.isEmpty { return Shell.shared.flash(reply.notice ?? reply.error ?? "This project has no docs") }
+                // Model definitions are made in the contentbase tile, not as documents.
+                let stacks = reply.stacks.filter { !$0.isModelFiles }
+                if stacks.isEmpty { return Shell.shared.flash(reply.notice ?? reply.error ?? "This project has no docs") }
                 var words = typed.split(separator: " ").map(String.init)
                 var picked: WorkbenchDocs.Stack?
                 if let first = words.first?.lowercased(),
-                   let hit = reply.stacks.first(where: { $0.id.lowercased() == first || $0.title.lowercased() == first }) {
+                   let hit = stacks.first(where: { $0.id.lowercased() == first || $0.title.lowercased() == first }) {
                     picked = hit
                     words.removeFirst()
                 }
@@ -102,8 +107,8 @@ final class LucaDocsContent: IndexContent {
                     if !title.isEmpty { go(title) } else { PaletteController.shared.ask("title of the new \(what)") { go($0) } }
                 }
                 if let picked { return create(picked) }
-                if reply.stacks.count == 1 { return create(reply.stacks[0]) }
-                PaletteController.shared.choose("new document of which model", reply.stacks.map { stack in
+                if stacks.count == 1 { return create(stacks[0]) }
+                PaletteController.shared.choose("new document of which model", stacks.map { stack in
                     let note = stack.id == "Base" ? "no model: a file at the docs root" : "\(stack.count) \(stack.count == 1 ? "document" : "documents")"
                     return PaletteChoice(title: stack.title, detail: note) { create(stack) }
                 })
@@ -140,16 +145,20 @@ final class LucaDocsContent: IndexContent {
         state.focus(cardId: first.id)
     }
 
-    /// The host's stacks as index stacks, each in its model's color. A card
-    /// opens the `doc` tile its address names. Pure, so it is tested.
+    /// The host's stacks as index stacks, each in its model's color (or the
+    /// tone the host names). A card opens the `doc` tile for its id, or, for a
+    /// model file, the contentbase tile on its model. Pure, so it is tested.
     nonisolated static func indexStacks(_ reply: WorkbenchDocs, project: String) -> [IndexStack] {
         reply.stacks.map { stack in
             IndexStack(id: stack.id, title: stack.title, cards: stack.cards.map { card in
-                IndexCard(id: card.id, title: card.title, subtitle: card.subtitle,
-                          preview: card.preview.isEmpty ? nil : card.preview,
-                          badge: card.badge.isEmpty ? nil : card.badge,
-                          uri: TileURI.luca(project: project, tool: "doc", id: card.id), subtitleIsCode: true)
-            }, tone: "slot:\(stack.slot)")
+                let uri = card.model.map {
+                    TileURI.luca(project: project, tool: "contentbase", options: [.init(name: "model", value: $0)])
+                } ?? TileURI.luca(project: project, tool: "doc", id: card.id)
+                return IndexCard(id: card.id, title: card.title, subtitle: card.subtitle,
+                                 preview: card.preview.isEmpty ? nil : card.preview,
+                                 badge: card.badge.isEmpty ? nil : card.badge,
+                                 uri: uri, subtitleIsCode: true)
+            }, tone: stack.tone ?? "slot:\(stack.slot)")
         }
     }
 }

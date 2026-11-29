@@ -144,6 +144,23 @@ describe('host', () => {
 		expect((await api.post('/contentbase/save', { spec: SPEC })).status).toBe(400)
 	})
 
+	it('GET /docs puts docs/models/ files in their own Models column, not Other', async () => {
+		const v: any = await (await api.get('/docs')).json()
+		const models = v.stacks[0]
+		expect([models.id, models.title, models.tone]).toEqual(['@models', 'Models', 'kind:docs'])
+		const byId = Object.fromEntries(models.cards.map((c: any) => [c.id, c]))
+		expect([byId['models/hand'].title, byId['models/hand'].model]).toEqual(['Vendor', 'Vendor'])
+		expect([byId['models/customer'].title, byId['models/customer'].model, byId['models/customer'].preview]).toEqual(['Customer', 'Customer', 'A company we sell to.'])
+		// Contentbase skips `<name>.template.md`, so templates never show as cards.
+		expect(Object.keys(byId).sort()).toEqual(['models/customer', 'models/hand'])
+		const other = v.stacks.find((s: any) => s.id === 'Base')
+		expect(other?.cards.some((c: any) => c.id.startsWith('models/')) ?? false).toBe(false)
+		// Model files are not documents: they stay out of the count and the Base tally.
+		expect(v.count).toBe(v.stacks.filter((s: any) => s.id !== '@models').reduce((n: number, s: any) => n + s.count, 0))
+		const m: any = await (await api.get('/docs/models')).json()
+		expect(m.models.find((x: any) => x.name === 'Base')?.count ?? 0).toBe(0)
+	})
+
 	it('queries with typed rows, sections included', async () => {
 		const r: any = await (await api.post('/contentbase/query', { model: 'Customer', columns: ['meta.tier', 'meta.seats', 'sections.contacts'] })).json()
 		expect(r.ok).toBe(true)
