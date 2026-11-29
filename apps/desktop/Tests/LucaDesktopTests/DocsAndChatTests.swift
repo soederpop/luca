@@ -178,6 +178,37 @@ final class DocsAndChatTests: XCTestCase {
         XCTAssertEqual(t.messages[1].tools.first?.resultText, "5")
     }
 
+    func testToolHistoryListsEveryCallInOrderAndFlagsLargeResults() throws {
+        var t = WorkbenchChatTranscript()
+        let big = String(repeating: "x", count: ChatToolHistory.largeResult)
+        let small = WorkbenchChatTool(id: "a", name: "add", argsText: "{}", status: "done", resultText: "5", ms: 1)
+        let large = WorkbenchChatTool(id: "b", name: "readFile", argsText: "{}", status: "done", resultText: big, ms: 2)
+        t.load(WorkbenchChatView(ok: true, error: nil, assistant: "h", conversationId: "c1", thread: "h:x:c1", title: "x", modelText: "m", tools: [],
+                                 messages: [WorkbenchChatMessage(id: "m1", role: "user", text: "hi", tools: []),
+                                            WorkbenchChatMessage(id: "m2", role: "assistant", text: "ok", tools: [small, large])],
+                                 busy: false, live: nil))
+        let c = #""assistant":"h","conversationId":"c1","turnId":"t2""#
+        t.apply(try frame(#"{"type":"chat-start",\#(c),"text":"more"}"#))
+        t.apply(try frame(#"{"type":"chat-tool",\#(c),"tool":{"id":"c","name":"ls","argsText":"{}","status":"running","resultText":null,"ms":null}}"#))
+        let history = ChatToolHistory(t)
+        XCTAssertEqual(history.entries.map(\.tool.id), ["a", "b", "c"])
+        XCTAssertEqual(history.entries.map(\.turn), [1, 1, 2])
+        XCTAssertEqual(history.entries.map(\.messageId), ["m2", "m2", nil])
+        XCTAssertEqual(history.entries.map(\.isLarge), [false, true, false])
+        XCTAssertEqual(history.largeCount, 1)
+        XCTAssertEqual(history.totalResultSize, 1 + big.count)
+        let cut = ChatToolHistory.preview(big)
+        XCTAssertEqual(cut.text.count, ChatToolHistory.previewLimit)
+        XCTAssertEqual(cut.hidden, big.count - ChatToolHistory.previewLimit)
+        XCTAssertEqual(ChatToolHistory.preview("short").hidden, 0)
+        let clipped = WorkbenchChatTool(id: "d", name: "dump", argsText: "{}", status: "done", resultText: String(repeating: "y", count: 4_000),
+                                        ms: 1, resultSize: 50_000)
+        XCTAssertTrue(ChatToolHistory.Entry(messageId: "m", turn: 1, tool: clipped).isLarge, "the host's full size counts, not the clip")
+        XCTAssertEqual(ChatToolHistory.preview("abc", total: 10).hidden, 7)
+        XCTAssertEqual(ChatToolHistory.sizeText(812), "812 chars")
+        XCTAssertEqual(ChatToolHistory.sizeText(20_000), "20.0k chars")
+    }
+
     func testAStoppedOrFailedReplyAndATurnFromElsewhere() throws {
         var t = WorkbenchChatTranscript()
         let c = #""assistant":"helper","conversationId":"c1","turnId":"t2""#
@@ -266,7 +297,7 @@ final class DocsAndChatTests: XCTestCase {
             "luca-assistants": ["lucaAssistants.new", "lucaAssistants.history", "lucaAssistants.restart"],
             "luca-chat": ["lucaChat.input", "lucaChat.stop", "lucaChat.history", "lucaChat.new", "lucaChat.assistants",
                           "lucaChat.reload", "lucaChat.restart", "lucaChat.next", "lucaChat.prev", "lucaChat.details",
-                          "lucaChat.copyMessage", "lucaChat.set.model", "lucaChat.set.thinking", "lucaChat.set.toolOutput",
+                          "lucaChat.copyMessage", "lucaChat.set.model", "lucaChat.set.thinking", "lucaChat.set.toolOutput", "lucaChat.toolHistory",
                           "lucaChat.retry", "lucaChat.rename", "lucaChat.export", "lucaChat.clear", "lucaChat.delete"],
         ]
         for (kind, actions) in byKind {

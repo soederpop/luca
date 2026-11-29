@@ -112,7 +112,8 @@ struct WorkbenchChatTranscript: Equatable {
 /// briefs it on that assistant's files and gives it the editor's tools.
 ///
 /// `i` writes, `Enter` sends, `Ctrl-c` stops the reply, `h` past
-/// conversations, `n` a new chat, `t` tools for this chat, `s` tech support.
+/// conversations, `n` a new chat, `t` tools for this chat, `s` tech support,
+/// `, i` the tool call history at the side.
 /// `:say <text>` sends from the command line. `/console` as a message opens
 /// a console beside the chat with `assistant` in scope.
 @MainActor
@@ -151,6 +152,8 @@ final class WorkbenchChatContent: WorkbenchContent {
     @Published var cursor: String?
     /// Messages whose tool calls and thinking are open while those are hidden.
     @Published var expanded: Set<String> = []
+    /// The tool call history panel at the side is open (`, i`). Per tile.
+    @Published var showToolHistory = false
     private var frameWatch: AnyCancellable?
     private var openTask: Task<Void, Never>?
     /// This chat's voice link, while voice is on (`, v`).
@@ -406,6 +409,7 @@ final class WorkbenchChatContent: WorkbenchContent {
         case "lucaChat.next", "lucaChat.prev": moveCursor(action == "lucaChat.next" ? 1 : -1)
         case "lucaChat.details": toggleDetails()
         case "lucaChat.copyMessage": copyMessage()
+        case "lucaChat.toolHistory": showToolHistory.toggle()
         case "lucaChat.voice": toggleVoice()
         case "lucaChat.voiceInterrupt":
             guard voice != nil else { Shell.shared.flash("Voice is off"); return true }
@@ -632,6 +636,8 @@ struct LucaChatView: View {
             }
             input
         }
+        .frame(maxWidth: .infinity)
+        .modifier(ToolHistorySide(model: model))
         .background(p.surface.color)
         .onChange(of: model.inputTick) { _, _ in inputFocused = true }
     }
@@ -770,6 +776,28 @@ struct LucaChatView: View {
     }
 }
 
+/// Puts the tool call history panel at the chat's right side when it is open.
+private struct ToolHistorySide: ViewModifier {
+    @ObservedObject var model: WorkbenchChatContent
+
+    @State private var width: CGFloat = 0
+
+    /// 380 points, but never more than 45% of a narrow tile (or less than 240).
+    private var panelWidth: CGFloat { min(380, max(240, width * 0.45)) }
+
+    func body(content: Content) -> some View {
+        HStack(spacing: 0) {
+            content
+            if model.showToolHistory {
+                ChatToolHistoryPanel(model: model, width: panelWidth)
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .animation(.easeOut(duration: 0.15), value: model.showToolHistory)
+    }
+}
+
 /// The row under a chat's header: what this conversation runs on and what
 /// the transcript shows. Each chip is a button and names its key. A chip
 /// in a stronger tint is this chat's own choice, over the assistant's.
@@ -796,6 +824,10 @@ struct LucaChatSettingsStrip: View {
                 chip("tool output", model.showToolOutput ? "shown" : "hidden", color: WorkbenchStyle.roleColor("tool"), strong: model.showToolOutput,
                      action: "lucaChat.set.toolOutput") {
                     model.toggleToolOutput()
+                }
+                chip("tool calls", model.showToolHistory ? "open" : "inspect", color: WorkbenchStyle.roleColor("tool"), strong: model.showToolHistory,
+                     action: "lucaChat.toolHistory") {
+                    _ = model.perform("lucaChat.toolHistory")
                 }
                 if let tools = model.opened?.tools, !tools.isEmpty {
                     chip("tools", "\(tools.count) built in", color: p.good.color, strong: false, action: nil) {}

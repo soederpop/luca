@@ -156,6 +156,8 @@ struct WorkbenchChatTool: Decodable, Equatable, Identifiable {
     let status: String
     let resultText: String?
     let ms: Int?
+    /// Characters in the whole result; the host sends at most 4 000 of them in `resultText`. Older hosts send none.
+    var resultSize: Int? = nil
     /// Why the assistant made the call, in its own words (evalCode's `purpose`). Older hosts send none.
     var purpose: String? = nil
     /// What it said it expects back (evalCode's `expectation`).

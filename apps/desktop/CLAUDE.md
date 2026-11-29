@@ -486,7 +486,10 @@ path outside the receiving project (or the plugins folder, for a link).
   `, T` show thinking, `, o` show tool output (both app-wide, in the app's
   defaults; with tool output hidden each call is one line), `o` opens one
   message's calls and thinking, `] ]` / `[ [` move between messages,
-  `y m` copies one, `, r` retry, `, n` rename, `, e` export (copy, or a
+  `y m` copies one, `, i` the tool call history (`ChatToolHistory`, pure;
+  a panel at the chat's right, per tile: one collapsed row per call, a click
+  opens its args and the first 2 000 characters of the result; a result of
+  20 000 characters or more is red), `, r` retry, `, n` rename, `, e` export (copy, or a
   file in Downloads), `, X` clear, `, D` delete. A chip in a strong tint is
   this chat's own choice. Thinking is streamed only: the host never saves
   it, so a reopened chat has none for old turns.

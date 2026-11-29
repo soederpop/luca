@@ -26,6 +26,8 @@ export type ChatToolView = {
 	argsText: string
 	status: 'running' | 'done' | 'failed'
 	resultText: string | null
+	/** Characters in the whole result; `resultText` holds at most 4 000 of them. */
+	resultSize?: number | null
 	ms: number | null
 	/** Why the assistant made this call, in its own words (evalCode's `purpose`). Shown even when tool output is hidden. */
 	purpose?: string | null
@@ -99,13 +101,27 @@ export function argsText(args: unknown): string {
 	try { return clip(JSON.stringify(value, null, 2), MAX_ARGS_TEXT) } catch { return String(value) }
 }
 
-/** A tool's result as text: JSON pretty printed. Pure. */
-export function resultText(result: unknown): string {
+/** A tool's whole result as text, JSON pretty printed, before any clip. Pure. */
+function fullResultText(result: unknown): string {
 	if (result === undefined || result === null) return ''
 	if (typeof result === 'string') {
-		try { return clip(JSON.stringify(JSON.parse(result), null, 2), MAX_TOOL_TEXT) } catch { return clip(result, MAX_TOOL_TEXT) }
+		try { return JSON.stringify(JSON.parse(result), null, 2) } catch { return result }
 	}
-	try { return clip(JSON.stringify(result, null, 2), MAX_TOOL_TEXT) } catch { return String(result) }
+	try { return JSON.stringify(result, null, 2) ?? String(result) } catch { return String(result) }
+}
+
+/** A tool's result as text: JSON pretty printed, clipped for display. Pure. */
+export function resultText(result: unknown): string {
+	return clip(fullResultText(result), MAX_TOOL_TEXT)
+}
+
+/**
+ * How many characters the whole result has, before the clip. The app's tool
+ * call history marks very large results with it: they cost the model context
+ * even though the view only ever gets the first 4 000. Pure.
+ */
+export function resultSize(result: unknown): number {
+	return fullResultText(result).length
 }
 
 /** True when a tool's result says it failed (`{"error": …}`). Pure. */
@@ -166,6 +182,7 @@ export function messagesView(messages: any[]): ChatMessageView[] {
 			const tool = byCallId.get(String(m.tool_call_id || ''))
 			if (tool) {
 				tool.resultText = resultText(m.content)
+				tool.resultSize = resultSize(m.content)
 				if (resultFailed(m.content)) tool.status = 'failed'
 			}
 		}
@@ -809,6 +826,7 @@ export class ChatSessions {
 			if (!tool) return
 			tool.status = status === 'done' && resultFailed(result) ? 'failed' : status
 			tool.resultText = resultText(result)
+			tool.resultSize = resultSize(result)
 			tool.ms = Date.now() - ((tool as any).startedAt || Date.now())
 			this.frame(s, 'chat-tool', { tool: this.publicTool(tool) })
 		}
@@ -817,8 +835,8 @@ export class ChatSessions {
 	}
 
 	private publicTool(t: ChatToolView): ChatToolView {
-		const { id, name, argsText, status, resultText, ms, purpose = null, expectation = null } = t
-		return { id, name, argsText, status, resultText, ms, purpose, expectation }
+		const { id, name, argsText, status, resultText, resultSize = null, ms, purpose = null, expectation = null } = t
+		return { id, name, argsText, status, resultText, resultSize, ms, purpose, expectation }
 	}
 
 	/**

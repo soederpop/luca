@@ -306,6 +306,7 @@ bindings:
   lucaChat.set.model:   { key: ", m", label: "model, provider, reasoning effort", scope: kind.luca-chat }
   lucaChat.set.thinking: { key: ", T", label: "show or hide thinking", scope: kind.luca-chat }
   lucaChat.set.toolOutput: { key: ", o", label: "show or hide tool output", scope: kind.luca-chat }
+  lucaChat.toolHistory: { key: ", i", label: "inspect tool call history: a panel at the side", scope: kind.luca-chat }
   lucaChat.retry:       { key: ", r", label: "retry the last turn", scope: kind.luca-chat }
   lucaChat.rename:      { key: ", n", label: "rename this chat", scope: kind.luca-chat }
   lucaChat.export:      { key: ", e", label: "export as markdown", scope: kind.luca-chat }

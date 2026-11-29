@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fieldKind, valueKind, docTitle, docPreview, digestOf, docSlug, docFileName, newDocText } from '../src/workbench/docs'
-import { messagesView, argsText, toolView, transcriptMarkdown, resultFailed, resultText, shortTime } from '../src/workbench/chat'
+import { messagesView, argsText, toolView, transcriptMarkdown, resultFailed, resultText, resultSize, shortTime } from '../src/workbench/chat'
 
 const LUCA_ROOT = join(import.meta.dir, '..')
 const CLI = join(LUCA_ROOT, 'src/cli/cli.ts')
@@ -203,7 +203,7 @@ describe('pure parts', () => {
 		])
 		expect(view.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant'])
 		expect(view[1]!.text).toBe('It is 5.')
-		expect(view[1]!.tools).toEqual([{ id: 'c1', name: 'add', argsText: '{\n  "a": 2,\n  "b": 3\n}', purpose: null, expectation: null, status: 'done', resultText: '{\n  "sum": 5\n}', ms: null }])
+		expect(view[1]!.tools).toEqual([{ id: 'c1', name: 'add', argsText: '{\n  "a": 2,\n  "b": 3\n}', purpose: null, expectation: null, status: 'done', resultText: '{\n  "sum": 5\n}', resultSize: 14, ms: null }])
 		expect(view[2]!.text).toBe('and fail?')
 		expect(view[3]!.tools[0]!.status).toBe('failed')
 		expect(view[3]!.tools[0]!.argsText).toBe('{}')
@@ -251,6 +251,11 @@ describe('pure parts', () => {
 		expect(resultFailed('{"sum":1}')).toBe(false)
 		expect(resultFailed({ error: 'x' })).toBe(true)
 		expect(resultText('plain')).toBe('plain')
+		const huge = 'x'.repeat(50_000)
+		expect(resultText(huge).length).toBeLessThan(4_100)
+		expect(resultSize(huge)).toBe(50_000)
+		expect(resultSize({ sum: 5 })).toBe(14)
+		expect(resultSize(null)).toBe(0)
 		expect(shortTime('2026-11-25T10:05:00Z', new Date('2026-12-01T00:00:00Z'))).toMatch(/^Nov 25 \d\d:05$/)
 		expect(shortTime(undefined)).toBe('')
 	})
