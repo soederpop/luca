@@ -1141,6 +1141,28 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	}
 
 	/**
+	 * Append one message to the conversation history without running a turn.
+	 * Use it for notes and handoff context the model must see on its next
+	 * turn. A provider-side session (a stored response chain, a harness
+	 * session) ends, because it cannot see the new message.
+	 *
+	 * @param message - The message to append
+	 * @returns this, for chaining
+	 *
+	 * @example
+	 * ```typescript
+	 * assistant.pushMessage({ role: 'user', content: 'Note: the deploy finished at 14:02.' })
+	 * ```
+	 */
+	pushMessage(message: Message): this {
+		if (!this.conversation) {
+			throw new Error('Cannot push a message: assistant has no active conversation. Call start() first.')
+		}
+		this.conversation.pushMessage(message)
+		return this
+	}
+
+	/**
 	 * Simulate a user question and assistant response by appending both
 	 * messages to the conversation history.
 	 *

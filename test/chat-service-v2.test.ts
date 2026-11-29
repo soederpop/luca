@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { z } from 'zod'
+import { connect as tcpConnect } from 'net'
 import { AGIContainer } from '../src/agi/container.server'
 import type { ChatServiceServer, ChatSession } from '../src/servers/chat-service'
+import { pushAssistantMessage } from '../src/servers/chat-service'
 import type { ChatServiceClient } from '../src/clients/chat-service'
 import { CHAT_PROTOCOL_VERSION, ChatEventSchema, ChatSessionSnapshotSchema, chatProtocolJSONSchema } from '../src/schemas/chat-service'
 
@@ -220,8 +222,212 @@ describe('chatService extension points', () => {
 		off()
 		expect(JSON.stringify(requests.at(-1).messages[0])).toContain('I am the stand-in.')
 		expect(chunks.join('')).toBe('echo: who answers')
-		// The session's own assistant did not see the message.
-		expect(server.sessions.get(chat.sessionId!)!.assistant.messages.some((m: any) => m.role === 'user')).toBe(false)
+	})
+
+	it('keeps a turn that ran on another assistant in the session transcript and thread', async () => {
+		const chat = makeClient()
+		await chat.connect()
+		const id = chat.sessionId!
+		const session = server.sessions.get(id)!
+		const other = container.feature('assistant', { systemPrompt: 'I am the stand-in.', model: 'gpt-5', api: 'chat', cached: false })
+		await other.start()
+		const off = server.beforeTurn((ctx) => (ctx.session.id === id && ctx.text.includes('stand-in') ? { assistant: other } : undefined))
+		const log = record(chat)
+
+		expect(await chat.ask('ask the stand-in', { messageId: 'swap-1' })).toBe('echo: ask the stand-in')
+		const done = log.of('turn_complete')[0]
+		// The session's own conversation holds the message and the answer, with the ids the events carried.
+		expect(session.assistant.messages.filter((m: any) => m.role !== 'system')).toEqual([
+			{ role: 'user', content: 'ask the stand-in' },
+			{ role: 'assistant', content: 'echo: ask the stand-in' },
+		])
+		expect((await chat.history()).map((e) => [e.id, e.role, e.text])).toEqual([
+			['swap-1', 'user', 'ask the stand-in'],
+			[done.assistantMessageId, 'assistant', 'echo: ask the stand-in'],
+		])
+
+		// The session's own assistant sees that turn on its next one.
+		expect(await chat.ask('and now you')).toBe('echo: and now you')
+		expect(requests.at(-1).messages.map((m: any) => textOf(m.content)).slice(1)).toEqual(['ask the stand-in', 'echo: ask the stand-in', 'and now you'])
+		off()
+
+		// And the thread on disk has it: a new session object reads it back.
+		await chat.disconnect()
+		await server.dropSession(id)
+		const reopened = await server.openSession(id, 'tester')
+		expect(server.snapshot(reopened).transcript.map((e: any) => [e.id, e.text]).slice(0, 2)).toEqual([
+			['swap-1', 'ask the stand-in'],
+			[done.assistantMessageId, 'echo: ask the stand-in'],
+		])
+		expect(log.invalid).toEqual([])
+		await server.deleteThread(id, 'tester')
+	})
+
+	it('retries a failed turn on the other assistant it ran on', async () => {
+		failing.on = true
+		const chat = makeClient()
+		await chat.connect()
+		const id = chat.sessionId!
+		const other = container.feature('assistant', { systemPrompt: 'I am the stand-in.', model: 'gpt-5', api: 'chat', cached: false })
+		await other.start()
+		// The hook swaps the first attempt only: the retry has to find the assistant by itself.
+		let swaps = 0
+		const off = server.beforeTurn((ctx) => (ctx.session.id === id && !ctx.retry && ++swaps ? { assistant: other } : undefined))
+		const log = record(chat)
+
+		const error = await chat.ask('boom stand-in', { messageId: 'swap-f' }).then(() => null, (e) => e)
+		expect(error?.message).toBe('provider exploded')
+		expect(log.of('turn_failed')[0]).toMatchObject({ retryable: true, messageId: 'swap-f' })
+		expect((await chat.history()).map((e) => [e.id, e.text])).toEqual([['swap-f', 'boom stand-in']])
+
+		failing.on = false
+		expect(await chat.retry()).toBe('echo: boom stand-in')
+		failing.on = true
+		off()
+		expect(swaps).toBe(1)
+		expect(JSON.stringify(requests.at(-1).messages[0])).toContain('I am the stand-in.')
+		// The user message is in the session's transcript once, with its answer.
+		expect((await chat.history()).map((e) => [e.id, e.text])).toEqual([
+			['swap-f', 'boom stand-in'],
+			[expect.any(String), 'echo: boom stand-in'],
+		])
+		expect(chat.failedTurn).toBeNull()
+		expect(log.invalid).toEqual([])
+	})
+
+	it('merges providerOptions from beforeTurn for one turn and keeps the harness session', async () => {
+		const providers = container.feature('modelProviders')
+		const seen: any[] = []
+		providers.registerProfile({ id: 'turn-fake', apiMode: 'turn-fake', auth: 'none', defaultModel: 'turn-model' })
+		providers.registerTransport('turn-fake', {
+			apiMode: 'turn-fake',
+			async *stream(request: any) {
+				seen.push(request.providerOptions)
+				yield { type: 'response', response: { content: `turn ${seen.length}`, toolCalls: [], providerData: { harnessSession: 'hs-1', turn: seen.length } } } as const
+			},
+		})
+		container.feature('assistantsManager').register('harness', (opts: any) => container.feature('assistant', {
+			systemPrompt: 'You drive a harness.',
+			provider: 'turn-fake',
+			providerOptions: { cwd: '/tmp/repo', permissionMode: 'default' },
+			...opts,
+		}))
+		const chat = makeClient({ assistant: 'harness' })
+		await chat.connect()
+		const session = server.sessions.get(chat.sessionId!)!
+		const stored = () => (session.assistant as any).conversation.options.providerOptions
+		const before = { ...stored() }
+
+		const off = server.beforeTurn((ctx) => (ctx.session.id === session.id && ctx.text.includes('plan')
+			? { providerOptions: { permissionMode: 'plan', allowedTools: ['Read'] } }
+			: undefined))
+		// A second hook adds to the first one's options instead of replacing them.
+		const off2 = server.beforeTurn((ctx) => (ctx.session.id === session.id && ctx.text.includes('plan') ? { askOptions: { providerOptions: { sandbox: 'read-only' } } } : undefined))
+		expect(await chat.ask('first')).toBe('turn 1')
+		expect(await chat.ask('plan this')).toBe('turn 2')
+		expect(await chat.ask('third')).toBe('turn 3')
+		off()
+		off2()
+
+		expect(seen[0]).toMatchObject({ cwd: '/tmp/repo', permissionMode: 'default' })
+		expect(seen[0].allowedTools).toBeUndefined()
+		// One turn: merged over the assistant's own options, with the session of the turn before.
+		expect(seen[1]).toMatchObject({ cwd: '/tmp/repo', permissionMode: 'plan', allowedTools: ['Read'], sandbox: 'read-only', previousProviderData: { harnessSession: 'hs-1', turn: 1 } })
+		// The next turn has the assistant's own options again, and still the harness session.
+		expect(seen[2]).toMatchObject({ cwd: '/tmp/repo', permissionMode: 'default', previousProviderData: { harnessSession: 'hs-1', turn: 2 } })
+		expect(seen[2].allowedTools).toBeUndefined()
+		expect(seen[2].sandbox).toBeUndefined()
+		expect(stored()).toEqual(before)
+	})
+
+	it('adds a message to the history with pushAssistantMessage', async () => {
+		const chat = makeClient()
+		await chat.connect()
+		const session = server.sessions.get(chat.sessionId!)!
+		pushAssistantMessage(session.assistant, { role: 'user', content: 'Note: the deploy finished.' })
+		expect(await chat.ask('anything new')).toBe('echo: anything new')
+		expect(requests.at(-1).messages.map((m: any) => textOf(m.content)).slice(1)).toEqual(['Note: the deploy finished.', 'anything new'])
+	})
+
+	it('saves metadata in call order when two saves overlap', async () => {
+		const chat = makeClient()
+		await chat.connect()
+		const id = chat.sessionId!
+		const session = server.sessions.get(id)!
+		await chat.ask('make a thread')
+		// The first save is slow, the second is fast: without a queue the older value lands last.
+		const assistant = session.assistant as any
+		const save = assistant.save.bind(assistant)
+		const written: any[] = []
+		let calls = 0
+		assistant.save = async (options: any) => {
+			if (++calls === 1) await sleep(120)
+			const result = await save(options)
+			written.push(options?.metadata?.step)
+			return result
+		}
+		const first = session.setMetadata({ step: 'one' })
+		await sleep(20)
+		const second = session.setMetadata({ step: 'two' })
+		await Promise.all([first, second])
+		assistant.save = save
+		expect(written).toEqual(['one', 'two'])
+
+		await chat.disconnect()
+		await server.dropSession(id)
+		const reopened = await server.openSession(id, 'tester')
+		expect(reopened.getMetadata('step')).toBe('two')
+		await server.deleteThread(id, 'tester')
+	})
+
+	it('rejects a pending askClient with an AbortError when its signal aborts', async () => {
+		const chat = makeClient({ capabilities: { approvals: true } })
+		await chat.connect()
+		const session = server.sessions.get(chat.sessionId!)!
+		let asks = 0
+		chat.onAsk('slow.ask', () => { asks++; return new Promise<void>(() => {}) })
+
+		const controller = new AbortController()
+		const startedAt = Date.now()
+		const pending = server.askClient(session, 'slow.ask', {}, { timeoutMs: 20_000, signal: controller.signal }).then(() => null, (e) => e)
+		await waitFor(() => asks === 1)
+		controller.abort()
+		const error = await pending
+		expect(error?.name).toBe('AbortError')
+		expect(Date.now() - startedAt).toBeLessThan(5000)
+		expect((server as any)._asks.size).toBe(0)
+		// A signal that already aborted sends nothing.
+		const late = await server.askClient(session, 'slow.ask', {}, { signal: controller.signal }).then(() => null, (e) => e)
+		expect(late?.name).toBe('AbortError')
+		expect(asks).toBe(1)
+
+		// A tool handler passes the turn's signal: aborting the turn ends its ask.
+		expect(session.turnSignal).toBeUndefined()
+		let toolError: any
+		let hookSignal: AbortSignal | undefined
+		const off = server.beforeTurn((ctx) => { if (ctx.session.id === session.id) hookSignal = ctx.signal })
+		session.useTools({
+			schemas: { approve: z.object({ q: z.string().optional() }).describe('Ask the user to approve') },
+			handlers: {
+				approve: async () => {
+					expect(session.turnSignal).toBe(hookSignal)
+					try {
+						return await server.askClient(session, 'slow.ask', {}, { timeoutMs: 20_000, signal: session.turnSignal })
+					} catch (err) {
+						toolError = err
+						throw err
+					}
+				},
+			},
+		})
+		const turn = chat.ask('use approve').then(() => null, (e) => e)
+		await waitFor(() => asks === 2)
+		await chat.abort()
+		await waitFor(() => !!toolError)
+		expect(toolError.name).toBe('AbortError')
+		expect((await turn)?.message).toContain('aborted')
+		off()
+		expect((server as any)._asks.size).toBe(0)
 	})
 
 	it('runs afterTurn when the turn completes and when it is aborted', async () => {
@@ -387,6 +593,68 @@ describe('chatService extension points', () => {
 		expect(binary[0]).toEqual({ bytes: [1, 2, 3], sessions: [chat.sessionId] })
 		// The socket still works for requests after a binary frame.
 		expect(await chat.ask('still here')).toBe('echo: still here')
+	})
+
+	it('answers a JSON request that arrives in the same read as a binary frame', async () => {
+		const binary: number[][] = []
+		const off = server.onBinary((_ws, data) => { binary.push([...new Uint8Array(data)]) })
+		server.handle('probe.echo', (input) => ({ got: input.n }))
+
+		// A raw socket, so both frames go out in one write and reach the server in one read.
+		const frame = (opcode: number, payload: Buffer) => {
+			const mask = Buffer.from([0x11, 0x22, 0x33, 0x44])
+			const length = payload.length < 126 ? Buffer.from([0x80 | payload.length]) : Buffer.from([0x80 | 126, payload.length >> 8, payload.length & 0xff])
+			return Buffer.concat([Buffer.from([0x80 | opcode]), length, mask, Buffer.from(payload.map((byte, index) => byte ^ mask[index % 4]!))])
+		}
+		const socket = tcpConnect(server.port, '127.0.0.1')
+		let received = ''
+		let sent = false
+		socket.on('data', (chunk: Buffer) => {
+			received += chunk.toString('latin1')
+			if (sent || !received.includes('\r\n\r\n')) return
+			sent = true
+			socket.write(Buffer.concat([
+				frame(0x2, Buffer.from([1, 2, 3])),
+				frame(0x1, Buffer.from(JSON.stringify({ type: 'probe.echo', requestId: 'same-read', data: { n: 7 } }))),
+				frame(0x2, Buffer.from([4, 5])),
+				frame(0x1, Buffer.from(JSON.stringify({ type: 'probe.echo', requestId: 'same-read-2', data: { n: 8 } }))),
+			]))
+		})
+		socket.write([
+			`GET ${server.wsPath} HTTP/1.1`,
+			`Host: 127.0.0.1:${server.port}`,
+			'Upgrade: websocket',
+			'Connection: Upgrade',
+			'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+			'Sec-WebSocket-Version: 13',
+			'', '',
+		].join('\r\n'))
+		try {
+			await waitFor(() => received.includes('{"replyTo":"same-read-2"'))
+		} finally {
+			socket.destroy()
+			off()
+		}
+		expect(received).toContain('101 Switching Protocols')
+		expect(received).toContain('{"replyTo":"same-read","data":{"got":7}}')
+		expect(received).toContain('{"replyTo":"same-read-2","data":{"got":8}}')
+		expect(binary).toEqual([[1, 2, 3], [4, 5]])
+
+		// bun hands over the frames of one read in separate ticks. A runtime that
+		// hands them over in one tick (the ws package on node) is the case that
+		// lost the JSON frame, so deliver two frames to the server socket that way.
+		const chat = makeClient()
+		await chat.connect()
+		const ws = [...server.sessions.get(chat.sessionId!)!.subscribers][0]
+		const replies: any[] = []
+		chat.socket.on('message', (msg: any) => { if (msg?.replyTo === 'one-tick') replies.push(msg) })
+		const off2 = server.onBinary((_ws, data) => { binary.push([...new Uint8Array(data)]) })
+		ws.emit('message', Buffer.from([6, 7]), true)
+		ws.emit('message', Buffer.from(JSON.stringify({ type: 'probe.echo', requestId: 'one-tick', data: { n: 9 } })), false)
+		await waitFor(() => replies.length === 1)
+		off2()
+		expect(replies[0].data).toEqual({ got: 9 })
+		expect(binary.at(-1)).toEqual([6, 7])
 	})
 
 	it('merges extra settings, applies sampling, and restores both on a new server', async () => {

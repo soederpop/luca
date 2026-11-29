@@ -918,6 +918,25 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 	}
 
 	/**
+	 * Remove a service added with `exposeToIsolated()`. Calls a child makes
+	 * after this are refused with the "no service" error. A service one
+	 * assistant exposed itself (`assistant.expose(name, fn)`) is not touched.
+	 *
+	 * @param {string} name - The service name
+	 * @returns {boolean} False when no service of that name was exposed
+	 *
+	 * @example
+	 * ```typescript
+	 * manager.exposeToIsolated('postToChat', postToChat)
+	 * // later, when the chat server stops:
+	 * manager.unexposeToIsolated('postToChat')
+	 * ```
+	 */
+	unexposeToIsolated(name: string): boolean {
+		return this._isolatedServices.delete(name)
+	}
+
+	/**
 	 * Build an in-process assistant from fully resolved options and nothing
 	 * more: no workspace overrides, no creation hooks, no manager interceptors,
 	 * no event bridge, and the instance is not tracked. `create()` uses it for

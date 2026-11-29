@@ -19,6 +19,7 @@ import { ChatEventSchema } from '../src/schemas/chat-service'
  *   "narrate <tool>"      text first, then a tool call
  *   "show settings"       answers with the model, temperature and reasoning effort of the request
  *   "show system"         answers with the system prompt
+ *   "show provider"       answers with the permissionMode and sandbox provider options of the request
  *   "slow"                one chunk, then a long wait
  *   "linger"              the answer waits 1.2 seconds
  *   anything else         echoed, with the number of user messages in history
@@ -29,7 +30,7 @@ export async function main(container) {
 	let calls = 0
 	providers.registerTransport('openai-chat-completions', {
 		apiMode: 'openai-chat-completions',
-		async *stream(request) {
+		async *stream(request, provider) {
 			calls++
 			const usage = { prompt_tokens: 12, completion_tokens: 5, total_tokens: 17 }
 			const messages = request.messages
@@ -65,6 +66,12 @@ export async function main(container) {
 			}
 			if (userText.includes('show settings')) {
 				yield { type: 'chunk', text: JSON.stringify({ model: request.model, temperature: request.temperature ?? null, reasoningEffort: request.reasoningEffort ?? null }) }
+				yield { type: 'response', response: { content: '', usage, toolCalls: [] } }
+				return
+			}
+			if (userText.includes('show provider')) {
+				const options = (provider && provider.providerOptions) || {}
+				yield { type: 'chunk', text: JSON.stringify({ permissionMode: options.permissionMode ?? null, sandbox: options.sandbox ?? null }) }
 				yield { type: 'response', response: { content: '', usage, toolCalls: [] } }
 				return
 			}
@@ -649,6 +656,29 @@ describe('chatService with isolation: "process"', () => {
 		await quiet.stop()
 	}, 60_000)
 
+	it('sends providerOptions from beforeTurn to the child for one turn', async () => {
+		const chat = makeClient()
+		await chat.connect()
+		const session = sessionOf(chat)
+		const pid = pidOf(chat)
+		const off = server.beforeTurn((ctx) => (ctx.session.id === session.id && ctx.text.includes('planned')
+			? { providerOptions: { permissionMode: 'plan', sandbox: 'read-only' } }
+			: undefined))
+		expect(JSON.parse(await chat.ask('show provider'))).toEqual({ permissionMode: null, sandbox: null })
+		expect(JSON.parse(await chat.ask('show provider, planned'))).toEqual({ permissionMode: 'plan', sandbox: 'read-only' })
+		// The turn after it has the assistant's own options again, in the same process.
+		expect(JSON.parse(await chat.ask('show provider'))).toEqual({ permissionMode: null, sandbox: null })
+		expect(pidOf(chat)).toBe(pid)
+
+		// Options that are not JSON cannot reach the child: the turn fails and says which one.
+		const offBad = server.beforeTurn((ctx) => (ctx.session.id === session.id && ctx.text.includes('bad options') ? { providerOptions: { canUseTool: () => true } } : undefined))
+		const error = await chat.ask('bad options').then(() => null, (e) => e)
+		expect(error?.message).toContain('providerOptions.canUseTool')
+		off()
+		offBad()
+		expect(await chat.ask('still fine')).toContain('echo: still fine')
+	}, 30_000)
+
 	it('lets a tool in the child call a service the parent exposed', async () => {
 		const chat = makeClient()
 		await chat.connect()
@@ -668,6 +698,13 @@ describe('chatService with isolation: "process"', () => {
 		const missing = JSON.parse((await chat.ask('use callParent {"q":"nope"}')).replace('tool said ', ''))
 		expect(missing.failed).toContain('exposes no service "nope"')
 		expect(missing.failed).toContain('mine')
+
+		// A service the manager no longer exposes is refused like one it never had.
+		expect(container.feature('assistantsManager').unexposeToIsolated('greet')).toBe(true)
+		expect(container.feature('assistantsManager').unexposeToIsolated('greet')).toBe(false)
+		const removed = JSON.parse((await chat.ask('use callParent {"q":"greet"}')).replace('tool said ', ''))
+		expect(removed.failed).toContain('exposes no service "greet"')
+		expect(calls).toHaveLength(1)
 		// The parent process itself has no such context.
 		expect(container.context.assistantHost).toBeUndefined()
 	}, 30_000)
@@ -705,9 +742,14 @@ describe('chatService with isolation: "process"', () => {
 		expect(await chat.ask('use holdFor {"ms":60000}')).toBe('tool said holding')
 		const held = assistant.pid as number
 		expect(assistant.holds).toEqual(['background job'])
+		const lost: any[] = []
+		assistant.on('processExit', (info: any) => lost.push(info))
 		await quiet.deleteThread(session.id, 'tester')
 		await waitFor(() => !alive(held))
 		expect(assistant.holds).toEqual([])
+		// The exit event names what the process was still holding for.
+		await waitFor(() => lost.length === 1)
+		expect(lost[0]).toMatchObject({ pid: held, holds: ['background job'] })
 		await quiet.stop()
 	}, 60_000)
 

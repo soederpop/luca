@@ -343,6 +343,14 @@ export type AskOptions = {
 	 */
 	instructions?: string
 	/**
+	 * Provider options for this call only. They are merged over the
+	 * conversation's own `providerOptions` while the call runs and are gone
+	 * when it ends: nothing is replaced and a harness session is kept. Use
+	 * them for the per-turn options of a harness provider (permission mode,
+	 * sandbox, allowed tools). The merge is shallow.
+	 */
+	providerOptions?: Record<string, any>
+	/**
 	 * When provided, enables OpenAI Structured Outputs. The model is constrained
 	 * to return JSON matching this Zod schema. The return value of ask() will be
 	 * the parsed object instead of a raw string.
@@ -441,6 +449,8 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 
 	/** Additional model instructions for the current ask() call only. */
 	private _activeInstructions: string | null = null
+	/** Provider options of the running call only (AskOptions.providerOptions). */
+	private _activeProviderOptions: Record<string, any> | null = null
 
 	/** AbortController for the current ask() call, if any. */
 	private _abortController: AbortController | null = null
@@ -1529,6 +1539,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 		this.state.set('callMaxTokens', options?.maxTokens ?? null)
 		this._activeSchema = options?.schema ?? null
 		this._activeInstructions = options?.instructions?.trim() || null
+		this._activeProviderOptions = options?.providerOptions && typeof options.providerOptions === 'object' ? { ...options.providerOptions } : null
 		this._abortController = new AbortController()
 
 		try {
@@ -1549,6 +1560,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 			this.state.set('callMaxTokens', null)
 			this._activeSchema = null
 			this._activeInstructions = null
+			this._activeProviderOptions = null
 			this._abortController = null
 			// Steers belong to the turn they were sent during. An aborted or
 			// failed turn takes its undelivered steers with it.
@@ -1807,6 +1819,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 				clientFactory: () => this.openai.raw,
 				...(apiMode === 'openai-chat-completions' ? { maxTokensParam: this.maxTokensParam } : {}),
 				...(Object.keys(this.mcpServers).length ? { mcpServers: this.mcpServers } : {}),
+				...(this._activeProviderOptions ?? {}),
 			},
 		})
 	}
@@ -1839,6 +1852,8 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 				...(apiMode === 'openai-chat-completions' ? { maxTokensParam: this.maxTokensParam } : {}),
 				...(Object.keys(this.mcpServers).length ? { mcpServers: this.mcpServers } : {}),
 				...(this.options.providerOptions ?? {}),
+				// This call's own options win for the call and are not stored.
+				...(this._activeProviderOptions ?? {}),
 				...(previousProviderData ? { previousProviderData } : {}),
 			},
 		})

@@ -57,6 +57,8 @@ export interface ChatAssistant {
 
 	/** The conversation as OpenAI-shaped messages. */
 	readonly messages: any[]
+	/** Append one OpenAI-shaped message to the history, outside a turn: a note, handoff context. */
+	pushMessage(message: any): any
 	/** Erase the conversation, keeping the system prompt. */
 	clearMessages(): any
 	/** Rewrite one message in history. */
@@ -116,6 +118,15 @@ export function conversationValue(assistant: ChatAssistant, key: string): any {
 /** Set one value in the assistant's conversation state. The only write to `conversation.state`. */
 export function setConversationValue(assistant: ChatAssistant, key: string, value: any): void {
 	assistant.conversation?.state?.set?.(key, value)
+}
+
+/**
+ * Append a message to the assistant's history without running a turn. Hosts
+ * use it for notes and handoff context the model must see on its next turn.
+ * The message must be JSON, so it also reaches an assistant in another process.
+ */
+export function pushAssistantMessage(assistant: ChatAssistant, message: { role: string; content?: any } & Record<string, any>): void {
+	assistant.pushMessage(message)
 }
 
 /** Cumulative token counts of the assistant's conversation. */

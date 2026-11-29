@@ -39,6 +39,7 @@ import {
 	setAssistantReasoningEffort,
 	setConversationValue,
 	type ChatAssistant,
+	pushAssistantMessage,
 	type ChatInterceptPoint,
 	type ChatTokenCounts,
 } from './chat-service/assistant.js'
@@ -58,6 +59,7 @@ import {
 export { chatTranscriptFromMessages, chatEntriesFromMessages } from './chat-service/transcript.js'
 export type { ChatMessageMeta } from './chat-service/transcript.js'
 export type { ChatAssistant, ChatAssistantFailedTurn, ChatInterceptPoint } from './chat-service/assistant.js'
+export { pushAssistantMessage } from './chat-service/assistant.js'
 
 declare module '../server' {
 	interface AvailableServers {
@@ -251,7 +253,19 @@ export interface ChatTurnContext {
 export interface ChatBeforeTurnResult {
 	/** Options merged into the assistant.ask() call. */
 	askOptions?: Record<string, any>
-	/** Run this one turn on another assistant. */
+	/**
+	 * Provider options for this one turn. They are merged over the assistant's
+	 * own provider options for the turn and gone when it ends: the provider,
+	 * its other options and a harness session all stay as they are. Must be
+	 * JSON. Shorthand for `askOptions.providerOptions`.
+	 */
+	providerOptions?: Record<string, any>
+	/**
+	 * Run this one turn on another assistant. The turn's user message and its
+	 * final answer are also added to the session's own conversation, so they
+	 * show in the session's transcript and are saved with its thread. Tool
+	 * calls and steers of that turn stay in the other assistant's history.
+	 */
 	assistant?: ChatAssistant
 	/** Replace the text the model gets. The transcript event keeps the original. */
 	text?: string
@@ -330,6 +344,10 @@ export class ChatSession {
 	_idleTimer: any = null
 	/** @internal The turn that was lost when the assistant's process hung or died, kept to run it again. */
 	_lostTurn: { retryId: string; request: ChatTurnRequest } | null = null
+	/** @internal The other assistant a failed turn ran on (a beforeTurn swap). A retry runs on it again. */
+	_failedOn: ChatAssistant | null = null
+	/** @internal Saves of this session run one after another, in call order. */
+	_saving: Promise<void> = Promise.resolve()
 	/** @internal True once the session left memory. Nothing is saved after that. */
 	_closed = false
 
@@ -346,6 +364,20 @@ export class ChatSession {
 	/** The assistant the running turn uses, or the session's own when idle. */
 	get activeAssistant(): ChatAssistant {
 		return this.turn?.assistant ?? this.assistant
+	}
+
+	/**
+	 * The running turn's abort signal, or undefined when no turn runs. It is
+	 * the same signal the beforeTurn and afterTurn hooks get as `ctx.signal`.
+	 * A tool handler passes it on, so its work stops with the turn.
+	 *
+	 * @example
+	 * ```typescript
+	 * const answer = await chat.askClient(session, 'approval.request', { action }, { signal: session.turnSignal })
+	 * ```
+	 */
+	get turnSignal(): AbortSignal | undefined {
+		return this.turn?.controller.signal
 	}
 
 	private _scoped(scope: ChatScope | undefined, undo: () => void): () => void {
@@ -730,9 +762,23 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	/**
 	 * Run a function before every turn, awaited before the assistant is
 	 * asked. It may return `{ askOptions }` to pass options to ask(),
+	 * `{ providerOptions }` to change provider options for this turn only,
 	 * `{ assistant }` to run this one turn on another assistant, or
 	 * `{ text }` to change what the model gets. A hook that throws fails the
 	 * turn.
+	 *
+	 * `providerOptions` are merged over the assistant's provider options for
+	 * the one turn. Use them, not setProvider(), for the per-turn options of
+	 * a harness provider (permission mode, sandbox, allowed tools):
+	 * setProvider() replaces every provider option. They must be JSON.
+	 *
+	 * A turn on another assistant still belongs to the session: its user
+	 * message and final answer are added to the session's own conversation
+	 * and saved with its thread. The other assistant keeps the full turn
+	 * (tool calls, steers) in its own history. A retry of such a turn runs
+	 * on that same assistant. Adding messages to the session's conversation
+	 * ends a provider-side session of the session's own assistant (a harness
+	 * session, a stored response chain): its next turn sends the history again.
 	 *
 	 * @returns A function that removes the hook
 	 *
@@ -822,6 +868,10 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	 * socket that declared `capability` in its init request (any subscribed
 	 * socket when no capability is named). Rejects when no such socket is
 	 * connected, when it disconnects before answering, or after `timeoutMs`.
+	 * With `signal`, it also rejects with an error named "AbortError" as soon
+	 * as the signal aborts: pass the turn's signal (`session.turnSignal` in a
+	 * tool handler, `ctx.signal` in a hook) so an aborted turn does not leave
+	 * the ask waiting for its timeout.
 	 *
 	 * The client answers with `chatClient.onAsk(type, fn)`.
 	 *
@@ -834,8 +884,9 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 		session: ChatSession,
 		type: string,
 		data: Record<string, unknown> = {},
-		options: { capability?: string; timeoutMs?: number; to?: any } = {},
+		options: { capability?: string; timeoutMs?: number; to?: any; signal?: AbortSignal } = {},
 	): Promise<R> {
+		if (options.signal?.aborted) return Promise.reject(askAbortError(type))
 		const candidates = [...session.subscribers].filter((ws) => ws.readyState === 1
 			&& (!options.to || options.to === ws)
 			&& (!options.capability || !!session.capabilityOf(ws, options.capability)))
@@ -844,7 +895,7 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 			const what = options.capability ? ` with the capability "${options.capability}"` : ''
 			return Promise.reject(new Error(`No connected client of session ${session.id}${what} can answer "${type}"`))
 		}
-		return this._askSocket<R>(ws, type, { sessionId: session.id, ...data }, options.timeoutMs ?? this.options.toolTimeoutMs ?? 120_000)
+		return this._askSocket<R>(ws, type, { sessionId: session.id, ...data }, options.timeoutMs ?? this.options.toolTimeoutMs ?? 120_000, options.signal)
 	}
 
 	/**
@@ -1002,6 +1053,7 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 			this._clearIdle(session)
 			if (session.turn) {
 				session.turn.aborted = true
+				session.turn.controller.abort()
 				session.turn.assistant.abort?.()
 			}
 		}
@@ -1457,7 +1509,7 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 			const { turnId, queued } = this._submit(session, again)
 			return { turnId, queued }
 		}
-		const record = session.assistant.failedTurn
+		const record = (session._failedOn ?? session.assistant).failedTurn
 		if (!record) throw new Error('There is no failed turn to retry')
 		if (retryId && retryId !== record.id) throw new Error('That failed turn is no longer current. Refresh and try again.')
 		if (!record.retryable) throw new Error('That failed turn cannot be retried')
@@ -1622,7 +1674,8 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 			assistantMessageId: `assistant:${request.turnId}`,
 			request,
 			startedAt: new Date().toISOString(),
-			assistant: session.assistant,
+			// A retry runs where the failed turn ran: that assistant holds the failed-turn record.
+			assistant: (request.retry && session._failedOn) || session.assistant,
 			controller: new AbortController(),
 			aborted: false,
 			live: [],
@@ -1667,14 +1720,26 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 		let answer = ''
 		let error: any
 		let unbind = () => {}
+		let text = request.text
+		let asked = false
 
 		try {
 			let askOptions = request.askOptions
-			let text = request.text
 			for (const hook of [...this._beforeTurn]) {
 				const result = await hook(ctx)
 				if (!result) continue
-				if (result.askOptions) askOptions = { ...(askOptions || {}), ...result.askOptions }
+				if (result.askOptions) {
+					askOptions = {
+						...(askOptions || {}),
+						...result.askOptions,
+						...(askOptions?.providerOptions && result.askOptions.providerOptions
+							? { providerOptions: { ...askOptions.providerOptions, ...result.askOptions.providerOptions } }
+							: {}),
+					}
+				}
+				if (result.providerOptions) {
+					askOptions = { ...(askOptions || {}), providerOptions: { ...(askOptions?.providerOptions || {}), ...result.providerOptions } }
+				}
 				if (result.assistant) turn.assistant = result.assistant
 				if (typeof result.text === 'string') text = result.text
 			}
@@ -1683,6 +1748,7 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 			const assistant = turn.assistant
 			turn.tokensBefore = assistantTokens(assistant)
 			unbind = this._bindTurnEvents(session, turn, assistant)
+			asked = true
 			const reply = request.retry
 				? await assistant.retryFailedTurn({ ...(askOptions || {}), expectId: request.retryId })
 				: await assistant.ask(await this._questionFor(text, request.attachments), askOptions)
@@ -1713,8 +1779,11 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 				session.persisted = false
 				terminal = this._failedEvent(session, turn, error, true)
 			} else if (status === 'complete') {
+				if (assistant !== session.assistant) this._mirrorTurn(session, turn, text, answer)
 				terminal = await this._completeTurn(session, turn, answer, assistant)
 			} else {
+				// A turn that never reached the model, or whose process died, left nothing behind.
+				if (assistant !== session.assistant && asked && !isProcessFailure(error)) this._mirrorTurn(session, turn, text)
 				terminal = await this._failTurn(session, turn, error, status === 'aborted', assistant)
 			}
 		} catch (err: any) {
@@ -1762,6 +1831,7 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 		this._recordTurnMeta(session, turn, completedAt, true)
 		session.failedTurn = null
 		session._lostTurn = null
+		session._failedOn = null
 		await this._persist(session)
 		return {
 			type: 'turn_complete',
@@ -1778,6 +1848,7 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	private async _failTurn(session: ChatSession, turn: ChatTurn, error: any, aborted: boolean, assistant: ChatAssistant): Promise<ChatEvent> {
 		this._recordTurnMeta(session, turn, new Date().toISOString(), false)
 		if (aborted) return this._failedEvent(session, turn, error, true)
+		session._failedOn = assistant !== session.assistant && !isProcessFailure(error) ? assistant : null
 
 		if (isProcessFailure(error)) {
 			// The assistant's process hung or died. The turn left nothing behind
@@ -1850,6 +1921,21 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 		}
 	}
 
+	/**
+	 * Copy a turn that ran on another assistant (a beforeTurn swap) into the
+	 * session's own conversation: the user message and, when the turn
+	 * completed, the final answer. Clients show the turn in the session, so
+	 * it has to be in the session's transcript and saved with its thread.
+	 */
+	private _mirrorTurn(session: ChatSession, turn: ChatTurn, text: string, answer?: string): void {
+		const request = turn.request
+		// A retry answers the user message its failed turn already left here.
+		if (!request.retry) {
+			pushAssistantMessage(session.assistant, { role: 'user', content: request.attachments?.length ? promptWithAttachments(text, request.attachments) : text })
+		}
+		if (answer !== undefined) pushAssistantMessage(session.assistant, { role: 'assistant', content: answer })
+	}
+
 	/** Give this turn's transcript entries their ids: the user message, delivered steers, and (when complete) the reply. */
 	private _recordTurnMeta(session: ChatSession, turn: ChatTurn, completedAt: string, complete: boolean): void {
 		const request = turn.request
@@ -1904,7 +1990,15 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	}
 
 	/** Save the conversation and the chat metadata (message ids, settings, failed turn, host metadata) to the thread. */
-	private async _persist(session: ChatSession): Promise<void> {
+	private _persist(session: ChatSession): Promise<void> {
+		// One save at a time per session, in call order. Each save reads the
+		// session when it runs, so the last one to finish holds the newest values.
+		const run = session._saving.then(() => this._persistNow(session))
+		session._saving = run
+		return run
+	}
+
+	private async _persistNow(session: ChatSession): Promise<void> {
 		const metadata: Record<string, any> = { ...session.metadata }
 		// Explicitly undefined, not left out: save() merges over the stored metadata, and only an own key wins.
 		for (const key of session._clearedMetadata) metadata[key] = undefined
@@ -2252,15 +2346,26 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	}
 
 	/** Send an ask to one socket and wait for the frame that replies to it. */
-	private _askSocket<R = any>(ws: any, type: string, data: any, timeoutMs: number): Promise<R> {
+	private _askSocket<R = any>(ws: any, type: string, data: any, timeoutMs: number, signal?: AbortSignal): Promise<R> {
 		if (ws.readyState !== 1) return Promise.reject(new Error(`The client is not connected, so "${type}" was not sent`))
 		const requestId = this.container.utils.uuid()
 		return new Promise<R>((resolve, reject) => {
+			const onAbort = () => {
+				if (!this._asks.delete(requestId)) return
+				clearTimeout(timer)
+				reject(askAbortError(type))
+			}
+			// Every way an ask ends goes through one of these two, so the abort listener never outlives it.
+			const settle = <T>(fn: (value: T) => void) => (value: T) => {
+				signal?.removeEventListener('abort', onAbort)
+				fn(value)
+			}
 			const timer = setTimeout(() => {
 				this._asks.delete(requestId)
-				reject(new Error(`ask("${type}") timed out after ${timeoutMs}ms: the client sent no reply`))
+				settle(reject)(new Error(`ask("${type}") timed out after ${timeoutMs}ms: the client sent no reply`))
 			}, timeoutMs)
-			this._asks.set(requestId, { ws, type, resolve, reject, timer })
+			this._asks.set(requestId, { ws, type, resolve: settle(resolve), reject: settle(reject), timer })
+			signal?.addEventListener('abort', onAbort, { once: true })
 			this.sendFrame(ws, { type, data, requestId })
 		})
 	}
@@ -2408,6 +2513,7 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 		session.messageMeta = []
 		session.failedTurn = null
 		session._lostTurn = null
+		session._failedOn = null
 		session.pendingSteers = []
 		session.receipts.clear()
 		session.lastContextTokens = undefined
@@ -2451,10 +2557,16 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 		ws.on?.('close', () => this._onDisconnect(ws))
 		// Registered before the websocket server's own listener, so a binary
 		// frame is marked before that listener tries to read it as JSON.
+		// The mark belongs to one frame. It is set or cleared here for every
+		// frame, never on a timer or a microtask: two frames that arrive in one
+		// read are handled in the same tick, so a mark that outlives its frame
+		// would drop the JSON frame behind a binary one.
 		ws.on?.('message', (raw: any, isBinary?: boolean) => {
-			if (isBinary !== true) return
+			if (isBinary !== true) {
+				this._binaryFrame.delete(ws)
+				return
+			}
 			this._binaryFrame.add(ws)
-			queueMicrotask(() => this._binaryFrame.delete(ws))
 			this._onBinary(ws, raw)
 		})
 	}
@@ -2523,7 +2635,8 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	}
 
 	private async _onMessage(data: any, ws: any): Promise<void> {
-		if (this._binaryFrame.has(ws)) return
+		// delete(), not has(): the mark is used once, by the frame that set it.
+		if (this._binaryFrame.delete(ws)) return
 		if (!data || typeof data !== 'object' || ArrayBuffer.isView(data) || data instanceof ArrayBuffer) return
 		if (data.replyTo) {
 			this._settleAsk(data)
@@ -2737,6 +2850,11 @@ function isAbortError(err: any): boolean {
 /** True for the errors a process-isolated assistant rejects with when its child process hung or died. */
 function isProcessFailure(err: any): boolean {
 	return err?.name === 'AssistantProcessHangError' || err?.name === 'AssistantProcessExitError'
+}
+
+/** What askClient() rejects with when its signal aborts. */
+function askAbortError(type: string): Error {
+	return Object.assign(new Error(`ask("${type}") was aborted`), { name: 'AbortError' })
 }
 
 function abortError(): Error {
