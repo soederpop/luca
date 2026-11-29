@@ -1001,8 +1001,15 @@ export class RemoteAssistant {
 	private async _spawn(): Promise<void> {
 		const launcher = this._process.launcher ?? assistantHostLauncher(this.container)
 		const startedAt = Date.now()
-		const child = spawn(launcher[0]!, [...launcher.slice(1), 'assistant-host'], {
-			cwd: this.container.cwd,
+		// The kernel hands the child the real path of its working folder, so a
+		// parent whose cwd goes through a symlink (/var -> /private/var, a linked
+		// project folder) would get a child with a different container.cwd.
+		// Thread ids and the history cache key hash that string: the two
+		// processes would read and write different thread stores. `--cwd` makes
+		// the child's container use the parent's exact string.
+		const cwd = this.container.cwd
+		const child = spawn(launcher[0]!, [...launcher.slice(1), 'assistant-host', '--cwd', cwd], {
+			cwd,
 			env: { ...process.env, ...(this._process.env ?? {}), [HOST_ENV_FLAG]: '1' },
 			stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'],
 		})
@@ -1162,8 +1169,10 @@ export class RemoteAssistant {
 		this._child = null
 		if (this._heartbeat) { clearInterval(this._heartbeat); this._heartbeat = null }
 		this._clearIdleTimer()
-		if (this._holds.length) {
-			// Whatever the child was holding for died with it.
+		// Whatever the child was holding for died with it. `processExit` below
+		// still names those holds, so a listener can tell what was lost.
+		const holds = this._holds
+		if (holds.length) {
 			this._holds = []
 			this.emit('holdsChanged', [])
 		}
@@ -1184,7 +1193,7 @@ export class RemoteAssistant {
 		)
 		this._rollbackTurn()
 		this._rejectPending(error)
-		this.emit('processExit', { pid, code, signal, reason: cause?.reason ?? 'crash' })
+		this.emit('processExit', { pid, code, signal, reason: cause?.reason ?? 'crash', holds })
 	}
 
 	private _write(message: any): boolean {

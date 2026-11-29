@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
 import { z } from 'zod'
+import { realpathSync, symlinkSync, unlinkSync } from 'fs'
 import { AGIContainer } from '../src/agi/container.server'
 import { RemoteAssistant, AssistantProcessHangError, AssistantProcessExitError, assistantHostLauncher } from '../src/agi/lib/remote-assistant'
 import { findUnserializable, encodeWire, LineDecoder } from '../src/agi/lib/assistant-wire'
@@ -437,6 +438,33 @@ describe('RemoteAssistant', () => {
 		const saved = await assistant.save({ metadata: { note: 'from the parent' } })
 		expect(saved?.id).toBeTruthy()
 		await assistant.stop()
+	}, 60_000)
+
+	it('shares its thread store with a parent whose cwd goes through a symlink', async () => {
+		// The child process sees the real path of its working folder. It must
+		// still hash the parent's cwd string, or the two read different stores.
+		const linkDir = `${projectDir}-link`
+		symlinkSync(realpathSync(projectDir), linkDir)
+		try {
+			const linked = new AGIContainer({ cwd: linkDir })
+			const linkedManager = linked.feature('assistantsManager') as any
+			await linkedManager.discover()
+			expect(linked.cwd).not.toBe(realpathSync(linkDir))
+
+			const assistant = create({ historyMode: 'session' }, linkedManager)
+			expect(await assistant.ask('through the link')).toBe('echo: through the link [users=1]')
+			const threadId = assistant.currentThreadId!
+			expect(assistant.threadPrefix).toBe(linkedManager.threadPrefixFor('tester'))
+			expect(threadId.startsWith(linkedManager.threadPrefixFor('tester'))).toBe(true)
+			await assistant.save()
+			await assistant.stop()
+
+			const record = await linked.feature('conversationHistory').findByThread(threadId)
+			expect(record).toBeTruthy()
+			expect(record.messages.some((m: any) => m.role === 'user' && String(m.content).includes('through the link'))).toBe(true)
+		} finally {
+			try { unlinkSync(linkDir) } catch {}
+		}
 	}, 60_000)
 
 	it('stop() leaves no child process, and a later ask starts a new one', async () => {
