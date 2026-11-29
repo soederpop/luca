@@ -994,10 +994,28 @@ export class VM<
   private _loadModuleBundled(filePath: string, ctx: any): Record<string, any> {
     const external = this.virtualModuleIds
 
+    const cached = this._readBundleCache(filePath, external)
+    if (cached !== null) return this._execModule(this._stripCjsWrapper(cached), filePath, ctx)
+
+    let metafile: string | null = null
+    const cacheDir = this._bundleCacheDir
+    if (cacheDir) {
+      try {
+        this.container.fs.mkdirp(cacheDir)
+        metafile = this.container.paths.resolve(cacheDir, `${this.container.utils.uuid()}.meta.json`)
+      } catch {
+        // unwritable cache folder: bundle without caching
+      }
+    }
+
     let result: ReturnType<typeof Bun.spawnSync>
     try {
       result = Bun.spawnSync({
-        cmd: ['bun', 'build', filePath, '--target=bun', '--format=cjs', ...external.flatMap(e => ['--external', e])],
+        cmd: [
+          'bun', 'build', filePath, '--target=bun', '--format=cjs',
+          ...external.flatMap(e => ['--external', e]),
+          ...(metafile ? [`--metafile=${metafile}`] : []),
+        ],
         stdout: 'pipe',
         stderr: 'pipe',
       })
@@ -1014,6 +1032,7 @@ export class VM<
     }
 
     if (result.exitCode !== 0) {
+      if (metafile) try { this.container.fs.rmSync(metafile, { force: true }) } catch {}
       const stderr = (result.stderr?.toString() ?? "").trim()
       const chain: VMLoadChain = { ctx, cache: new Map(), loading: new Set() }
       try {
@@ -1034,18 +1053,111 @@ export class VM<
       }
     }
 
-    let code = result.stdout?.toString() ?? ""
+    const code = result.stdout?.toString() ?? ""
+    if (metafile) this._writeBundleCache(filePath, external, code, metafile)
 
-    // Bun's CJS output wraps everything in (function(exports, require, module, __filename, __dirname) { ... })
-    // Strip the wrapper so the inner code runs directly in our VM context which already provides these globals.
+    return this._execModule(this._stripCjsWrapper(code), filePath, ctx)
+  }
+
+  /**
+   * Bun's CJS output wraps everything in (function(exports, require, module, __filename, __dirname) { ... }).
+   * Strip the wrapper so the inner code runs directly in our VM context, which already provides these globals.
+   */
+  private _stripCjsWrapper(code: string): string {
     const wrapperStart = '(function(exports, require, module, __filename, __dirname) {'
-    if (code.includes(wrapperStart)) {
-      const startIdx = code.indexOf(wrapperStart) + wrapperStart.length
-      const endIdx = code.lastIndexOf('})')
-      code = code.substring(startIdx, endIdx)
-    }
+    if (!code.includes(wrapperStart)) return code
+    const startIdx = code.indexOf(wrapperStart) + wrapperStart.length
+    const endIdx = code.lastIndexOf('})')
+    return code.substring(startIdx, endIdx)
+  }
 
-    return this._execModule(code, filePath, ctx)
+  /**
+   * @internal Folder for cached `bun build` output, or null when caching is off.
+   *
+   * Every bundled load spawns a `bun build` (about 10ms each), and a large plugin
+   * loads hundreds of files at startup, so the spawns dominated CLI boot time.
+   * Off with LUCA_VM_BUNDLE_CACHE=0. Lives under LUCA_HOME like the rest of luca's
+   * per-machine state.
+   */
+  private get _bundleCacheDir(): string | null {
+    if (process.env.LUCA_VM_BUNDLE_CACHE === '0') return null
+    const { paths } = this.container
+    const home = process.env.LUCA_HOME || paths.resolve(this.container.feature('os').homedir, '.luca')
+    return paths.resolve(home, 'cache', 'vm-bundles')
+  }
+
+  /** @internal Cache key: the same file bundled with different externals or a different bun is different output. */
+  private _bundleCacheKey(filePath: string, external: string[]): string {
+    const bunVersion = typeof Bun !== 'undefined' ? Bun.version : 'unknown'
+    return String(this.container.utils.hashObject({ filePath, external: [...external].sort(), bunVersion }))
+  }
+
+  /** @internal mtime + size of a file, or null when it is gone. */
+  private _fileSignature(path: string): string | null {
+    try {
+      const stat = this.container.fs.statSync(path)
+      return `${stat.mtimeMs}:${stat.size}`
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * @internal Return cached bundle output when every file the bundler inlined is
+   * unchanged. The input list comes from bun's own metafile, so an edit to any
+   * relative import or node_modules file invalidates the entry, not only the entry file.
+   */
+  private _readBundleCache(filePath: string, external: string[]): string | null {
+    const dir = this._bundleCacheDir
+    if (!dir) return null
+    const { fs, paths } = this.container
+    const base = paths.resolve(dir, this._bundleCacheKey(filePath, external))
+    try {
+      if (!fs.existsSync(`${base}.json`)) return null
+      const meta = JSON.parse(String(fs.readFileSync(`${base}.json`)))
+      const inputs = meta?.inputs as Record<string, string> | undefined
+      if (!inputs || !Object.keys(inputs).length) return null
+      for (const [input, signature] of Object.entries(inputs)) {
+        if (this._fileSignature(input) !== signature) return null
+      }
+      return String(fs.readFileSync(`${base}.js`))
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * @internal Store bundle output with the signatures of its inputs. Best effort:
+   * a cache that can't be written only costs the next run a spawn. Files are
+   * written to a temp name then renamed, so a concurrent luca process never
+   * reads a half-written entry.
+   */
+  private _writeBundleCache(filePath: string, external: string[], code: string, metafile: string): void {
+    const dir = this._bundleCacheDir
+    if (!dir) return
+    const { fs, paths } = this.container
+    try {
+      if (!fs.existsSync(metafile)) return
+      const metaInputs = JSON.parse(String(fs.readFileSync(metafile)))?.inputs || {}
+      const inputs: Record<string, string> = {}
+      // Metafile paths are relative to the bundler's cwd, which is this process's cwd.
+      for (const rel of Object.keys(metaInputs)) {
+        const abs = paths.resolve(process.cwd(), rel)
+        const signature = this._fileSignature(abs)
+        if (!signature) return
+        inputs[abs] = signature
+      }
+      const base = paths.resolve(dir, this._bundleCacheKey(filePath, external))
+      const tmp = `${base}.${process.pid}.tmp`
+      fs.writeFileSync(`${tmp}.js`, code)
+      fs.renameSync(`${tmp}.js`, `${base}.js`)
+      fs.writeFileSync(`${tmp}.json`, JSON.stringify({ filePath, inputs }))
+      fs.renameSync(`${tmp}.json`, `${base}.json`)
+    } catch {
+      // best effort
+    } finally {
+      try { fs.rmSync(metafile, { force: true }) } catch {}
+    }
   }
 
   /** @internal Transpile a single file (no bundling) and execute it with relative imports routed through the chain. */
