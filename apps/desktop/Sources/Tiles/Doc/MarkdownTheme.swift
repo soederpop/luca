@@ -4,8 +4,9 @@ import MarkdownUI
 extension View {
     /// The app's look for a `Markdown` view: the kit theme and colored code.
     /// Use this, not `markdownTheme` alone, so every tile reads the same.
-    @MainActor func tilesMarkdown() -> some View {
-        self.markdownTheme(.tiles)
+    /// `zoom` is the tile's text size (`ZoomSettings`): 1 is the kit's size.
+    @MainActor func tilesMarkdown(zoom: CGFloat = 1) -> some View {
+        self.markdownTheme(.tiles(zoom: zoom))
             .markdownCodeSyntaxHighlighter(TilesCodeSyntaxHighlighter(palette: Theme.palette))
     }
 }
@@ -14,15 +15,16 @@ extension MarkdownUI.Theme {
     /// Markdown in the kit's colors. Document text is proportional.
     /// Computed on each draw, so it follows `:set dark|light` and `:theme`. Every color
     /// comes from the palette: the GitHub theme's own colors follow macOS,
-    /// not the app scheme.
-    @MainActor static var tiles: MarkdownUI.Theme {
+    /// not the app scheme. Sizes inside are relative to the body text, so
+    /// `zoom` scales that one size and the fixed margins with it.
+    @MainActor static func tiles(zoom: CGFloat = 1) -> MarkdownUI.Theme {
         let p = Theme.palette
         let rule = p.borderStrong.color
         return MarkdownUI.Theme()
             .text {
                 ForegroundColor(p.textBody.color)
                 BackgroundColor(nil)
-                FontSize(KitTokens.TypeScale.md)
+                FontSize(KitTokens.TypeScale.md * zoom)
             }
             .strong { FontWeight(.semibold); ForegroundColor(p.text.color) }
             .emphasis { FontStyle(.italic) }
@@ -42,7 +44,7 @@ extension MarkdownUI.Theme {
                         .markdownTextStyle { FontWeight(.bold); FontSize(.em(1.7)); ForegroundColor(p.accent.color) }
                     Rectangle().fill(rule).frame(height: 1)
                 }
-                .markdownMargin(top: 8, bottom: 16)
+                .markdownMargin(top: 8 * zoom, bottom: 16 * zoom)
             }
             .heading2 { configuration in
                 VStack(alignment: .leading, spacing: 0) {
@@ -52,34 +54,34 @@ extension MarkdownUI.Theme {
                         .markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.35)); ForegroundColor(p.syntax.function.color) }
                     Rectangle().fill(p.border.color).frame(height: 1)
                 }
-                .markdownMargin(top: 28, bottom: 14)
+                .markdownMargin(top: 28 * zoom, bottom: 14 * zoom)
             }
             .heading3 { configuration in
                 configuration.label
                     .relativeLineSpacing(.em(0.1))
-                    .markdownMargin(top: 22, bottom: 10)
+                    .markdownMargin(top: 22 * zoom, bottom: 10 * zoom)
                     .markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.14)); ForegroundColor(p.syntax.type.color) }
             }
             .heading4 { configuration in
                 configuration.label
-                    .markdownMargin(top: 18, bottom: 8)
+                    .markdownMargin(top: 18 * zoom, bottom: 8 * zoom)
                     .markdownTextStyle { FontWeight(.semibold); ForegroundColor(p.text.color) }
             }
             .heading5 { configuration in
                 configuration.label
-                    .markdownMargin(top: 16, bottom: 8)
+                    .markdownMargin(top: 16 * zoom, bottom: 8 * zoom)
                     .markdownTextStyle { FontWeight(.semibold); FontSize(.em(0.9)); ForegroundColor(p.textMuted.color) }
             }
             .heading6 { configuration in
                 configuration.label
-                    .markdownMargin(top: 16, bottom: 8)
+                    .markdownMargin(top: 16 * zoom, bottom: 8 * zoom)
                     .markdownTextStyle { FontWeight(.semibold); FontSize(.em(0.9)); ForegroundColor(p.textFaint.color) }
             }
             .paragraph { configuration in
                 configuration.label
                     .fixedSize(horizontal: false, vertical: true)
                     .relativeLineSpacing(.em(0.28))
-                    .markdownMargin(top: 0, bottom: 14)
+                    .markdownMargin(top: 0, bottom: 14 * zoom)
             }
             .blockquote { configuration in
                 HStack(spacing: 0) {
@@ -94,11 +96,11 @@ extension MarkdownUI.Theme {
                 .fixedSize(horizontal: false, vertical: true)
                 .background(p.accentSoft.color.opacity(0.35))
                 .clipShape(RoundedRectangle(cornerRadius: KitTokens.Radius.sm))
-                .markdownMargin(top: 0, bottom: 14)
+                .markdownMargin(top: 0, bottom: 14 * zoom)
             }
             .codeBlock { configuration in
-                CodeBlockView(configuration: configuration, palette: p)
-                    .markdownMargin(top: 0, bottom: 14)
+                CodeBlockView(configuration: configuration, palette: p, zoom: zoom)
+                    .markdownMargin(top: 0, bottom: 14 * zoom)
             }
             .listItem { configuration in
                 configuration.label.markdownMargin(top: .em(0.3))
@@ -114,7 +116,7 @@ extension MarkdownUI.Theme {
                     .fixedSize(horizontal: false, vertical: true)
                     .markdownTableBorderStyle(.init(color: rule))
                     .markdownTableBackgroundStyle(.alternatingRows(p.surface.color, p.inset.color, header: p.raised.color))
-                    .markdownMargin(top: 0, bottom: 14)
+                    .markdownMargin(top: 0, bottom: 14 * zoom)
             }
             .tableCell { configuration in
                 configuration.label
@@ -133,12 +135,12 @@ extension MarkdownUI.Theme {
             }
             .thematicBreak {
                 Rectangle().fill(rule).frame(height: 1)
-                    .markdownMargin(top: 22, bottom: 22)
+                    .markdownMargin(top: 22 * zoom, bottom: 22 * zoom)
             }
             .image { configuration in
                 configuration.label
                     .clipShape(RoundedRectangle(cornerRadius: KitTokens.Radius.md))
-                    .markdownMargin(top: 0, bottom: 14)
+                    .markdownMargin(top: 0, bottom: 14 * zoom)
             }
     }
 }
@@ -148,6 +150,7 @@ extension MarkdownUI.Theme {
 private struct CodeBlockView: View {
     let configuration: CodeBlockConfiguration
     let palette: KitPalette
+    var zoom: CGFloat = 1
 
     private var language: String? {
         configuration.language?.split(whereSeparator: \.isWhitespace).first.map(String.init)
@@ -157,7 +160,7 @@ private struct CodeBlockView: View {
         VStack(alignment: .leading, spacing: 0) {
             if let language, !language.isEmpty {
                 Text(language.lowercased())
-                    .font(Theme.chrome(KitTokens.TypeScale.xs * 0.8, weight: .medium))
+                    .font(Theme.chrome(KitTokens.TypeScale.xs * 0.8 * zoom, weight: .medium))
                     .foregroundStyle(palette.textFaint.color)
                     .padding(.horizontal, KitTokens.Space.s5)
                     .padding(.vertical, KitTokens.Space.s2)

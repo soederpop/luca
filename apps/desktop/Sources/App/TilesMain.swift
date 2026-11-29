@@ -127,6 +127,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let viewItem = NSMenuItem()
         let view = NSMenu(title: "View")
         view.addItem(withTitle: "Simple Mode", action: #selector(AppDelegate.toggleSimple(_:)), keyEquivalent: "")
+        view.addItem(.separator())
+        // No key equivalents here: the keys are the keymap's (`tile.zoom.*`).
+        view.addItem(withTitle: "Zoom In", action: #selector(AppDelegate.zoomIn(_:)), keyEquivalent: "")
+        view.addItem(withTitle: "Zoom Out", action: #selector(AppDelegate.zoomOut(_:)), keyEquivalent: "")
+        view.addItem(withTitle: "Actual Size", action: #selector(AppDelegate.zoomReset(_:)), keyEquivalent: "")
         viewItem.submenu = view
         main.addItem(viewItem)
         return main
@@ -136,6 +141,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func toggleSimple(_ sender: Any?) {
         Shell.shared.toggleSimple()
     }
+
+    /// View > Zoom In, Zoom Out, Actual Size: the tile in focus (`Shell.zoomFocused`).
+    @objc func zoomIn(_ sender: Any?) { Shell.shared.perform("tile.zoom.in", count: nil) }
+    @objc func zoomOut(_ sender: Any?) { Shell.shared.perform("tile.zoom.out", count: nil) }
+    @objc func zoomReset(_ sender: Any?) { Shell.shared.perform("tile.zoom.reset", count: nil) }
 }
 
 extension AppDelegate: NSMenuItemValidation {

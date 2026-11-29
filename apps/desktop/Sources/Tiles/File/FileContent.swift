@@ -214,6 +214,7 @@ final class FileContent: TileContent {
     }
 
     override var editorHasKeyboard: Bool { hasSourceEditor && sourceEditor.hasFocus }
+    override var zoomScope: ZoomScope? { .editors }
     override func passesEscape() -> Bool { editorHasKeyboard }
 
     // MARK: Keys and commands

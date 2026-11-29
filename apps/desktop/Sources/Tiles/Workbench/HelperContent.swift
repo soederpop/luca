@@ -228,6 +228,8 @@ final class HelperContent: WorkbenchContent {
     }
 
     override var editorHasKeyboard: Bool { view == .source && (sourceEditor?.hasFocus ?? false) }
+    /// Only the source view zooms: the docs view is the workbench's own layout.
+    override var zoomScope: ZoomScope? { view == .source ? .editors : nil }
     override func passesEscape() -> Bool { editorHasKeyboard }
 
     // MARK: Examples and chat

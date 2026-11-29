@@ -56,6 +56,14 @@ final class NvimEditor: NSObject, LocalProcessTerminalViewDelegate {
         applyColors()
     }
 
+    /// The source editors' zoom: a terminal has no page to scale, so the
+    /// font grows and nvim gets fewer rows and columns.
+    func setZoom(_ level: CGFloat) {
+        let size = (KitTokens.TypeScale.sm * level).rounded()
+        guard terminal.font.pointSize != size else { return }
+        terminal.font = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+
     deinit {
         if pid != 0 { kill(pid, SIGTERM) }
         unlink(socketPath)

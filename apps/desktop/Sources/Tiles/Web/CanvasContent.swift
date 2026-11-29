@@ -59,10 +59,12 @@ final class CanvasContent: WorkbenchContent {
     init(uri: TileURI) {
         web = WebTileHost(project: uri.authority, tileId: UUID())
         super.init(kindId: Self.kind.id, uri: uri, title: uri.id ?? "Canvas")
+        web.follow(.canvases)
     }
 
     override var tileId: UUID { didSet { web.setTile(tileId) } }
     override var webHost: WebTileHost? { web }
+    override var zoomScope: ZoomScope? { .canvases }
     override var editorHasKeyboard: Bool { web.hasKeyboard }
     override func passesEscape() -> Bool { web.pageHasKeys }
     override func didLeaveInsert() { web.blur() }

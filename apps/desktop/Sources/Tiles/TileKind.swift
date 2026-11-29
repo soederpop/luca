@@ -47,6 +47,10 @@ class TileContent: ObservableObject {
     /// keys, and the keys view lists them. Nil for native tiles.
     var webHost: WebTileHost? { nil }
 
+    /// What `Cmd-=` and `Cmd--` size in this tile as it shows now
+    /// (`ZoomSettings`). Nil when the tile has nothing that zooms.
+    var zoomScope: ZoomScope? { nil }
+
     /// Keys a project's tool declared for this tile (`ToolKeys`), already
     /// checked against the app's own. The shell routes them in Normal mode
     /// and the keys view lists them.

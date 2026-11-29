@@ -945,6 +945,9 @@ final class Shell: ObservableObject {
         case "tile.page.up": scrollFocused(.halfPages(-(count ?? 1)))
         case "tile.top": scrollFocused(.top)
         case "tile.bottom": scrollFocused(.bottom)
+        case "tile.zoom.in", "lucaPage.zoom.in", "lucaCanvas.zoom.in": zoomFocused { TileZoom.stepped($0, by: count ?? 1) }
+        case "tile.zoom.out", "lucaPage.zoom.out", "lucaCanvas.zoom.out": zoomFocused { TileZoom.stepped($0, by: -(count ?? 1)) }
+        case "tile.zoom.reset", "lucaPage.zoom.reset", "lucaCanvas.zoom.reset": zoomFocused { _ in TileZoom.standard }
         case "tile.copyLink":
             guard let tile = focusedTile else { return }
             NSPasteboard.general.clearContents()
@@ -978,6 +981,19 @@ final class Shell: ObservableObject {
             if let tile = focusedTile, tile.content.perform(action) { return }
             flash("'\(keymap.map.binding(for: action)?.label ?? action)' does nothing here")
         }
+    }
+
+    // MARK: - Zoom
+
+    /// Change the zoom level of what the tile in focus shows: a canvas, a
+    /// page, a document, a source editor or a chat (`TileContent.zoomScope`).
+    /// Every tile of that sort follows, and the level is kept.
+    func zoomFocused(_ change: (Double) -> Double) {
+        guard let scope = focusedTile?.content.zoomScope else {
+            return flash("Nothing to zoom in this tile. Canvases, pages, documents, source editors and chats zoom")
+        }
+        let next = ZoomSettings.shared.set(change(Double(ZoomSettings.shared.level(scope))), for: scope)
+        flash("Zoom \(TileZoom.percent(next))% · \(scope.covers)")
     }
 
     // MARK: - Groups
@@ -1146,6 +1162,13 @@ final class Shell: ObservableObject {
             }
             flash("Theme: \(ThemeSettings.shared.themeLabel)")
         case "solo": perform("layout.solo", count: nil)
+        case "zoom":
+            // `:zoom` says the level; `:zoom in|out|reset|125` sets it.
+            guard let scope = focusedTile?.content.zoomScope else { return zoomFocused { $0 } }
+            let now = Double(ZoomSettings.shared.level(scope))
+            if rest.isEmpty { return flash("Zoom \(TileZoom.percent(now))% · \(scope.covers)") }
+            guard let next = TileZoom.parse(rest, from: now) else { return flash("Usage: zoom in | out | reset | <percent>") }
+            zoomFocused { _ in next }
         case "projects": openOrFocus(TileURI.app("projects"))
         case "portfolio": openPortfolioChat()
         case "first-time-user", "welcome":

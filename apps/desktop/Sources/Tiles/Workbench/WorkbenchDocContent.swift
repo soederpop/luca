@@ -293,6 +293,7 @@ final class WorkbenchDocContent: WorkbenchContent {
     }
 
     override var editorHasKeyboard: Bool { view == .source && hasSourceEditor && sourceEditor.hasFocus }
+    override var zoomScope: ZoomScope? { view == .source ? .editors : .documents }
     override func passesEscape() -> Bool { editorHasKeyboard }
     override func didLeaveInsert() { richFocused = false }
 
@@ -371,6 +372,7 @@ final class WorkbenchDocContent: WorkbenchContent {
 struct WorkbenchDocView: View {
     @ObservedObject var model: WorkbenchDocContent
     @ObservedObject var buffer: WorkbenchDocBuffer
+    @ObservedObject private var zoom = ZoomSettings.shared
 
     private var p: KitPalette { Theme.palette }
 
@@ -396,7 +398,7 @@ struct WorkbenchDocView: View {
                         VStack(alignment: .leading, spacing: KitTokens.Space.s6) {
                             if model.showFields, let doc = model.doc, !doc.fields.isEmpty { DocFieldsCard(doc: doc) }
                             Markdown(buffer.body)
-                                .tilesMarkdown()
+                                .tilesMarkdown(zoom: zoom.level(.documents))
                                 .textSelection(.enabled)
                         }
                         .padding(.horizontal, KitTokens.Space.s7)
@@ -557,13 +559,15 @@ struct WorkbenchRichEditor: View {
     @ObservedObject var buffer: WorkbenchDocBuffer
     @Binding var focused: Bool
     let documentId: String
+    @ObservedObject private var zoom = ZoomSettings.shared
 
     var body: some View {
         NativeTextViewWrapper(
             text: Binding(get: { buffer.body }, set: { buffer.setBody($0) }),
             configuration: RichEditorTheme.configuration,
             fontName: "SF Pro",
-            fontSize: KitTokens.TypeScale.md,
+            // The engine sizes headings and code from this one size.
+            fontSize: (KitTokens.TypeScale.md * zoom.level(.documents)).rounded(),
             documentId: documentId,
             isFocused: $focused
         )

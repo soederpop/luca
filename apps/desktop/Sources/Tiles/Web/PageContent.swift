@@ -79,7 +79,7 @@ final class PageContent: WorkbenchContent {
         web = WebTileHost(project: uri.authority, tileId: UUID())
         let external = Self.externalURL(uri)
         super.init(kindId: Self.kind.id, uri: uri, title: external?.host ?? Self.path(for: uri))
-        web.zoom = Self.savedZoom(uri)
+        web.follow(Self.zoomScope(uri))
         if let external { show(external); stateLabel = nil }
         serveWatch = serve.$serve
             .receive(on: DispatchQueue.main)
@@ -124,26 +124,13 @@ final class PageContent: WorkbenchContent {
 
     // MARK: Zoom
 
-    /// The zoom is kept per page address on this Mac, not in the address.
-    static let defaultZoom: CGFloat = 1
-    private static let zoomKey = "page.zoom"
-
-    static func savedZoom(_ uri: TileURI) -> CGFloat {
-        let saved = UserDefaults.standard.dictionary(forKey: zoomKey)?[zoomId(uri)] as? Double
-        return saved.map { CGFloat($0) } ?? defaultZoom
+    /// The zoom is kept per page address on this Mac, not in the address:
+    /// project and path, without the query, so `/app?x=1` zooms as `/app`.
+    nonisolated static func zoomScope(_ uri: TileURI) -> ZoomScope {
+        .page(uri.authority + "/" + (uri.id ?? ""))
     }
 
-    /// Project and path, without the query: `/app?x=1` zooms as `/app`.
-    private static func zoomId(_ uri: TileURI) -> String { uri.authority + "/" + (uri.id ?? "") }
-
-    private func setZoom(_ value: CGFloat) {
-        let zoom = min(3, max(0.5, (value * 10).rounded() / 10))
-        web.zoom = zoom
-        var all = UserDefaults.standard.dictionary(forKey: Self.zoomKey) ?? [:]
-        all[Self.zoomId(uri)] = Double(zoom)
-        UserDefaults.standard.set(all, forKey: Self.zoomKey)
-        Shell.shared.flash("Zoom \(Int((zoom * 100).rounded()))%")
-    }
+    override var zoomScope: ZoomScope? { Self.zoomScope(uri) }
 
     override func perform(_ action: String) -> Bool {
         switch action {
@@ -153,9 +140,6 @@ final class PageContent: WorkbenchContent {
             if isExternal { Shell.shared.flash("This page is a URL, not a path on luca serve") }
             else if serve.running { Shell.shared.flash("luca serve is running") }
             else { serve.start() }
-        case "lucaPage.zoom.in": setZoom(web.zoom + 0.1)
-        case "lucaPage.zoom.out": setZoom(web.zoom - 0.1)
-        case "lucaPage.zoom.reset": setZoom(Self.defaultZoom)
         case "lucaPage.browser":
             if let url { NSWorkspace.shared.open(url) } else { Shell.shared.flash("The page has no address yet") }
         case "lucaPage.copyURL":

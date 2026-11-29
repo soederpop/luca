@@ -829,7 +829,7 @@ Notes on the kinds:
   same `ServeMonitor` as the endpoints tile); while it is stopped the tile
   shows its state and `s` starts it. An `https://` id is any page. The page
   stays on its first origin; frames may load others (`TileWebView.allows`).
-  Zoom (`+ - 0`) is per address in the app's defaults. A page field takes
+  Zoom (`+ - 0`, see Zoom) is kept per address. A page field takes
   Insert mode; `i` gives the page every key until `Mod-Esc`.
 - **Web bridge** (`Tiles/Web/WebTileHost.swift`): seeds
   `window.__AL_HOST__` (`kind, width, height, focused, scheme, accent,
@@ -972,6 +972,37 @@ A scripted chat with no model (`src/workbench/guide.ts`, tests in
   handoff to lucaArchitect).
 - `LUCA_GUIDE_DELAY_MS` is the pause per streamed word (14; tests use 0).
 
+## Zoom
+
+`Cmd-=`, `Cmd--` and `Cmd-0` (`tile.zoom.in|out|reset`, scope `global`, so
+they work while typing), `:zoom [in|out|reset|<percent>]`, and View > Zoom
+In / Zoom Out / Actual Size change the text size of what the tile in focus
+shows. `Shell.zoomFocused` does it; all of it is
+`Sources/Tiles/Shared/TileZoom.swift`, tests `TileZoomTests`.
+
+- **A level belongs to a scope, not a tile** (`ZoomScope`, from
+  `TileContent.zoomScope`): `canvases`, `documents` (a doc's preview and
+  rich views), `editors` (every source editor: file tiles, a doc's,
+  helper's or assistant file's source view, nvim too), `chats` (message
+  text and the message box) and `page(<project>/<path>)`. One change
+  reaches every open tile of the scope. Only a page keeps a level of its
+  own. A tile with a nil scope says it has nothing to zoom.
+- **Levels** are 50% to 300% in steps of 10% (`TileZoom`, pure).
+  `ZoomSettings` keeps them in the app's defaults (`tiles.zoom`); 100% is
+  not kept. The old `page.zoom` table moves over on the first launch.
+- **How each one grows**: a web view by `pageZoom` (`WebTileHost.follow`,
+  and the CodeMirror page in `SourceEditorController`); nvim by its
+  terminal font; markdown by `tilesMarkdown(zoom:)`, which scales the body
+  size and the fixed margins (every other size in the theme is relative);
+  the rich editor by its `fontSize`. The reading column stays 820 points,
+  so bigger text means shorter lines.
+- A canvas and a page also take `+`, `-` and `0` in Normal mode
+  (`lucaCanvas.zoom.*`, `lucaPage.zoom.*`): the same actions.
+- **To make another tile zoom**: return a scope from `zoomScope`, then
+  read `ZoomSettings.shared.level(scope)` in the view (observe the object)
+  or follow `changes(scope)`. The workbench's own layout (cards, headers,
+  the keys view) does not zoom.
+
 ## Canvases
 
 A page an assistant draws on. The host owns all of it
@@ -1014,7 +1045,8 @@ the tile only shows the page and takes screenshots. lucaArchitect's guide is
 - Saved code (what ran without an error) is in
   `<cacheDir>/luca-canvases/<cwd hash>/<id>.json` and replays when a page
   loads fresh; a page that only reconnects keeps its drawing.
-- Keys: `i` every key to the page, `r` reload (replays), `R` restart host.
+- Keys: `i` every key to the page, `r` reload (replays), `R` restart host,
+  `+` `-` `0` zoom (every canvas has the same level, see Zoom).
 
 ## The page kit (what a web page loads to be a tile)
 

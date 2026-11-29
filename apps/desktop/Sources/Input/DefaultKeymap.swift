@@ -93,6 +93,9 @@ bindings:
   layout.blank:         { key: "Space X", label: "blank slate: close every tile", scope: leader }
   terminal.leave:       { key: "Mod-Esc", label: "terminal, page keys: back to Normal", scope: global }
   doc.save:             { key: "Cmd-s", label: "save the doc or file (also :w)", scope: global }
+  tile.zoom.in:         { key: "Cmd-=", label: "zoom in: bigger text in canvases, pages, documents, editors, chats", scope: global }
+  tile.zoom.out:        { key: "Cmd--", label: "zoom out: smaller text", scope: global }
+  tile.zoom.reset:      { key: "Cmd-0", label: "zoom back to 100%", scope: global }
 
   tile.scroll.down:     { key: "j", label: "scroll down", scope: tile }
   tile.scroll.up:       { key: "k", label: "scroll up", scope: tile }
@@ -131,6 +134,9 @@ bindings:
   lucaCanvas.keys:      { key: "i", label: "give every key to the canvas", scope: kind.luca-canvas }
   lucaCanvas.reload:    { key: "r", label: "reload the canvas (its saved code runs again)", scope: kind.luca-canvas }
   lucaCanvas.restart:   { key: "R", label: "restart the workbench host", scope: kind.luca-canvas }
+  lucaCanvas.zoom.in:   { key: "+", label: "zoom in (every canvas)", scope: kind.luca-canvas }
+  lucaCanvas.zoom.out:  { key: "-", label: "zoom out", scope: kind.luca-canvas }
+  lucaCanvas.zoom.reset: { key: "0", label: "zoom back to 100%", scope: kind.luca-canvas }
 
   lucaPage.keys:        { key: "i", label: "give every key to the page", scope: kind.luca-page }
   lucaPage.reload:      { key: "r", label: "reload", scope: kind.luca-page }

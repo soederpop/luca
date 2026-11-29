@@ -399,6 +399,7 @@ final class AssistantEditorContent: WorkbenchContent {
     }
 
     override var editorHasKeyboard: Bool { view == .source && (sourceEditor?.hasFocus ?? false) }
+    override var zoomScope: ZoomScope? { view == .source ? .editors : .documents }
     override func passesEscape() -> Bool { editorHasKeyboard }
     override func didLeaveInsert() { richFocused = false }
 
@@ -494,6 +495,7 @@ final class AssistantEditorContent: WorkbenchContent {
 struct AssistantEditorView: View {
     @ObservedObject var model: AssistantEditorContent
     @ObservedObject var buffer: WorkbenchDocBuffer
+    @ObservedObject private var zoom = ZoomSettings.shared
 
     private var p: KitPalette { Theme.palette }
     private var color: Color { WorkbenchStyle.thingColor("assistants") }
@@ -544,7 +546,7 @@ struct AssistantEditorView: View {
                         VStack(alignment: .leading, spacing: KitTokens.Space.s6) {
                             if !buffer.text.frontmatter.isEmpty { frontmatterCard }
                             Markdown(buffer.body)
-                                .tilesMarkdown()
+                                .tilesMarkdown(zoom: zoom.level(.documents))
                                 .textSelection(.enabled)
                         }
                         .padding(.horizontal, KitTokens.Space.s7)

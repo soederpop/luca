@@ -65,10 +65,16 @@ final class WebTileHost: ObservableObject {
 
     func setTile(_ id: UUID) { tileId = id }
 
-    /// Page zoom, for a page that does not size its text from the app
-    /// (`PageContent`). 1 leaves the page as it is.
+    /// Page zoom (`follow(_:)` keeps it at the user's level). 1 leaves the
+    /// page as it is.
     var zoom: CGFloat = 1 {
         didSet { for weak in webViews { weak.view?.pageZoom = zoom } }
+    }
+    private var zoomWatch: AnyCancellable?
+
+    /// Keep the page at one scope's zoom level, now and as it changes.
+    func follow(_ scope: ZoomScope) {
+        zoomWatch = ZoomSettings.shared.changes(scope).sink { [weak self] level in self?.zoom = level }
     }
 
     var projectColor: String {

@@ -180,6 +180,7 @@ final class WorkbenchChatContent: WorkbenchContent {
     }
 
     override func makeBody() -> AnyView { AnyView(LucaChatView(model: self)) }
+    override var zoomScope: ZoomScope? { .chats }
 
     override func hostChanged(_ client: WorkbenchClient?) {
         openTask?.cancel()
@@ -490,6 +491,7 @@ final class WorkbenchChatContent: WorkbenchContent {
 struct LucaChatView: View {
     @ObservedObject var model: WorkbenchChatContent
     @EnvironmentObject private var shell: Shell
+    @ObservedObject private var zoom = ZoomSettings.shared
     @FocusState private var inputFocused: Bool
     /// This tile is the simple mode chat: no settings, no ids, a send button.
     private var simple: Bool { shell.simpleChat == model.tileId }
@@ -798,7 +800,7 @@ struct LucaChatView: View {
     private var composer: some View {
         TextField(placeholder, text: $model.draft, axis: .vertical)
             .textFieldStyle(.plain)
-            .font(WorkbenchStyle.ui(KitTokens.TypeScale.md))
+            .font(WorkbenchStyle.ui(KitTokens.TypeScale.md * zoom.level(.chats)))
             .foregroundStyle(p.text.color)
             .lineLimit(1...10)
             // A vertical TextField only wraps when its width is pinned; without
@@ -935,6 +937,8 @@ private struct ChatBubble: View {
     let showThinking: Bool
     let showToolOutput: Bool
     let selected: Bool
+    /// The chats' zoom sizes the message text; names and tool rows stay.
+    @ObservedObject private var zoom = ZoomSettings.shared
 
     private var p: KitPalette { Theme.palette }
     private var color: Color { WorkbenchStyle.roleColor(role) }
@@ -971,7 +975,7 @@ private struct ChatBubble: View {
                 }
                 if !text.isEmpty {
                     Markdown(streaming ? text + " ▍" : text)
-                        .tilesMarkdown()
+                        .tilesMarkdown(zoom: zoom.level(.chats))
                         .textSelection(.enabled)
                 } else if streaming, tools.isEmpty {
                     Text(reasoning.isEmpty || showThinking ? "thinking…" : "thinking… (\(reasoning.split(separator: " ").count) words)")

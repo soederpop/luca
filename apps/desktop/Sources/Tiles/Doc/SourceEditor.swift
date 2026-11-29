@@ -38,6 +38,9 @@ final class SourceEditorController: NSObject, WKScriptMessageHandler {
     /// The text the page holds, so a buffer change the page made is not sent back.
     private var pageText: String?
     private var watch: AnyCancellable?
+    private var zoomWatch: AnyCancellable?
+    /// The source editors' zoom level (`ZoomScope.editors`).
+    private var zoom: CGFloat = 1
 
     /// The page's vim mode: `normal`, `insert`, `visual`, `replace`, or `off`.
     private(set) var vimMode = "normal"
@@ -98,7 +101,15 @@ final class SourceEditorController: NSObject, WKScriptMessageHandler {
         schemeObserver = NotificationCenter.default.addObserver(forName: .tilesSchemeChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.nvim?.applyColors() }
         }
+        zoomWatch = ZoomSettings.shared.changes(.editors).sink { [weak self] level in self?.setZoom(level) }
         if Self.nvimDefault { useNvim(true) }
+    }
+
+    /// Both editors follow the level: the page as a whole, nvim by its font.
+    private func setZoom(_ level: CGFloat) {
+        zoom = level
+        webView.pageZoom = level
+        nvim?.setZoom(level)
     }
 
     deinit {
@@ -125,6 +136,7 @@ final class SourceEditorController: NSObject, WKScriptMessageHandler {
 
     private func makeNvim() -> NvimEditor? {
         let editor = NvimEditor(text: buffer.editorText, language: language, name: "luca://" + name)
+        editor.setZoom(zoom)
         editor.onText = { [weak self] text in self?.buffer.editorSetText(text) }
         editor.onSave = { [weak self] in self?.onSave() }
         editor.onEscape = { [weak self] in self?.onEscape() }
