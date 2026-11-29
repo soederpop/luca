@@ -61,6 +61,25 @@ describe('Assistant preloadDocs + setup', () => {
 		expect(single.systemPrompt).toBe('Base.\n\nPROJECT DOC A')
 	})
 
+	it('expands globs in sorted order and skips globs with no matches', () => {
+		container.fs.mkdirSync(`${projectDir}/docs/refs/deep`, { recursive: true })
+		container.fs.writeFileSync(`${projectDir}/docs/refs/b.md`, 'REF B')
+		container.fs.writeFileSync(`${projectDir}/docs/refs/a.md`, 'REF A')
+		container.fs.writeFileSync(`${projectDir}/docs/refs/deep/c.md`, 'REF C')
+		container.fs.writeFileSync(`${projectDir}/docs/refs/skip.txt`, 'NOPE')
+
+		const flat = container.feature('assistant', { systemPrompt: 'Base.', preloadDocs: ['docs/refs/*.md', 'docs/nothing/*.md'] }) as any
+		expect(flat.systemPrompt).toBe('Base.\n\nREF A\n\nREF B')
+
+		const deep = container.feature('assistant', { systemPrompt: 'Base.', preloadDocs: 'docs/refs/**/*.md' }) as any
+		expect(deep.systemPrompt).toBe('Base.\n\nREF A\n\nREF B\n\nREF C')
+	})
+
+	it('skips a directory instead of throwing', () => {
+		const assistant = container.feature('assistant', { systemPrompt: 'Base.', preloadDocs: ['docs', 'docs/a.md'] }) as any
+		expect(assistant.systemPrompt).toBe('Base.\n\nPROJECT DOC A')
+	})
+
 	it('reload() re-reads preloaded docs', () => {
 		const assistant = container.feature('assistant', { systemPrompt: 'Base.', preloadDocs: ['docs/a.md'] }) as any
 		container.fs.writeFileSync(`${projectDir}/docs/a.md`, 'EDITED')

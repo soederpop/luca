@@ -86,7 +86,7 @@ export const AssistantOptionsSchema = FeatureOptionsSchema.extend({
 	 * Paths in CORE.md frontmatter resolve against the assistant folder, and load
 	 * before the option paths. Files are re-read on reload().
 	 */
-	preloadDocs: z.union([z.string(), z.array(z.string())]).optional().describe('Paths to plaintext files appended to the system prompt. Option paths resolve against the project cwd; CORE.md frontmatter paths resolve against the assistant folder'),
+	preloadDocs: z.union([z.string(), z.array(z.string())]).optional().describe('Paths or glob patterns (e.g. docs/*.md) for plaintext files appended to the system prompt. Missing files and empty globs warn and are skipped. Option paths resolve against the project cwd; CORE.md frontmatter paths resolve against the assistant folder'),
 
 	/**
 	 * TypeScript files run once, the first time the assistant starts. Each file
@@ -1243,9 +1243,27 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 		return [...new Set([...fromMeta, ...fromOptions])]
 	}
 
-	/** Absolute paths of the plaintext files appended to the system prompt. See the `preloadDocs` option. */
+	/**
+	 * Absolute paths of the plaintext files appended to the system prompt. See the
+	 * `preloadDocs` option. Glob entries (`docs/*.md`, `refs/**\/*.txt`) expand to
+	 * their matches in sorted order; a glob with no matches warns and adds nothing.
+	 */
 	get preloadDocPaths(): string[] {
-		return this.resolvePathList('preloadDocs')
+		const fs = this.container.feature('fs')
+		const out: string[] = []
+		for (const p of this.resolvePathList('preloadDocs')) {
+			if (!/[*?[{]/.test(p)) { out.push(p); continue }
+			// Split at the first segment with a glob character so the scan starts
+			// from a real directory; Bun.Glob does not accept absolute patterns.
+			const segments = p.split('/')
+			const firstGlob = segments.findIndex((s) => /[*?[{]/.test(s))
+			const base = segments.slice(0, firstGlob).join('/') || '/'
+			const pattern = segments.slice(firstGlob).join('/')
+			const matches = fs.exists(base) ? fs.glob(pattern, { cwd: base, absolute: true }) : []
+			if (!matches.length) console.warn(`[assistant] preloadDocs: ${p} matched no files, skipping`)
+			out.push(...matches)
+		}
+		return [...new Set(out)]
 	}
 
 	/** Absolute paths of the setup modules run on the first start(). See the `setup` option. */
@@ -1326,7 +1344,14 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 				console.warn(`[assistant] preloadDocs: ${docPath} does not exist, skipping`)
 				continue
 			}
-			const text = fs.readFile(docPath).toString().trim()
+			// A directory or unreadable file must not take the whole assistant down.
+			let text = ''
+			try {
+				text = fs.readFile(docPath).toString().trim()
+			} catch (err: any) {
+				console.warn(`[assistant] preloadDocs: could not read ${docPath} (${err?.message ?? err}), skipping`)
+				continue
+			}
 			if (text) prompt = prompt + '\n\n' + text
 		}
 

@@ -155,7 +155,7 @@ The file is read when the manager discovers assistants, so a change needs a new 
 
 Two options let each project give a shared assistant its own context:
 
-- **`preloadDocs`**: plaintext files appended to the system prompt, in order. Re-read on `reload()`.
+- **`preloadDocs`**: plaintext files appended to the system prompt, in order. Re-read on `reload()`. An entry can be a glob (`docs/refs/*.md`); its matches go in sorted order. A missing file or a glob with no matches logs a warning and is skipped.
 - **`setup`**: `.ts` files run once, on the assistant's first `start()`. Each exports a default function or one named `setup`. It may be async, and it gets the assistant as its argument. A missing file or a module with no function makes `start()` throw.
 
 Both take one path or a list. Paths in `options.yml` or `create()` resolve against the project root. Paths in CORE.md frontmatter resolve against the assistant folder and come first, so the assistant keeps its own docs and setup and the project adds to them.
@@ -165,6 +165,7 @@ researcher:
   preloadDocs:
     - docs/house-style.md
     - docs/glossary.txt
+    - docs/refs/**/*.md
   setup: assistants/researcher-setup.ts
 ```
 

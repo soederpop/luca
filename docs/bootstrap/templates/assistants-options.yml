@@ -71,6 +71,7 @@
 #   #
 #   # preloadDocs:               # plaintext files appended to the system prompt
 #   #   - docs/house-style.md     # paths resolve against the project root
+#   #   - docs/refs/*.md          # globs work; missing files only warn
 #   # setup: assistants/setup.ts  # one path or a list; each exports a default
 #   #                             # or `setup` async fn, run on first start()
 #   #
