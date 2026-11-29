@@ -274,7 +274,7 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `GET /servers` | `{kinds, instances, text}` (`src/workbench/servers.ts`). `kinds` are the `servers` registry: `{id, title, summary, options, optionsHint, address, running, origin?}`. `instances` are the ones the workbench started plus any the project's own code has listening: `{key, id, title, status, port, host, url, by, optionsText, state, error}`; `status` is `starting`, `listening`, `stopped` or `failed`; `by` is `workbench` or `project` |
 | `POST /servers/start` | `{id, options}`. `options` is what was typed: empty, a port, `name=value` pairs or a JSON object (`parseServerOptions`). Makes a fresh instance in the host's container (`cached: false`) and starts it; answers at once with `{instance}` and a `servers` frame follows each change. Host defaults to `127.0.0.1`; with no port it takes the first free one from the server's default. `mcp` is always `transport=http`: stdio is the host's line to the app |
 | `POST /servers/<key>/stop` | Stop that instance (a failed one is only cleared). Every instance the workbench started stops when the host closes |
-| `GET /chat-services` | `{instances, isolations, defaultIsolation, notice, text}` (`src/workbench/chat-services.ts`): the chat servers (`container.server('chatService')`) the workbench started. An instance: `{key, title, status, port, host, url, wsUrl, healthUrl, assistants, defaultAssistant, isolation, hasToken, sessions, connections, runningTurns, error, startedAt}`; `url` is `http://127.0.0.1:<port>` (a chatService client's `baseURL`), `wsUrl` `ws://127.0.0.1:<port>/api/chat/ws`, `exampleUrl` `http://127.0.0.1:<port>/` (the example chat page, see The chat example page); `status` as for servers. A token's value is never in an answer. `notice` is one line when this luca's chat server lacks the `assistants` or `isolation` option |
+| `GET /chat-services` | `{instances, isolations, defaultIsolation, notice, text}` (`src/workbench/chat-services.ts`): the chat servers (`container.server('chatService')`) the workbench started. An instance: `{key, title, status, port, host, url, wsUrl, healthUrl, assistants, defaultAssistant, isolation, hasToken, sessions, connections, runningTurns, error, startedAt}`; `url` is `http://127.0.0.1:<port>` (a chatServiceClient's `baseURL`), `wsUrl` `ws://127.0.0.1:<port>/api/chat/ws`, `exampleUrl` `http://127.0.0.1:<port>/` (the example chat page, see The chat example page); `status` as for servers. A token's value is never in an answer. `notice` is one line when this luca's chat server lacks the `assistants` or `isolation` option |
 | `POST /chat-services/start` | `{assistants, defaultAssistant?, port?, token?, isolation?}` (`readChatServiceStart`). `assistants` are names the project has (an array, or text split by commas or spaces), at least one; the default is one of them (the first); `isolation` is `process` (default) or `inline`. Makes a fresh instance on `127.0.0.1` with an express server of its own (the chat server's own one is cached by port, so a second instance on a port would get the first one's routes and token check) and passes `assistants` and `isolation` to it. Answers `{instance}` while it starts; a `chat-services` frame follows each change. With no port it takes the first free one from 4410 (`networking.findOpenPort`, which sees a listener on any address, 127.0.0.1 only included); starts run one after another. 400 for a bad body, 409 for a port another instance has; a port something else holds is a `failed` row |
 | `POST /chat-services/<key>/stop` | Stop that instance (`<key>` is its key or its port; a failed one is only cleared). Every instance stops when the host closes |
 | `GET /chat-services/<key>/sessions` | `{key, title, sessions, text}`: the sessions the instance holds now, `{sessionId, assistant, status idle/running, subscribers}` |
@@ -1076,7 +1076,7 @@ frontend: copy it, change it.
   its `basePath` into the page's `luca-chat-base-path` meta tag. The kit is there already
   (`/_luca/desktop/`). The page asks for the token itself when the
   instance has one, and keeps it in `sessionStorage`.
-- **It uses only the client**: `container.client('chatService')` with the
+- **It uses only the client**: `container.client('chatServiceClient')` with the
   page's origin, and draws everything from `chat.state.observe()`:
   conversations (list, resume, rename, delete), streaming replies, thinking,
   tool calls, the queue, steer, stop, retry, model and reasoning effort.
@@ -1089,7 +1089,7 @@ frontend: copy it, change it.
   route is used. The drawing is kept per conversation in `localStorage`.
 - The HTML is imported as text (`with { type: 'text' }`), so the compiled
   binary carries it. A host reads it once: restart the host after an edit.
-  After a change to the chatService client, `bun run build:web` so the page
+  After a change to the chatServiceClient, `bun run build:web` so the page
   gets the new runtime.
 - Tests: `test/chat-service-ui.test.ts` (the option, the routes, the
   basePath, and that the page's script parses) and
