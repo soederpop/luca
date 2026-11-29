@@ -12,6 +12,7 @@ import { allHelperInstances } from '../container.js'
 import { project, registryNames, registryStacks, allRegistryStacks, helperView, findLiveInstance, methodsOf, parseArgs, displayText, commandView } from './views.js'
 import { ConsoleSessions } from './console.js'
 import { ServerControl } from './servers.js'
+import { ChatServiceControl } from './chat-services.js'
 import { AiEnvironment } from './ai.js'
 import { FirstRun } from './first-run.js'
 import { CommandRuns, buildArgs } from './runs.js'
@@ -187,15 +188,16 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	const voice = new WorkbenchVoice(container, chats)
 	const ai = new AiEnvironment(container)
 	const servers = new ServerControl(container, (frame) => broadcast(frame), () => origins())
+	const chatServices = new ChatServiceControl(container, (frame) => broadcast(frame), { lucaVersion })
 	const tools = new ToolIndex(container)
 	const canvases = new Canvases(container, (frame) => broadcast(frame), { lucaVersion, port: () => boundPort })
 	chats.extraTools = (conversationId) => canvases.toTools({ chat: conversationId })
 	chats.turnNote = (conversationId) => canvases.turnNote(conversationId)
 	chats.agentMcpServers = (conversationId) => canvases.agentMcpServers(conversationId)
 	chats.chatMcpUrl = (key) => `http://127.0.0.1:${boundPort}/mcp/chat/${key}`
+	chats.computer = ai.computer
 	// Guides: scripted chats with no model. They look like assistants named `guide:<id>`.
 	const guides = new Guides(container, (frame) => broadcast(frame))
-	chats.computer = ai.computer
 	guides.attach(canvases)
 	// The first-time-user guide checks this Mac for a way to reach a model and picks the default.
 	for (const [name, task] of Object.entries(new FirstRun(container, ai).tasks())) guides.tasks.set(name, task)
@@ -470,8 +472,6 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 			return sendJson(res, answer.status, answer.body)
 		}
 
-		// What `luca prompt` can run a doc or a file with, and the path to give it.
-		if (method === 'POST' && path === '/prompt/targets') {
 		// The machine switch for computer use. Off cuts every chat's cua-driver at once.
 		if (method === 'POST' && path === '/ai/computer-use') {
 			let body: any
@@ -482,6 +482,8 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 			return sendJson(res, 200, { ...answer.body, view: await ai.view() })
 		}
 
+		// What `luca prompt` can run a doc or a file with, and the path to give it.
+		if (method === 'POST' && path === '/prompt/targets') {
 			let body: any
 			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
 			const cwd = String(container.cwd).replace(/\/+$/, '')
@@ -515,6 +517,28 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 
 		if (method === 'POST' && seg[0] === 'servers' && seg.length === 3 && seg[2] === 'stop') {
 			const answer = await servers.stop(seg[1]!)
+			return sendJson(res, answer.status, answer.body)
+		}
+
+		// --- Chat service instances, run in this container ---
+		if (method === 'GET' && path === '/chat-services') {
+			return sendJson(res, 200, chatServices.view)
+		}
+
+		if (method === 'POST' && path === '/chat-services/start') {
+			let body: any
+			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
+			const answer = await chatServices.start(body)
+			return sendJson(res, answer.status, answer.body)
+		}
+
+		if (method === 'POST' && seg[0] === 'chat-services' && seg.length === 3 && seg[2] === 'stop') {
+			const answer = await chatServices.stop(seg[1]!)
+			return sendJson(res, answer.status, answer.body)
+		}
+
+		if (method === 'GET' && seg[0] === 'chat-services' && seg.length === 3 && seg[2] === 'sessions') {
+			const answer = chatServices.sessions(seg[1]!)
 			return sendJson(res, answer.status, answer.body)
 		}
 
@@ -711,6 +735,18 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 			return sendJson(res, 200, { ok: true, stopped: chats.stop(assistant, conversationId) })
 		}
 
+		// Computer use for one conversation: its own cua-driver, on or off.
+		if (method === 'POST' && path === '/chat/computer-use') {
+			let body: any
+			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
+			const assistant = typeof body?.assistant === 'string' ? body.assistant : ''
+			const conversationId = typeof body?.conversationId === 'string' ? body.conversationId : ''
+			if (!assistant || !conversationId || conversationId === 'new') return sendJson(res, 400, { error: 'assistant and conversationId are required' })
+			if (guides.owns(assistant)) return sendJson(res, 200, { ok: false, error: 'A guide is scripted: it has no tools.' })
+			const answer = await chats.setComputerUse(assistant, conversationId, body?.enabled)
+			return sendJson(res, answer.status, answer.body)
+		}
+
 		// One conversation's settings and its history: retry, clear, rename, delete.
 		if (method === 'POST' && seg[0] === 'chat' && seg.length === 2 && ['settings', 'retry', 'clear', 'rename', 'delete'].includes(seg[1]!)) {
 			let body: any
@@ -735,18 +771,6 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 		}
 
 		if (method === 'GET' && seg[0] === 'chat' && seg.length === 2 && (seg[1] === 'models' || seg[1] === 'export')) {
-		// Computer use for one conversation: its own cua-driver, on or off.
-		if (method === 'POST' && path === '/chat/computer-use') {
-			let body: any
-			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
-			const assistant = typeof body?.assistant === 'string' ? body.assistant : ''
-			const conversationId = typeof body?.conversationId === 'string' ? body.conversationId : ''
-			if (!assistant || !conversationId || conversationId === 'new') return sendJson(res, 400, { error: 'assistant and conversationId are required' })
-			if (guides.owns(assistant)) return sendJson(res, 200, { ok: false, error: 'A guide is scripted: it has no tools.' })
-			const answer = await chats.setComputerUse(assistant, conversationId, body?.enabled)
-			return sendJson(res, answer.status, answer.body)
-		}
-
 			const assistant = String(url.searchParams.get('assistant') || '')
 			const conversationId = String(url.searchParams.get('conversationId') || '')
 			if (!assistant || !conversationId || conversationId === 'new') return sendJson(res, 400, { error: 'assistant and conversationId are required' })
@@ -951,6 +975,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 		tools.closeAll()
 		canvases.closeAll()
 		void servers.stopAll()
+		void chatServices.stopAll()
 		attached.forEach((detach) => detach())
 		attached.clear()
 		for (const ws of sockets) { try { ws.terminate() } catch {} }

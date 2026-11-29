@@ -77,6 +77,7 @@ bindings:
   luca.plugins:         { key: "Space b", label: "this project's plugins and borrowed helpers", scope: leader }
   luca.endpoints:       { key: "Space h", label: "this project's endpoints and server", scope: leader }
   luca.servers:         { key: "Space s", label: "this project's servers: start and stop", scope: leader }
+  luca.chatServices:    { key: "Space C", label: "this project's chat services: start and stop chat servers", scope: leader }
   luca.ai:              { key: "Space a", label: "this project's AI setup: providers, keys, agents", scope: leader }
   luca.docs:            { key: "Space d", label: "this project's docs", scope: leader }
   luca.models:          { key: "Space D", label: "this project's doc models", scope: leader }
@@ -217,9 +218,9 @@ bindings:
   lucaAi.agents:        { key: "c", label: "check the coding agents again", scope: kind.luca-ai }
   lucaAi.setup:         { key: "x", label: "set up a local model", scope: kind.luca-ai }
   lucaAi.setupAll:      { key: "S", label: "run luca setup in a terminal (it asks what to set up)", scope: kind.luca-ai }
-  lucaAi.reload:        { key: "r", label: "reload", scope: kind.luca-ai }
   lucaAi.computerUse:   { key: "C", label: "computer use on or off: chats may control this Mac", scope: kind.luca-ai }
   lucaAi.computerFix:   { key: "P", label: "computer use: install cua-driver or grant its permissions", scope: kind.luca-ai }
+  lucaAi.reload:        { key: "r", label: "reload", scope: kind.luca-ai }
   lucaAi.restart:       { key: "R", label: "restart the workbench host", scope: kind.luca-ai }
   lucaServers.down:     { key: "j", label: "next server", scope: kind.luca-servers }
   lucaServers.up:       { key: "k", label: "previous server", scope: kind.luca-servers }
@@ -229,6 +230,17 @@ bindings:
   lucaServers.inspect:  { key: "o", label: "open the server's inspector", scope: kind.luca-servers }
   lucaServers.reload:   { key: "r", label: "reload", scope: kind.luca-servers }
   lucaServers.restart:  { key: "R", label: "restart the workbench host", scope: kind.luca-servers }
+
+  lucaChatServices.down:     { key: "j", label: "next chat service", scope: kind.luca-chat-services }
+  lucaChatServices.up:       { key: "k", label: "previous chat service", scope: kind.luca-chat-services }
+  lucaChatServices.start:    { key: "s", label: "start a chat service (assistants, port, token, isolation)", scope: kind.luca-chat-services }
+  lucaChatServices.stop:     { key: "x", label: "stop this chat service", scope: kind.luca-chat-services }
+  lucaChatServices.copy:     { key: "c", label: "copy its URL", scope: kind.luca-chat-services }
+  lucaChatServices.copyWs:   { key: "w", label: "copy its WebSocket URL", scope: kind.luca-chat-services }
+  lucaChatServices.sessions: { key: "Enter", label: "show or hide its live sessions", scope: kind.luca-chat-services }
+  lucaChatServices.example:  { key: "e", label: "open its example chat page (a one-file frontend)", scope: kind.luca-chat-services }
+  lucaChatServices.reload:   { key: "r", label: "reload", scope: kind.luca-chat-services }
+  lucaChatServices.restart:  { key: "R", label: "restart the workbench host", scope: kind.luca-chat-services }
   lucaEndpoints.down:   { key: "j", label: "next route", scope: kind.luca-endpoints }
   lucaEndpoints.up:     { key: "k", label: "previous route", scope: kind.luca-endpoints }
   lucaEndpoints.open:   { key: "Enter", label: "send this route a request", scope: kind.luca-endpoints }
@@ -311,6 +323,7 @@ bindings:
   lucaChat.copyMessage: { key: "y m", label: "copy the message", scope: kind.luca-chat }
   lucaChat.voice:       { key: ", v", label: "voice on or off: talk to this chat, hear the reply", scope: kind.luca-chat }
   lucaChat.voiceInterrupt: { key: ", s", label: "voice: stop the spoken reply", scope: kind.luca-chat }
+  lucaChat.computerUse: { key: ", c", label: "computer use on or off: this chat controls this Mac", scope: kind.luca-chat }
   lucaChat.set.model:   { key: ", m", label: "model, provider, reasoning effort", scope: kind.luca-chat }
   lucaChat.set.thinking: { key: ", T", label: "show or hide thinking", scope: kind.luca-chat }
   lucaChat.set.toolOutput: { key: ", o", label: "show or hide tool output", scope: kind.luca-chat }
@@ -322,7 +335,6 @@ bindings:
   lucaChat.delete:      { key: ", D", label: "delete this chat", scope: kind.luca-chat }
   lucaRequest.serve:    { key: "s", label: "start or stop the server", scope: kind.luca-request }
   lucaRequest.edit:     { key: "i", label: "edit the first field", scope: kind.luca-request }
-  lucaChat.computerUse: { key: ", c", label: "computer use on or off: this chat controls this Mac", scope: kind.luca-chat }
   lucaRequest.headers:  { key: "h", label: "show or hide the response headers", scope: kind.luca-request }
   lucaRequest.view:     { key: "v", label: "body as a tree or as text", scope: kind.luca-request }
   lucaRequest.clear:    { key: "x", label: "clear the response", scope: kind.luca-request }

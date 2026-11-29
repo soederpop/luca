@@ -274,8 +274,8 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `GET /servers` | `{kinds, instances, text}` (`src/workbench/servers.ts`). `kinds` are the `servers` registry: `{id, title, summary, options, optionsHint, address, running, origin?}`. `instances` are the ones the workbench started plus any the project's own code has listening: `{key, id, title, status, port, host, url, by, optionsText, state, error}`; `status` is `starting`, `listening`, `stopped` or `failed`; `by` is `workbench` or `project` |
 | `POST /servers/start` | `{id, options}`. `options` is what was typed: empty, a port, `name=value` pairs or a JSON object (`parseServerOptions`). Makes a fresh instance in the host's container (`cached: false`) and starts it; answers at once with `{instance}` and a `servers` frame follows each change. Host defaults to `127.0.0.1`; with no port it takes the first free one from the server's default. `mcp` is always `transport=http`: stdio is the host's line to the app |
 | `POST /servers/<key>/stop` | Stop that instance (a failed one is only cleared). Every instance the workbench started stops when the host closes |
-| `GET /chat-services` | `{instances, isolations, defaultIsolation, notice, text}` (`src/workbench/chat-services.ts`): the chat servers (`container.server('chatService')`) the workbench started. An instance: `{key, title, status, port, host, url, wsUrl, healthUrl, assistants, defaultAssistant, isolation, hasToken, sessions, connections, runningTurns, error, startedAt}`; `url` is `http://127.0.0.1:<port>` (a chatService client's `baseURL`), `wsUrl` `ws://127.0.0.1:<port>/api/chat/ws`; `status` as for servers. A token's value is never in an answer. `notice` is one line when this luca's chat server lacks the `assistants` or `isolation` option |
-| `POST /chat-services/start` | `{assistants, defaultAssistant?, port?, token?, isolation?}` (`readChatServiceStart`). `assistants` are names the project has (an array, or text split by commas or spaces), at least one; the default is one of them (the first); `isolation` is `process` (default) or `inline`. Makes a fresh instance on `127.0.0.1` with an express server of its own (the chat server's own one is cached by port, so a second instance on a port would get the first one's routes and token check) and passes `assistants` and `isolation` to it. Answers `{instance}` while it starts; a `chat-services` frame follows each change. With no port it takes the first free one from 4410 (`portAnswers` asks the port itself: `findOpenPort` does not see a listener on 127.0.0.1 only); starts run one after another. 400 for a bad body, 409 for a port another instance has; a port something else holds is a `failed` row |
+| `GET /chat-services` | `{instances, isolations, defaultIsolation, notice, text}` (`src/workbench/chat-services.ts`): the chat servers (`container.server('chatService')`) the workbench started. An instance: `{key, title, status, port, host, url, wsUrl, healthUrl, assistants, defaultAssistant, isolation, hasToken, sessions, connections, runningTurns, error, startedAt}`; `url` is `http://127.0.0.1:<port>` (a chatService client's `baseURL`), `wsUrl` `ws://127.0.0.1:<port>/api/chat/ws`, `exampleUrl` `http://127.0.0.1:<port>/` (the example chat page, see The chat example page); `status` as for servers. A token's value is never in an answer. `notice` is one line when this luca's chat server lacks the `assistants` or `isolation` option |
+| `POST /chat-services/start` | `{assistants, defaultAssistant?, port?, token?, isolation?}` (`readChatServiceStart`). `assistants` are names the project has (an array, or text split by commas or spaces), at least one; the default is one of them (the first); `isolation` is `process` (default) or `inline`. Makes a fresh instance on `127.0.0.1` with an express server of its own (the chat server's own one is cached by port, so a second instance on a port would get the first one's routes and token check) and passes `assistants` and `isolation` to it. Answers `{instance}` while it starts; a `chat-services` frame follows each change. With no port it takes the first free one from 4410 (`networking.findOpenPort`, which sees a listener on any address, 127.0.0.1 only included); starts run one after another. 400 for a bad body, 409 for a port another instance has; a port something else holds is a `failed` row |
 | `POST /chat-services/<key>/stop` | Stop that instance (`<key>` is its key or its port; a failed one is only cleared). Every instance stops when the host closes |
 | `GET /chat-services/<key>/sessions` | `{key, title, sessions, text}`: the sessions the instance holds now, `{sessionId, assistant, status idle/running, subscribers}` |
 | `GET /command/<id>` | `title`, `summary`, `badge`, `usage`, `examples`, `subcommands` (`name`, `args`, `description`, from `export const subcommands`; empty for most), `fields` (`name`, `flag`, `type` string/number/boolean/enum/array/unknown, `options`, `default` as text, `description`, `required`, `positional`, `position`); the last field `__extra__` (`extra: true`) is free text of more arguments |
@@ -676,6 +676,14 @@ with the `mcpBridge` feature (`src/workbench/computer-use.ts`, tests
   a data URL in `images`, which `Conversation.serializeToolResult` sends as
   image input. A window snapshot keeps `tree_markdown` and drops the JSON
   copy of the same tree (`shapeComputerResult`).
+- **Optional arguments are nullable.** An assistant sends every tool
+  property as required, so a model had to invent values for the driver's
+  optional ones: an empty `screenshot_out_file` (a path that does not
+  exist), `pid: 0` (a filter that matches nothing), `target` next to the
+  `pid` and `scope` it replaces (rejected). `mcpBridge` now offers each
+  optional property as `anyOf: [its schema, null]` and leaves null ones out
+  of the call (`withNullableOptionals`, `pruneOptionalNulls`);
+  `shapeComputerArgs` also leaves out an optional empty string.
 - **Off means off.** Turning the machine switch off removes the tools and
   ends the driver of every open chat, also in the middle of a reply
   (`ChatSessions.computerSwitched`). A chat that asked keeps its choice and
@@ -711,7 +719,7 @@ Registered in `TileKinds.registerBuiltIns()`. `*` marks a card-stack index
 | `luca-helper` | `luca://<project>/helper/<registry>/<id>?view=docs\|source` | `Tiles/Workbench/HelperContent.swift` |
 | `luca-ai` | `luca://<project>/ai` (`Space a`) | `Tiles/Workbench/AiContent.swift`: coding agents, API keys, model providers, found servers, local models. `s` scans, `a` adds a found server as a provider (model, then which file), `k` sets a key (a hidden field; `PaletteController.ask(secret:)`), `c` checks the agents again, `x` opens `luca setup` for a missing local model (not run until `r`), `C` turns computer use on or off for this Mac, `P` installs cua-driver or grants its permissions in a terminal |
 | `luca-servers` | `luca://<project>/servers` (`Space s`, `s` in the registry) | `Tiles/Workbench/ServersContent.swift`: running instances, then the registry's servers. `s` starts with defaults or stops, `S` asks for options, `Enter` opens an HTTP server as a page tile. `:start <id> [options]`, `:stop`, `:stop all` |
-| `luca-chat-services` | `luca://<project>/chat-services` (`Space C`) | `Tiles/Workbench/ChatServicesContent.swift`, shapes in `Projects/WorkbenchChatServices.swift`: the chat servers the host runs for the project, each with its URL, WebSocket URL, assistants, isolation, token mark and live counts. `s` starts one (the palette asks the assistants as a pick list that stays up, the default, then a review list where a row changes the port, token or isolation), `x` stops, `c` copies the URL, `w` the WebSocket URL, `Enter` shows its sessions (read again on each `chat-services` frame and every 3 s). `:start [assistants…] [default=] [port=] [token=] [isolation=]`, `:stop [port \| key \| all]`, `:copy [ws]`, `:sessions [port \| key]`. Tests: `test/workbench-chat-services.test.ts`, `ChatServicesTests.swift` |
+| `luca-chat-services` | `luca://<project>/chat-services` (`Space C`) | `Tiles/Workbench/ChatServicesContent.swift`, shapes in `Projects/WorkbenchChatServices.swift`: the chat servers the host runs for the project, each with its URL, WebSocket URL, assistants, isolation, token mark and live counts. `s` starts one (the palette asks the assistants as a pick list that stays up, the default, then a review list where a row changes the port, token or isolation), `x` stops, `c` copies the URL, `w` the WebSocket URL, `e` opens its example chat page as a page tile beside the tile (`:example [port \| key]`), `Enter` shows its sessions (read again on each `chat-services` frame and every 3 s). `:start [assistants…] [default=] [port=] [token=] [isolation=]`, `:stop [port \| key \| all]`, `:copy [ws]`, `:sessions [port \| key]`. Tests: `test/workbench-chat-services.test.ts`, `ChatServicesTests.swift` |
 | `luca-console` | `luca://<project>/console[/<session>]?run=<code>` (`Space e`) | `Tiles/Workbench/ConsoleContent.swift` (model, transcript, docs pane), `ConsoleAssist.swift` (what the list shows, when `Enter` runs; pure), `ConsoleInput.swift` (the `NSTextView` input), `ConsoleDocViews.swift` (`DocCardView`, the list, the signature strip) |
 | `luca-command` | `luca://<project>/command/<id>?<field>=<value>` (`Space x`) | `Tiles/Workbench/CommandContent.swift` |
 | `luca-change` | `luca://<project>/change?route=borrow&op=copy\|borrow\|unborrow&…` | `Tiles/Workbench/ChangeContent.swift`, `ChangePreview.swift` |
@@ -1047,6 +1055,38 @@ the tile only shows the page and takes screenshots. lucaArchitect's guide is
   loads fresh; a page that only reconnects keeps its drawing.
 - Keys: `i` every key to the page, `r` reload (replays), `R` restart host,
   `+` `-` `0` zoom (every canvas has the same level, see Zoom).
+
+## The chat example page
+
+A whole chat frontend in one HTML file, `src/workbench/chat-example.html`,
+served by every chat service the workbench starts
+(`src/workbench/chat-example.ts`, mounted on the instance's own express
+server). It is the example of a Luca frontend: copy it, change it.
+
+- **Routes, on the chat service's origin, all public**: `GET /` and
+  `/example.html` the page; `GET /_luca/web.mjs` the Luca web runtime
+  (`findWebBundle`: `dist/browser.mjs` beside the binary or in the repo,
+  else a 302 to the same version on unpkg). The kit is there already
+  (`/_luca/desktop/`). The page asks for the token itself when the
+  instance has one, and keeps it in `sessionStorage`.
+- **It uses only the client**: `container.client('chatService')` with the
+  page's origin, and draws everything from `chat.state.observe()`:
+  conversations (list, resume, rename, delete), streaming replies, thinking,
+  tool calls, the queue, steer, stop, retry, model and reasoning effort.
+  `?server=http://host:port` points it at another chat service.
+- **The canvas** is a sandboxed frame (no `allow-same-origin`) the
+  assistant draws in through four tools the page registers with
+  `chat.registerTool`: `canvas_render`, `canvas_run`, `canvas_read`,
+  `canvas_clear`. They run in the page; `luca.say(text)` in the frame sends
+  a message to the chat. This is not the workbench's canvas tile: no host
+  route is used. The drawing is kept per conversation in `localStorage`.
+- The HTML is imported as text (`with { type: 'text' }`), so the compiled
+  binary carries it. A host reads it once: restart the host after an edit.
+  After a change to the chatService client, `bun run build:web` so the page
+  gets the new runtime.
+- Tests: `test/workbench-chat-services.test.ts` (the routes, and that the
+  page's script parses). Checked by hand in a browser against a stand-in
+  model: there is no browser test.
 
 ## The page kit (what a web page loads to be a tile)
 

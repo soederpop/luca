@@ -103,6 +103,7 @@ enum CommandCatalog {
             CommandVerb(name: "stop", args: "[port | key | all]", summary: "stop the chat service in focus, one by port or key, or all"),
             CommandVerb(name: "copy", args: "[ws]", summary: "copy the URL of the one in focus, or its WebSocket URL", choices: ["ws"]),
             CommandVerb(name: "sessions", args: "[port | key]", summary: "show or hide the live sessions of a chat service"),
+            CommandVerb(name: "example", args: "[port | key]", summary: "open the example chat page a chat service serves"),
         ],
         "luca-plugins": [
             CommandVerb(name: "plugin", args: "<on | off> <name>", summary: "turn a plugin on or off", choices: ["on", "off"]),

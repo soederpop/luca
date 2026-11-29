@@ -86,6 +86,7 @@ struct ProjectOverviewView: View {
         ("Docs", "Documents by model", "docs", "luca.docs"),
         ("Contentbase", "Define models, query documents", "contentbase", "luca.contentbase"),
         ("Assistants", "Assistants and past chats", "assistants", "luca.assistants"),
+        ("Chat services", "Chat servers for its assistants", "chat-services", "luca.chatServices"),
         ("Plugins", "Plugins and borrowed helpers", "plugins", "luca.plugins"),
         ("Terminal", "A shell in this folder", "terminal", "luca.terminal"),
     ]

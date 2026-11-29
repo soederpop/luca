@@ -112,6 +112,7 @@ enum TileKinds {
         register(PluginsContent.kind)
         register(EndpointsContent.kind)
         register(ServersContent.kind)
+        register(ChatServicesContent.kind)
         register(AiContent.kind)
         register(RequestContent.kind)
         register(LucaDocsContent.kind)
