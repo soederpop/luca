@@ -553,7 +553,7 @@ interface PendingAsk {
  *
  * The protocol is defined by zod schemas in `luca/schemas/chat-service` and
  * published as JSON Schema at `GET <basePath>/protocol`. The matching client
- * is `container.client('chatService')`, which works in node and the browser.
+ * is `container.client('chatServiceClient')`, which works in node and the browser.
  *
  * A host application builds its own chat features on top without touching
  * the assistant: `beforeTurn` and `afterTurn` hooks, the session handle
@@ -571,7 +571,7 @@ interface PendingAsk {
  *   session.addPromptExtension('house-style', 'Answer in one paragraph.')
  * })
  * await chat.start()
- * // browser: container.client('chatService', { baseURL: 'http://localhost:4410' })
+ * // browser: container.client('chatServiceClient', { baseURL: 'http://localhost:4410' })
  * ```
  */
 export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptions> {

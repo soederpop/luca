@@ -23,7 +23,7 @@ import {
 
 declare module '../client' {
 	interface AvailableClients {
-		chatService: typeof ChatServiceClient
+		chatServiceClient: typeof ChatServiceClient
 	}
 }
 
@@ -74,7 +74,7 @@ export const ChatServiceClientEventsSchema = ClientEventsSchema.extend({
 	broadcast: z.tuple([z.any().describe('The frame')]).describe('A frame the server sent to every connection, not tied to the open session (thread_deleted, thread_renamed, host events). Also emitted under its own type.'),
 	disconnected: z.tuple([]).describe('The socket closed.'),
 	reconnected: z.tuple([]).describe('The socket came back and the session was re-opened.'),
-}).describe('chatService client events')
+}).describe('chatServiceClient events')
 
 /** A tool this client runs when the server-side assistant calls it. */
 export interface ChatClientTool {
@@ -105,7 +105,7 @@ type TurnWaiter = { resolve: (text: string) => void; reject: (err: Error) => voi
  *
  * @example
  * ```typescript
- * const chat = container.client('chatService', { baseURL: 'http://localhost:4410', assistant: 'default' })
+ * const chat = container.client('chatServiceClient', { baseURL: 'http://localhost:4410', assistant: 'default' })
  * await chat.connect()
  *
  * chat.registerTool('pageTitle', {
@@ -121,14 +121,14 @@ export class ChatServiceClient<
 	T extends ChatServiceClientState = ChatServiceClientState,
 	K extends ChatServiceClientOptions = ChatServiceClientOptions,
 > extends Client<T, K> {
-	static override shortcut = 'clients.chatService' as const
+	static override shortcut = 'clients.chatServiceClient' as const
 	static override stability = 'experimental' as const
 	static override category = 'ai-assistants' as const
 	static override stateSchema = ChatServiceClientStateSchema
 	static override optionsSchema = ChatServiceClientOptionsSchema
 	static override eventsSchema = ChatServiceClientEventsSchema
 
-	static { Client.register(this, 'chatService') }
+	static { Client.register(this, 'chatServiceClient') }
 
 	/** Tools this client provides, by name. Survive reconnects and session switches. */
 	localTools = new Map<string, ChatClientTool>()
@@ -179,7 +179,7 @@ export class ChatServiceClient<
 		if (given) return given.replace(/\/+$/, '')
 		const origin = (globalThis as any).location?.origin
 		if (origin) return origin
-		throw new Error('chatService client needs a baseURL outside a browser')
+		throw new Error('chatServiceClient needs a baseURL outside a browser')
 	}
 
 	get basePath(): string {

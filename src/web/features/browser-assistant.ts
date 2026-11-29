@@ -50,7 +50,7 @@ export type BrowserToolsBundle = { schemas: Record<string, z.ZodType>; handlers:
  * An assistant for the browser whose tools run in the page.
  *
  * The model and the turn loop run on a luca `chatService` server. This
- * feature opens a session there through `container.client('chatService')`,
+ * feature opens a session there through `container.client('chatServiceClient')`,
  * and every tool you add with `addTool()` or `use()` is registered on that
  * session as a browser tool: when the model calls it, the call comes back
  * over the socket and runs here, with the DOM, `speech`, `vision`,
@@ -99,11 +99,11 @@ export class BrowserAssistant<
 		return { ...super.initialState, started: false, streaming: false, sessionId: null, lastResponse: '' } as T
 	}
 
-	/** The chatService client this assistant talks through. Its state mirrors the session. */
+	/** The chatServiceClient this assistant talks through. Its state mirrors the session. */
 	get client(): ChatServiceClient {
 		if (this._client) return this._client
 		const { baseURL, basePath, token, assistant, sessionId, capabilities } = this.options
-		const client = (this.container as any).client('chatService', {
+		const client = (this.container as any).client('chatServiceClient', {
 			baseURL, basePath, token, assistant, sessionId, capabilities, cached: false,
 		}) as ChatServiceClient
 		this._bindClient(client)

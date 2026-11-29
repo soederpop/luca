@@ -136,7 +136,7 @@ console.log('HTTP on :3000, WebSocket on :8080')
 
 ## Chat Service
 
-`chatService` is a chat server for assistants. It runs an `express` server for REST routes and a `websocket` server on the same port. Each session is one assistant with its own saved thread. The protocol is published as JSON Schema at `GET /api/chat/protocol`, and `container.client('chatService')` speaks it from node or the browser.
+`chatService` is a chat server for assistants. It runs an `express` server for REST routes and a `websocket` server on the same port. Each session is one assistant with its own saved thread. The protocol is published as JSON Schema at `GET /api/chat/protocol`, and `container.client('chatServiceClient')` speaks it from node or the browser.
 
 ```typescript
 const chat = container.server('chatService', {
@@ -146,7 +146,7 @@ const chat = container.server('chatService', {
 })
 await chat.start()
 
-const client = container.client('chatService', { baseURL: 'http://localhost:4410' })
+const client = container.client('chatServiceClient', { baseURL: 'http://localhost:4410' })
 await client.connect()
 client.on('chunk', (e) => process.stdout.write(e.text))
 await client.ask('What can you do?')
@@ -173,7 +173,7 @@ await chat.start()
 // open http://localhost:4410/
 ```
 
-The page is one HTML file with no build step. It imports the Luca web runtime from the same server (`/_luca/web.mjs`) and talks to the service with `container.client('chatService')`. The canvas works through tools the page registers with `client.registerTool()`: the model calls them on the server and they run in the browser.
+The page is one HTML file with no build step. It imports the Luca web runtime from the same server (`/_luca/web.mjs`) and talks to the service with `container.client('chatServiceClient')`. The canvas works through tools the page registers with `client.registerTool()`: the model calls them on the server and they run in the browser.
 
 The page and the web runtime are public, so set a `token` before you put the port on a network. To change the page, copy `src/servers/chat-service/ui.html` from the luca repo into your project's `public/` folder and serve that instead.
 
@@ -244,7 +244,7 @@ chat.sendBinary(ws, bytes)
 
 **When an isolated assistant hangs or dies.** A child that is silent for `hangTimeoutMs` while a turn runs is killed. The turn ends with `turn_failed`, `errorClass` `AssistantProcessHangError` (or `AssistantProcessExitError` for a crash) and `retryable: true`. The session keeps its history from before that message. The next message, or `retry_turn`, starts a new child that resumes the thread. `chat.stop()` and an idle drop end the child process.
 
-Run `luca describe chatService` for every option, method and event.
+Run `luca describe chatService` for every option, method and event of the server, and `luca describe chatServiceClient` for the client.
 
 ## Discovering Servers
 

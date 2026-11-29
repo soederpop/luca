@@ -4,7 +4,7 @@
 
   It is a complete chat frontend for a Luca `chatService` server:
 
-    const chat = container.client('chatService', { baseURL, assistant })
+    const chat = container.client('chatServiceClient', { baseURL, assistant })
     await chat.connect()
     chat.state.observe(render)        // status, messages, queue, usage: all in state
     await chat.send('Hello')
@@ -525,7 +525,7 @@ const remember = (values) => { Object.assign(remembered, values); try { localSto
 const wide = () => window.matchMedia('(min-width: 901px)').matches
 
 let container  // the Luca web container
-let chat       // container.client('chatService')
+let chat       // container.client('chatServiceClient')
 let assistants = []
 let threads = []
 const reasoning = new Map()   // turnId -> thinking text. Streamed only: the server does not keep it.
@@ -789,7 +789,7 @@ function welcome() {
   ]
   return h('div', { class: 'welcome' },
     h('h1', { html: 'A chat frontend in <em>one HTML file</em>.' }),
-    h('p', null, 'This page talks to a Luca chat service through the chatService client. The assistant runs on the server; the canvas tools it can call run here, in the page.'),
+    h('p', null, 'This page talks to a Luca chat service through the chatServiceClient. The assistant runs on the server; the canvas tools it can call run here, in the page.'),
     h('div', { class: 'ideas' }, ideas.map(([title, text, hue]) => h('button', { class: 'idea', style: `--tone: var(--al-${hue})`, onclick: () => send(text) }, h('b', null, title), h('span', null, text)))),
   )
 }
@@ -1000,7 +1000,7 @@ function gate(text, { error, form } = {}) {
 }
 
 async function connect(token) {
-  chat = container.client('chatService', {
+  chat = container.client('chatServiceClient', {
     baseURL: SERVER,
     basePath: BASE_PATH,
     token: token || undefined,

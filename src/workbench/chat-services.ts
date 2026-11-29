@@ -28,7 +28,7 @@ export type ChatServiceInstance = {
 	status: 'starting' | 'listening' | 'stopped' | 'failed'
 	port: number | null
 	host: string
-	/** `http://127.0.0.1:4410`: what a chatService client takes as `baseURL`. */
+	/** `http://127.0.0.1:4410`: what a chatServiceClient takes as `baseURL`. */
 	url: string | null
 	/** `ws://127.0.0.1:4410/api/chat/ws`. */
 	wsUrl: string | null

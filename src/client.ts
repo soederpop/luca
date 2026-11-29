@@ -13,7 +13,7 @@ export { GraphClient } from './clients/graph.js'
 /** WebSocket client. Re-exported so `import { WebSocketClient } from 'luca/client'` works as documented. */
 export { WebSocketClient } from './clients/websocket.js'
 export type { WebSocketClientState, WebSocketClientOptions } from './clients/websocket.js'
-/** Client for the chatService server: sessions, streamed turns, and tools that run on the client side. Works in node and the browser. */
+/** Client for the chatService server (`container.client('chatServiceClient')`): sessions, streamed turns, and tools that run on the client side. Works in node and the browser. */
 export { ChatServiceClient } from './clients/chat-service.js'
 export type { ChatServiceClientOptions, ChatServiceClientState, ChatClientTool } from './clients/chat-service.js'
 export type { GraphClientOptions } from './clients/graph.js'

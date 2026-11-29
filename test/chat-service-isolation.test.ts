@@ -173,7 +173,7 @@ function alive(pid: number | undefined): boolean {
 }
 
 function clientFor(url: string, options: Record<string, any> = {}) {
-	const client = container.client('chatService', { baseURL: url, assistant: 'tester', cached: false, ...options }) as ChatServiceClient
+	const client = container.client('chatServiceClient', { baseURL: url, assistant: 'tester', cached: false, ...options }) as ChatServiceClient
 	clients.push(client)
 	return client
 }

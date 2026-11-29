@@ -90,7 +90,7 @@ async function waitFor(check: () => any, ms = 3000): Promise<void> {
 
 function clientFor(url: string, options: Record<string, any> = {}) {
 	// cached: false — container.client() caches by options, and each test wants its own socket.
-	const client = container.client('chatService', { baseURL: url, assistant: 'tester', cached: false, ...options }) as ChatServiceClient
+	const client = container.client('chatServiceClient', { baseURL: url, assistant: 'tester', cached: false, ...options }) as ChatServiceClient
 	clients.push(client)
 	return client
 }

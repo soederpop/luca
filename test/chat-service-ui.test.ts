@@ -38,8 +38,8 @@ describe('the chat page', () => {
 		expect(html.match(/<script[^>]+src=/g)?.length).toBe(1)
 	})
 
-	it('talks to the chat service through the chatService client and gives it page tools', () => {
-		expect(html).toContain("container.client('chatService'")
+	it('talks to the chat service through the chatServiceClient and gives it page tools', () => {
+		expect(html).toContain("container.client('chatServiceClient'")
 		for (const tool of ['canvas_render', 'canvas_run', 'canvas_read', 'canvas_clear']) expect(html).toContain(`chat.registerTool('${tool}'`)
 		// The canvas frame is sandboxed without allow-same-origin: it cannot reach the page or its token.
 		expect(html).toMatch(/<iframe[^>]+sandbox="[^"]*allow-scripts[^"]*"/)

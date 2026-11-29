@@ -8,7 +8,7 @@
  * - `GET /_luca/web.mjs` is the Luca web runtime the page imports
  *   (`dist/browser.mjs` on this machine, else the same version from unpkg).
  *
- * The page uses `container.client('chatService')` against its own origin.
+ * The page uses `container.client('chatServiceClient')` against its own origin.
  */
 import page from './ui.html' with { type: 'text' }
 import { WEB_RUNTIME_ROUTE, findWebBundle, webBundleCdnUrl } from '../../web/runtime-bundle.js'

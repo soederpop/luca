@@ -11,7 +11,7 @@ struct WorkbenchChatServices: Decodable, Equatable {
         let status: String
         let port: Int?
         let host: String
-        /// `http://127.0.0.1:4410`: a chatService client's `baseURL`.
+        /// `http://127.0.0.1:4410`: a chatServiceClient's `baseURL`.
         let url: String?
         /// `ws://127.0.0.1:4410/api/chat/ws`.
         let wsUrl: String?

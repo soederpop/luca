@@ -50,7 +50,7 @@ const clients: ChatServiceClient[] = []
 
 function makeClient(options: Record<string, any> = {}) {
 	// cached: false — container.client() caches by options, and each test wants its own socket.
-	const client = container.client('chatService', { baseURL, assistant: 'tester', cached: false, ...options }) as ChatServiceClient
+	const client = container.client('chatServiceClient', { baseURL, assistant: 'tester', cached: false, ...options }) as ChatServiceClient
 	clients.push(client)
 	return client
 }
@@ -299,14 +299,14 @@ describe('chatService auth', () => {
 
 	it('rejects REST calls and socket requests without the token', async () => {
 		expect((await fetch(`${url}/api/chat/assistants`)).status).toBe(401)
-		const chat = container.client('chatService', { baseURL: url, cached: false }) as ChatServiceClient
+		const chat = container.client('chatServiceClient', { baseURL: url, cached: false }) as ChatServiceClient
 		clients.push(chat)
 		await expect(chat.connect()).rejects.toThrow('Not authenticated')
 		await chat.disconnect()
 	})
 
 	it('accepts a client with the token', async () => {
-		const chat = container.client('chatService', { baseURL: url, token: 'sekret', cached: false }) as ChatServiceClient
+		const chat = container.client('chatServiceClient', { baseURL: url, token: 'sekret', cached: false }) as ChatServiceClient
 		clients.push(chat)
 		await chat.connect()
 		expect(chat.state.get('authenticated')).toBe(true)
