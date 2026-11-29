@@ -229,6 +229,8 @@ export class RemoteAssistant {
 	private _exitReason: { reason: 'hang' | 'stop' | 'spawn' | 'idle'; error?: Error } | null = null
 	private _idleTimer: ReturnType<typeof setTimeout> | null = null
 	private _ending: Promise<void> | null = null
+	/** True while _spawn() runs its synchronous part, before the process state says "starting". */
+	private _spawning = false
 	private _reverseActive = 0
 	private _holds: string[] = []
 	private _exposed = new Map<string, (...args: any[]) => any>()
@@ -991,11 +993,28 @@ export class RemoteAssistant {
 	private _ensureChild(): Promise<void> {
 		// A child that is on its way out for being idle cannot take a request.
 		if (this._ending) return this._ending.then(() => this._ensureChild())
-		if (this._ready && this._processState !== 'exited') return this._ready
-		this._ready = this._spawn()
+		if (this._ready && (this._spawning || this._processState !== 'exited')) return this._ready
+		// `_ready` must be set before _spawn() runs. The runtime can run queued
+		// microtasks inside child_process.spawn() (bun does when it opens the
+		// first extra pipe of a process). A call that waits there, for example
+		// the ask() made right after create(), then gets here while the first
+		// call is still inside _spawn(). Without the promise in place it would
+		// start a second child, the first child would be forgotten, and the
+		// caller that waits for it would wait until the spawn timeout.
+		let settle!: { resolve: () => void; reject: (err: any) => void }
+		const ready = new Promise<void>((resolve, reject) => { settle = { resolve, reject } })
+		this._ready = ready
+		this._spawning = true
+		let spawned: Promise<void>
+		try {
+			spawned = this._spawn()
+		} finally {
+			this._spawning = false
+		}
+		spawned.then(settle.resolve, settle.reject)
 		// A failed start must not poison the next attempt.
-		this._ready.catch(() => { if (this._processState === 'exited') this._ready = null })
-		return this._ready
+		ready.catch(() => { if (this._processState === 'exited' && this._ready === ready) this._ready = null })
+		return ready
 	}
 
 	private async _spawn(): Promise<void> {

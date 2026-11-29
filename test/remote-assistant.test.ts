@@ -440,6 +440,34 @@ describe('RemoteAssistant', () => {
 		await assistant.stop()
 	}, 60_000)
 
+	it('starts one child when a second caller arrives while the first is inside spawn()', async () => {
+		// bun can run queued microtasks inside child_process.spawn(). A caller
+		// that waited in one (an ask() made right after create()) then asks for
+		// the child while the first call has not returned from spawn() yet.
+		// The launcher is read inside that window, so reading it stands in for it.
+		const real = assistantHostLauncher(container)
+		const launcher = [...real]
+		let assistant!: RemoteAssistant
+		let second: Promise<void> | undefined
+		Object.defineProperty(launcher, 0, {
+			enumerable: true,
+			get() {
+				if (!second) second = (assistant as any)._ensureChild()
+				return real[0]
+			},
+		})
+		assistant = new RemoteAssistant(container, { name: 'tester', options: { model: 'gpt-5', historyMode: 'session' }, env: CHILD_ENV, forwardOutput: false, launcher, spawnTimeoutMs: 20_000 })
+		created.push(assistant)
+		const spawned: number[] = []
+		assistant.on('processSpawn', ({ pid }: { pid: number }) => spawned.push(pid))
+
+		expect(await assistant.ask('first')).toBe('echo: first [users=1]')
+		expect(second).toBeDefined()
+		await second
+		expect(spawned).toEqual([assistant.pid!])
+		await assistant.stop()
+	}, 60_000)
+
 	it('shares its thread store with a parent whose cwd goes through a symlink', async () => {
 		// The child process sees the real path of its working folder. It must
 		// still hash the parent's cwd string, or the two read different stores.
