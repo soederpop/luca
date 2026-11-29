@@ -42,7 +42,7 @@ export type { AssistantEntry, AssistantsManagerHooksModule, AssistantsManagerSta
 export { BrowserUse } from "./features/browser-use";
 export type { BrowserUseState, BrowserUseOptions, BrowserUseResult } from "./features/browser-use";
 export { ClaudeCode } from "./features/claude-code";
-export type { ClaudeInitEvent, ClaudeAssistantMessage, ClaudeToolResult, ClaudeStreamEvent, ClaudeResultEvent, ClaudeEvent, ClaudeSession, McpStdioServer, McpHttpServer, McpSseServer, ClaudeCodeMcpServerConfig, FileLogLevel, ClaudeCodeState, ClaudeCodeOptions, RunOptions } from "./features/claude-code";
+export type { ClaudeInitEvent, ClaudeHookStartedEvent, ClaudeHookResponseEvent, ClaudeAssistantMessage, ClaudeToolResult, ClaudeStreamEvent, ClaudeResultEvent, ClaudeEvent, ClaudeSession, McpStdioServer, McpHttpServer, McpSseServer, ClaudeCodeMcpServerConfig, FileLogLevel, ClaudeCodeState, ClaudeCodeOptions, RunOptions } from "./features/claude-code";
 export { ClaudeController } from "./features/claude-controller";
 export type { ClaudeControllerState, ClaudeControllerOptions } from "./features/claude-controller";
 export { CodingTools } from "./features/coding-tools";

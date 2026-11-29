@@ -24,6 +24,38 @@ export interface ClaudeInitEvent {
   claude_code_version: string
 }
 
+/**
+ * Emitted when a Claude Code hook begins running. Only present when the CLI is
+ * launched with --include-hook-events. These can arrive before the init event.
+ */
+export interface ClaudeHookStartedEvent {
+  type: 'system'
+  subtype: 'hook_started'
+  hook_id: string
+  /** Hook lifecycle event, e.g. "PreToolUse", "Stop". */
+  hook_event: string
+  /** Event plus matcher, e.g. "PreToolUse:Bash" or "SessionStart:startup". */
+  hook_name: string
+  session_id: string
+  uuid: string
+}
+
+/** Emitted when a Claude Code hook finishes, with what the hook command produced. */
+export interface ClaudeHookResponseEvent {
+  type: 'system'
+  subtype: 'hook_response'
+  hook_id: string
+  hook_event: string
+  hook_name: string
+  output: string
+  stdout: string
+  stderr: string
+  exit_code: number
+  outcome: string
+  session_id: string
+  uuid: string
+}
+
 export interface ClaudeAssistantMessage {
   type: 'assistant'
   message: {
@@ -76,7 +108,7 @@ export interface ClaudeResultEvent {
   usage: Record<string, any>
 }
 
-export type ClaudeEvent = ClaudeInitEvent | ClaudeAssistantMessage | ClaudeToolResult | ClaudeStreamEvent | ClaudeResultEvent | { type: string; [key: string]: any }
+export type ClaudeEvent = ClaudeInitEvent | ClaudeHookStartedEvent | ClaudeHookResponseEvent | ClaudeAssistantMessage | ClaudeToolResult | ClaudeStreamEvent | ClaudeResultEvent | { type: string; [key: string]: any }
 
 // --- Session types ---
 
@@ -156,6 +188,8 @@ export const ClaudeCodeOptionsSchema = FeatureOptionsSchema.extend({
   disallowedTools: z.array(z.string()).optional().describe('Default disallowed tools for sessions'),
   /** Whether to stream partial messages (token-by-token). Defaults to false. */
   streaming: z.boolean().optional().describe('Whether to stream partial messages token-by-token'),
+  /** Include hook lifecycle events in the CLI stream (--include-hook-events). Surfaced as session:hook events. */
+  includeHookEvents: z.boolean().optional().describe('Include hook lifecycle events in the CLI stream, surfaced as session:hook events'),
   /** MCP config file paths to pass to sessions. */
   mcpConfig: z.array(z.string()).optional().describe('MCP config file paths to pass to sessions'),
   /** MCP servers to inject into sessions, keyed by server name. Automatically written to a temp config file. */
@@ -200,6 +234,13 @@ export const ClaudeCodeEventsSchema = FeatureEventsSchema.extend({
   'session:start': z.tuple([z.object({ sessionId: z.string(), prompt: z.string() })]).describe('Fired when a new Claude Code session is spawned'),
   'session:init': z.tuple([z.object({ sessionId: z.string(), init: z.any() })]).describe('Fired when the CLI emits its init system event'),
   'session:event': z.tuple([z.object({ sessionId: z.string(), event: z.any() })]).describe('Fired for every parsed JSON event from the CLI stream'),
+  'session:hook': z.tuple([z.object({
+    sessionId: z.string(),
+    phase: z.enum(['started', 'response']).describe('started when the hook begins, response when it finishes'),
+    hookEvent: z.string().describe('Hook lifecycle event, e.g. PreToolUse or Stop'),
+    hookName: z.string().describe('Event plus matcher, e.g. PreToolUse:Bash'),
+    hook: z.any().describe('The raw hook_started or hook_response event'),
+  })]).describe('Fired for hook lifecycle events, when includeHookEvents is on'),
   'session:stream': z.tuple([z.object({ sessionId: z.string(), streamEvent: z.any() })]).describe('Fired for stream_event type events from the CLI'),
   'session:delta': z.tuple([z.object({ sessionId: z.string(), text: z.string(), role: z.string() })]).describe('Fired for each text delta from an assistant message'),
   'session:message': z.tuple([z.object({ sessionId: z.string(), message: z.any() })]).describe('Fired when a complete assistant message is received'),
@@ -233,6 +274,8 @@ export interface RunOptions {
   disallowedTools?: string[]
   /** Whether to stream partial messages. */
   streaming?: boolean
+  /** Include hook lifecycle events in the CLI stream, surfaced as session:hook events. */
+  includeHookEvents?: boolean
   /**
    * Called with every parsed CLI event for this session only, as it arrives.
    * Saves callers from matching session ids on the feature-wide events when
@@ -570,6 +613,9 @@ export class ClaudeCode extends Feature<ClaudeCodeState, ClaudeCodeOptions> {
       args.push('--include-partial-messages')
     }
 
+    const includeHookEvents = options.includeHookEvents ?? this.options.includeHookEvents ?? false
+    if (includeHookEvents) args.push('--include-hook-events')
+
     const model = options.model ?? this.options.model
     if (model) args.push('--model', model)
 
@@ -751,9 +797,23 @@ export class ClaudeCode extends Feature<ClaudeCodeState, ClaudeCodeOptions> {
 
     switch (event.type) {
       case 'system': {
-        const init = event as ClaudeInitEvent
-        this.updateSession(sessionId, { sessionId: init.session_id })
-        this.emit('session:init', { sessionId, init })
+        // The CLI emits many system subtypes (hook_started, task_summary,
+        // post_turn_summary, ...). Only init carries the session metadata.
+        const subtype = (event as any).subtype
+        if (subtype === 'init') {
+          const init = event as ClaudeInitEvent
+          this.updateSession(sessionId, { sessionId: init.session_id })
+          this.emit('session:init', { sessionId, init })
+        } else if (subtype === 'hook_started' || subtype === 'hook_response') {
+          const hook = event as ClaudeHookStartedEvent | ClaudeHookResponseEvent
+          this.emit('session:hook', {
+            sessionId,
+            phase: subtype === 'hook_started' ? 'started' : 'response',
+            hookEvent: hook.hook_event,
+            hookName: hook.hook_name,
+            hook,
+          })
+        }
         break
       }
 
