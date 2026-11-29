@@ -485,7 +485,7 @@ final class Shell: ObservableObject {
         guard let id = focusedId else { return }
         var ws = workspaces[current]
         if ws.mode == .organized, let tree = ws.tree, tree.contains(id) {
-            ws.tree = tree.resizing(id, toward: direction, by: grow ? 0.05 : -0.05)
+            ws.tree = tree.resizingAnyEdge(id, toward: direction, by: grow ? 0.05 : -0.05)
             workspaces[current] = ws
             applyLayout(animated: true)
         } else if var frame = ws.frames[id] {

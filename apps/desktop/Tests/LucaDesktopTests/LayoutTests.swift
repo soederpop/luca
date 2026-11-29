@@ -206,6 +206,23 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(tree.resizing(a, toward: .up, by: 0.05), tree)
     }
 
+    func testResizeFallsBackToTheOtherEdge() {
+        let a = UUID(), b = UUID()
+        let tree = LayoutNode.split(.horizontal, 0.5, .leaf(a), .leaf(b))
+        // Each tile of two answers every grow and shrink key on the axis.
+        guard case .split(_, let aGrewLeft, _, _) = tree.resizingAnyEdge(a, toward: .left, by: 0.05) else { return XCTFail() }
+        XCTAssertEqual(aGrewLeft, 0.55, accuracy: 0.0001)
+        guard case .split(_, let bGrewRight, _, _) = tree.resizingAnyEdge(b, toward: .right, by: 0.05) else { return XCTFail() }
+        XCTAssertEqual(bGrewRight, 0.45, accuracy: 0.0001)
+        guard case .split(_, let aShrankLeft, _, _) = tree.resizingAnyEdge(a, toward: .left, by: -0.05) else { return XCTFail() }
+        XCTAssertEqual(aShrankLeft, 0.45, accuracy: 0.0001)
+        // The near edge still wins when there is one.
+        guard case .split(_, let aGrewRight, _, _) = tree.resizingAnyEdge(a, toward: .right, by: 0.05) else { return XCTFail() }
+        XCTAssertEqual(aGrewRight, 0.55, accuracy: 0.0001)
+        // No split on that axis: nothing changes.
+        XCTAssertEqual(tree.resizingAnyEdge(a, toward: .up, by: 0.05), tree)
+    }
+
     func testHalvingSetsTheNearestSplitOfThatAxis() {
         let a = UUID(), b = UUID(), c = UUID()
         // a | (b over c): c is in a vertical split inside a horizontal one.

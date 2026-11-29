@@ -17,6 +17,14 @@ enum Direction: String, Codable, CaseIterable {
     var axis: SplitAxis { (self == .left || self == .right) ? .horizontal : .vertical }
     /// True when this direction points at the second child of a split.
     var towardSecond: Bool { self == .right || self == .down }
+    var opposite: Direction {
+        switch self {
+        case .left: return .right
+        case .right: return .left
+        case .up: return .down
+        case .down: return .up
+        }
+    }
 }
 
 /// The organized-mode tree, the same as i3 or bspwm: splits, stacks, leaves.
@@ -218,6 +226,16 @@ indirect enum LayoutNode: Equatable {
         default:
             return self
         }
+    }
+
+    /// Resize mode: grow (or shrink, with a negative delta) the tile by the
+    /// nearest split edge on the `direction` side. A tile with no edge on that
+    /// side (the left tile of two, asked to grow left) uses its edge on the
+    /// other side, the same as i3. Without the fallback, each tile answered
+    /// only the keys that point at the shared edge.
+    func resizingAnyEdge(_ id: UUID, toward direction: Direction, by delta: Double) -> LayoutNode {
+        let near = resizing(id, toward: direction, by: delta)
+        return near != self ? near : resizing(id, toward: direction.opposite, by: delta)
     }
 
     /// Resize mode: grow the tile toward `direction` by moving the nearest
