@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, spyOn } from 'bun:test'
-import { McpBridge } from '../src/agi/features/mcp-bridge'
+import { McpBridge, withNullableOptionals, pruneOptionalNulls } from '../src/agi/features/mcp-bridge'
 import { AGIContainer } from '../src/agi/container.server'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -394,6 +394,60 @@ describe('McpBridge', () => {
 			expect(Object.keys(schemas).sort()).toEqual(bridge.allTools.map((t) => t.materializedName).sort())
 			expect(schemas.test__echo.toJSONSchema().properties).toHaveProperty('message')
 			expect(JSON.stringify(await handlers.test__echo!({ message: 'hi' }))).toContain('hi')
+		}, 15_000)
+	})
+
+	describe('optional arguments', () => {
+		// An assistant sends every property as required, so the model must be
+		// able to say "not given" for the ones the server treats as optional.
+		const schema = {
+			type: 'object',
+			properties: {
+				pid: { type: 'integer', description: 'Target process ID.' },
+				path: { type: 'string' },
+				mode: { type: 'string', enum: ['a', 'b'], description: 'How.' },
+				target: { anyOf: [{ type: 'object' }, { type: 'null' }], description: 'Already nullable.' },
+				flag: { type: ['boolean', 'null'] },
+			},
+			required: ['pid'],
+		}
+
+		it('lets each optional property be null and says so', () => {
+			const out = withNullableOptionals(schema)
+			expect(out.properties.pid).toEqual(schema.properties.pid)
+			expect(out.properties.path).toEqual({ description: 'Optional: pass null to leave it out.', anyOf: [{ type: 'string' }, { type: 'null' }] })
+			expect(out.properties.mode).toEqual({ description: 'How. Optional: pass null to leave it out.', anyOf: [{ type: 'string', enum: ['a', 'b'] }, { type: 'null' }] })
+			// A property that takes null already is left as the server wrote it.
+			expect(out.properties.target).toEqual(schema.properties.target)
+			expect(out.properties.flag).toEqual(schema.properties.flag)
+			expect(out.required).toEqual(['pid'])
+			// The server's own schema is not changed.
+			expect(schema.properties.path).toEqual({ type: 'string' })
+			expect(withNullableOptionals({ type: 'object' })).toEqual({ type: 'object' })
+		})
+
+		it('leaves a null optional argument out of the call and keeps every real value', () => {
+			expect(pruneOptionalNulls({ pid: 0, path: null, mode: undefined, target: null, flag: false }, schema)).toEqual({ pid: 0, flag: false })
+			// A required argument goes as given: the server's own error is the right one.
+			expect(pruneOptionalNulls({ pid: null, path: '' }, schema)).toEqual({ pid: null, path: '' })
+			expect(pruneOptionalNulls(undefined, schema)).toEqual({})
+		})
+
+		it('a materialized tool offers the nullable schema and strips nulls on the way out', async () => {
+			const c = new AGIContainer()
+			bridge = c.feature('mcpBridge', {
+				servers: { test: { command: 'bun', args: ['run', TEST_SERVER_SCRIPT] } },
+			})
+			await bridge.connectAll()
+			const { schemas, handlers } = bridge.materializedTools()
+			// greet's name is optional on the server.
+			expect(schemas.test__greet.toJSONSchema().properties.name.anyOf).toEqual([{ type: 'string' }, { type: 'null' }])
+			expect(schemas.test__echo.toJSONSchema().properties.message.anyOf).toBeUndefined()
+			const withName = JSON.stringify(await handlers.test__greet!({ name: 'Ada' }))
+			const withNull = JSON.stringify(await handlers.test__greet!({ name: null }))
+			const without = JSON.stringify(await handlers.test__greet!({}))
+			expect(withName).toContain('Ada')
+			expect(withNull).toBe(without)
 		}, 15_000)
 	})
 

@@ -113,6 +113,23 @@ export function shapeComputerResult(result: any): any {
 	return rest
 }
 
+/**
+ * Arguments as cua-driver should get them. A model has to give a value for
+ * every argument, and one that does not use null fills the optional ones with
+ * an empty string. The driver takes that as given: an empty
+ * `screenshot_out_file` is a path that does not exist. So an optional
+ * argument that is an empty string is left out. A required one (the text to
+ * type, a value to set) is sent as it is. Pure.
+ */
+export function shapeComputerArgs(args: any, required: string[] = []): Record<string, any> {
+	const out: Record<string, any> = {}
+	for (const [name, value] of Object.entries<any>(args && typeof args === 'object' ? args : {})) {
+		if (value === '' && !required.includes(name)) continue
+		out[name] = value
+	}
+	return out
+}
+
 /** `cua-driver 0.24.0` → `0.24.0`. Pure. */
 export function parseVersion(text: string): string {
 	return /(\d+\.\d+\.\d+[\w.-]*)/.exec(String(text || ''))?.[1] ?? ''
@@ -357,9 +374,13 @@ export class ComputerUse {
 	/** A link's tools, ready for `assistant.use()`. Results are shaped for the model. */
 	bundle(link: ComputerLink): { schemas: Record<string, any>; handlers: Record<string, (args: any) => Promise<any>>; provider: { name: string } } {
 		const { schemas, handlers } = link.bridge.materializedTools()
+		const required = new Map<string, string[]>()
+		for (const entry of link.bridge.allTools as any[]) {
+			required.set(String(entry.materializedName), Array.isArray(entry.tool?.inputSchema?.required) ? entry.tool.inputSchema.required : [])
+		}
 		const shaped: Record<string, (args: any) => Promise<any>> = {}
 		for (const [name, handler] of Object.entries<any>(handlers)) {
-			shaped[name] = async (args: any) => shapeComputerResult(await handler(args || {}))
+			shaped[name] = async (args: any) => shapeComputerResult(await handler(shapeComputerArgs(args, required.get(name))))
 		}
 		return { schemas, handlers: shaped, provider: { name: 'workbench.computerUse' } }
 	}

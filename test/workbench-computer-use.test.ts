@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, chmodSync, existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { shapeComputerResult, parseVersion, computerUseView, computerUsePrompt, CORE_EXCLUDE } from '../src/workbench/computer-use'
+import { shapeComputerResult, shapeComputerArgs, parseVersion, computerUseView, computerUsePrompt, CORE_EXCLUDE } from '../src/workbench/computer-use'
 import { chatComputerUseView, withoutImageData, resultText, resultSize } from '../src/workbench/chat'
 
 // Computer use in the workbench: the machine switch, one chat's own
@@ -27,7 +27,7 @@ if (args[0] === '--version') { console.log('cua-driver 9.9.9'); process.exit(0) 
 if (args[0] === 'status') { console.log('Cua Driver daemon is running'); process.exit(0) }
 if (args[0] === 'permissions') { console.log(JSON.stringify({ accessibility: true, screen_recording: true })); process.exit(0) }
 if (args[0] !== 'mcp') process.exit(2)
-const tool = (name) => ({ name, description: name + ' of the stand-in driver', inputSchema: { type: 'object', properties: { pid: { type: 'integer', format: 'int32' } } } })
+const tool = (name) => ({ name, description: name + ' of the stand-in driver', inputSchema: { type: 'object', properties: { pid: { type: 'integer', format: 'int32' }, key: { type: 'string' }, screenshot_out_file: { type: 'string' }, target: { anyOf: [{ type: 'object' }, { type: 'null' }] } }, required: name === 'click' ? ['key'] : [] } })
 const tools = ['list_windows', 'get_window_state', 'click', 'check_permissions', 'kill_app', 'browser_click'].map(tool)
 const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
 const handle = (m) => {
@@ -40,7 +40,7 @@ const handle = (m) => {
       content: [{ type: 'image', mimeType: 'image/png', data: '${PNG}' }, { type: 'text', text: '- [0] AXWindow "Notes"' }],
       structuredContent: { _note: 'Prefer elements', window_id: 2, snapshot_id: 's1', elements: [{ index: 0, role: 'AXWindow' }], tree_markdown: '- [0] AXWindow "Notes"' },
     } })
-    return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: name + ' done' }] } })
+    return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: name + ' got ' + JSON.stringify(m.params.arguments) }] } })
   }
   if (m.id !== undefined) send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'unknown method' } })
 }
@@ -74,6 +74,13 @@ const STUB_CLI = `export async function main(container: any) {
       const offered = JSON.stringify(request.tools || []).split('computer__').length - 1
       let reply = 'Echo with ' + offered + ' computer tool mentions.'
       if (images) reply = 'I see ' + images + ' image.'
+      else if (last?.role === 'tool') reply = 'Tool said: ' + last.content
+      else if (last?.role === 'user' && /press/.test(String(last.content))) {
+        // What a model sends when every argument is required: a value for each, used or not.
+        const args = { pid: 7, key: '', screenshot_out_file: '', target: null }
+        yield { type: 'response', response: { content: '', toolCalls: [{ id: 'call_2', name: 'computer__click', arguments: args, rawArguments: JSON.stringify(args) }] } }
+        return
+      }
       else if (last?.role === 'user' && /look/.test(String(last.content))) {
         yield { type: 'response', response: { content: '', toolCalls: [{ id: 'call_1', name: 'computer__get_window_state', arguments: { pid: 1 }, rawArguments: '{"pid":1}' }] } }
         return
@@ -157,6 +164,13 @@ describe('computer use: pure parts', () => {
 		// Without the text tree the elements are all there is: keep them.
 		expect(shapeComputerResult({ elements: [1] })).toEqual({ elements: [1] })
 		expect(shapeComputerResult('done')).toBe('done')
+	})
+
+	it('leaves out an optional argument a model filled with an empty string', () => {
+		expect(shapeComputerArgs({ pid: 4, screenshot_out_file: '', session: '', text: '' }, ['pid', 'text'])).toEqual({ pid: 4, text: '' })
+		// A zero or false is a real value: only the driver knows what it means.
+		expect(shapeComputerArgs({ x: 0, from_zoom: false, key: 'a' }, [])).toEqual({ x: 0, from_zoom: false, key: 'a' })
+		expect(shapeComputerArgs(undefined)).toEqual({})
 	})
 
 	it('reads the version line', () => {
@@ -290,6 +304,18 @@ describe('computer use: a real host with a stand-in driver', () => {
 		expect(tool.resultText).not.toContain('"elements"')
 		expect(tool.resultText).toContain('1 image(s) attached')
 		expect(tool.resultSize).toBeLessThan(2000)
+		ws.close()
+	}, 60000)
+
+	it('offers every optional argument as nullable and sends the driver only what was given', async () => {
+		// The model must fill every argument. The driver takes an empty path or a
+		// null target as given and fails, so those never reach it.
+		const ws = await frames(wb)
+		await api.post('/chat/send', { ...chat, text: 'press the button' })
+		expect(await until(() => ws.got.some((f) => f.type === 'chat-done' || f.type === 'chat-error'))).toBe(true)
+		expect(ws.got.find((f) => f.type === 'chat-error')).toBeUndefined()
+		// `key` is required by the driver, so its empty string is sent. The rest is left out.
+		expect(ws.got.find((f) => f.type === 'chat-done').text).toBe('Tool said: click got {"pid":7,"key":""}')
 		ws.close()
 	}, 60000)
 

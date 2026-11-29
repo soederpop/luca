@@ -161,6 +161,57 @@ function wrapJsonSchema(inputSchema: Record<string, any>, description?: string) 
 	}
 }
 
+const OPTIONAL_NOTE = 'Optional: pass null to leave it out.'
+
+function allowsNull(schema: any): boolean {
+	if (!schema || typeof schema !== 'object') return false
+	if (schema.type === 'null' || (Array.isArray(schema.type) && schema.type.includes('null'))) return true
+	if (Array.isArray(schema.enum) && schema.enum.includes(null)) return true
+	return ['anyOf', 'oneOf'].some(key => Array.isArray(schema[key]) && schema[key].some((option: any) => option?.type === 'null'))
+}
+
+/**
+ * An MCP tool's input schema with every optional property also accepting null.
+ *
+ * An assistant sends each tool with all of its properties required (see
+ * Assistant.addTool), so the model must give a value for every one. For an
+ * MCP tool that means inventing values for arguments the server treats as
+ * optional: an empty file path, a pid of 0, a new-style argument next to the
+ * old ones it replaces. The server then acts on them or rejects the call.
+ * With null allowed the model can say "not given", and pruneOptionalNulls
+ * takes those out again before the call.
+ */
+export function withNullableOptionals(inputSchema: Record<string, any>): Record<string, any> {
+	const properties = inputSchema?.properties
+	if (!properties || typeof properties !== 'object') return inputSchema
+	const required = new Set<string>(Array.isArray(inputSchema.required) ? inputSchema.required : [])
+	const next: Record<string, any> = {}
+	for (const [name, prop] of Object.entries<any>(properties)) {
+		if (required.has(name) || !prop || typeof prop !== 'object' || allowsNull(prop)) {
+			next[name] = prop
+			continue
+		}
+		// The description stays at the top, where a model reads it.
+		const { description, ...rest } = prop
+		next[name] = { description: description ? `${description} ${OPTIONAL_NOTE}` : OPTIONAL_NOTE, anyOf: [rest, { type: 'null' }] }
+	}
+	return { ...inputSchema, properties: next }
+}
+
+/**
+ * Arguments as the MCP server should get them: an optional argument that is
+ * null (or undefined) is left out. A required one is sent as given.
+ */
+export function pruneOptionalNulls(args: Record<string, any> | undefined, inputSchema: Record<string, any> | undefined): Record<string, any> {
+	const required = new Set<string>(Array.isArray(inputSchema?.required) ? inputSchema!.required : [])
+	const out: Record<string, any> = {}
+	for (const [name, value] of Object.entries(args || {})) {
+		if ((value === null || value === undefined) && !required.has(name)) continue
+		out[name] = value
+	}
+	return out
+}
+
 /**
  * Simple glob-style matching: supports `*` as a wildcard for any sequence of characters.
  */
@@ -745,7 +796,8 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 
 	/**
 	 * The connected servers' tools as one `{ schemas, handlers }` bundle, each
-	 * named `serverName__toolName` with the server's own input schema. This is
+	 * named `serverName__toolName` with the server's own input schema, in which
+	 * every optional argument also accepts null (see withNullableOptionals). This is
 	 * what `assistant.use(bridge)` registers after it connects. Call it
 	 * yourself when a host owns the connection and mounts the tools on an
 	 * assistant it also owns: `assistant.use(bridge.materializedTools())`.
@@ -762,14 +814,14 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 			for (const tool of conn.tools) {
 				const materializedName = `${serverName}${sep}${tool.name}`
 				schemas[materializedName] = wrapJsonSchema(
-					tool.inputSchema || { type: 'object', properties: {} },
+					withNullableOptionals(tool.inputSchema || { type: 'object', properties: {} }),
 					tool.description,
 				)
 				handlers[materializedName] = async (args: Record<string, any>) => {
 					this.emit('toolCalled', serverName, tool.name)
 					const result = await conn.client.callTool({
 						name: tool.name,
-						arguments: args,
+						arguments: pruneOptionalNulls(args, tool.inputSchema),
 					})
 					return this._formatCallToolResult(result)
 				}
