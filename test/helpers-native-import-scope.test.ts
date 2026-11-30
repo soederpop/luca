@@ -9,8 +9,13 @@ import { NodeContainer } from '../src/node/container'
  */
 describe('helpers native import is scoped to the project root', () => {
 	it('loads a command outside rootDir that imports zod', async () => {
-		// The repo root has node_modules/luca, so useNativeImport is true here.
-		const container = new NodeContainer({ cwd: process.cwd() })
+		// A project root with luca in node_modules turns native import on. Made
+		// here, because this checkout only has that link where someone added it
+		// by hand: CI's fresh install does not.
+		const probe = new NodeContainer({ cwd: process.cwd() })
+		const root = probe.paths.resolve(probe.feature('os').tmpdir, `luca-native-root-${probe.utils.uuid().slice(0, 8)}`)
+		probe.fs.mkdirSync(probe.paths.resolve(root, 'node_modules', 'luca'), { recursive: true })
+		const container = new NodeContainer({ cwd: root })
 		const helpers = container.feature('helpers') as any
 		expect(helpers.useNativeImport).toBe(true)
 
@@ -28,12 +33,13 @@ describe('helpers native import is scoped to the project root', () => {
 
 		try {
 			expect(helpers.shouldNativeImport(dir)).toBe(false)
-			expect(helpers.shouldNativeImport(container.paths.resolve(process.cwd(), 'commands'))).toBe(true)
+			expect(helpers.shouldNativeImport(container.paths.resolve(root, 'commands'))).toBe(true)
 
 			const names = await helpers.discover('commands', { directory: dir })
 			expect(names).toContain('zod-user')
 		} finally {
 			container.fs.rmSync(dir, { recursive: true, force: true })
+			container.fs.rmSync(root, { recursive: true, force: true })
 		}
 	})
 

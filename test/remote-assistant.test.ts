@@ -235,12 +235,16 @@ describe('RemoteAssistant', () => {
 		const onStdout = (line: string) => stdout.push(line)
 		shared.on('stdout', onStdout)
 		const answer = await shared.ask('use childEcho')
-		shared.off('stdout', onStdout)
 
 		expect(answer).toBe(`tool said child:hi:${shared.pid}`)
 		expect(Object.keys(shared.tools)).toEqual(expect.arrayContaining(['childEcho', 'blockFor', 'parentTool']))
 		expect(shared.toolSources.childEcho).toBe('tools.ts')
-		// The tool printed to stdout; the protocol did not notice.
+		// The tool printed to stdout; the protocol did not notice. The answer
+		// and the stdout pipe are separate channels, so the line can land after
+		// the answer (it did on a loaded CI runner): wait for it, with a limit.
+		const deadline = Date.now() + 3000
+		while (!stdout.join('\n').includes('childEcho printing to stdout') && Date.now() < deadline) await Bun.sleep(20)
+		shared.off('stdout', onStdout)
 		expect(stdout.join('\n')).toContain('childEcho printing to stdout')
 		// A child tool can also be called directly through the snapshot
 		expect(await shared.tools.childEcho!.handler({ q: 'direct' })).toBe(`child:direct:${shared.pid}`)

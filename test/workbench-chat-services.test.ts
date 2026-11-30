@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readChatServiceStart, sessionRow } from '../src/workbench/chat-services'
 import { chatUiHtml } from '../src/servers/chat-service/ui'
+import { readHandshake } from './support/workbench-host'
 
 const CLI = join(join(import.meta.dir, '..'), 'src/cli/cli.ts')
 type Proc = ReturnType<typeof Bun.spawn>
@@ -29,20 +30,6 @@ const STUB_CLI = `export async function main(container: any) {
   })
 }
 `
-
-async function firstLine(p: Proc): Promise<string> {
-  const reader = (p.stdout as ReadableStream<Uint8Array>).getReader()
-  const dec = new TextDecoder()
-  let buf = ''
-  for (;;) {
-    const r = await reader.read()
-    if (r.done) break
-    buf += dec.decode(r.value)
-    const i = buf.indexOf('\n')
-    if (i >= 0) { reader.releaseLock(); return buf.slice(0, i) }
-  }
-  throw new Error('no first line: ' + buf)
-}
 
 const headers = () => ({ Authorization: `Bearer ${token}`, 'content-type': 'application/json' })
 const post = async (path: string, body: any = {}) => {
@@ -89,11 +76,11 @@ beforeAll(async () => {
   }
   writeFileSync(join(dir, 'luca.cli.ts'), STUB_CLI)
   proc = Bun.spawn(['bun', 'run', CLI, 'workbench'], {
-    cwd: dir, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore',
+    cwd: dir, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe',
     // HOME too: assistants in ~/.luca/assistants would join the project's.
     env: { ...process.env, XDG_CACHE_HOME: cacheHome, HOME: join(cacheHome, 'home'), LUCA_PLUGINS: '' },
   })
-  const info = JSON.parse(await firstLine(proc))
+  const info = await readHandshake(proc)
   base = `http://127.0.0.1:${info.port}`
   hostPort = info.port
   token = info.token
