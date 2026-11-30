@@ -1,6 +1,6 @@
 ---
 name: drawing-on-canvas
-description: Draws, charts, maps and builds small interactive views on a canvas — a locked-down web page the workbench host serves and an assistant drives with createCanvas, canvasEval and canvasSnapshot. The page has the Luca web runtime, loads packages from unpkg, gets street map tiles from the host, and talks to servers the assistant starts and to the workbench host's read-only routes. Use when someone asks to draw, sketch, chart, plot, visualize, diagram or prototype something on screen, to "show me" data, to put places, addresses, coordinates or other geodata on a map, or to build a live view of data that a project server provides.
+description: Draws, charts, maps and builds small interactive views on a canvas — a locked-down web page the workbench host serves and an assistant drives with createCanvas, canvasEval and canvasSnapshot. The page has the Luca web runtime, React with luca/react hooks, the project's own React components, Excalidraw whiteboards, loads packages from unpkg, gets street map tiles from the host, and talks to servers the assistant starts and to the workbench host's read-only routes. Use when someone asks to draw, sketch, chart, plot, visualize, diagram or prototype something on screen, to "show me" data, to put places, addresses, coordinates or other geodata on a map, or to build a live view of data that a project server provides.
 ---
 
 # Drawing on a Canvas
@@ -30,6 +30,7 @@ The workbench host serves the page, so canvas tools exist only in a chat the wor
 
 - **One expression gives back its value.** `canvas.width` works. For more than one statement, use `return`.
 - **Top-level `await` works.**
+- **TypeScript, JSX and `import` work.** `import { useState } from 'react'` becomes a dynamic import that the page's import map resolves. Write `<App />` freely.
 - **Local variables end with the call.** Keep what later calls need on `window`: `window.chart = ...`.
 - **Code that worked is saved** and runs again, in order, when the page reloads or the canvas opens again after a restart. So write each step so it can run again from a blank page. Pass `keep: false` for a question that draws nothing (`canvasEval({ id, code: 'stage.clientWidth', keep: false })`).
 - `console.log` output comes back in `logs`.
@@ -43,6 +44,8 @@ The workbench host serves the page, so canvas tools exist only in a chat the wor
 | `canvas` | A `<canvas>` that fills the stage. Its bitmap is in device pixels. |
 | `ctx` | Its 2D context, **already scaled to CSS pixels**: `ctx.fillRect(0, 0, stage.clientWidth, stage.clientHeight)` fills the stage. Made on first use, so `canvas.getContext('webgl')` still works if you never touch `ctx`. |
 | `dpr` | `devicePixelRatio`. |
+| `mount(element, target?)` | Renders React on the stage inside luca/react's `ContainerProvider`. Mount again to re-render. |
+| `excalidraw(target?, scene, options?)` | An editable Excalidraw whiteboard. Resolves to its API. |
 | `unpkg(pkg)` | Imports an ES module from unpkg: `const d3 = await unpkg('d3@7')`. |
 | `unpkg(pkg, globalName)` | Loads a UMD script and returns its global: `await unpkg('chart.js@4', 'Chart')`. |
 | `loadStylesheet(href)` | A stylesheet from unpkg: `loadStylesheet('leaflet@1.9.4/dist/leaflet.css')`. |
@@ -54,6 +57,50 @@ The workbench host serves the page, so canvas tools exist only in a chat the wor
 | `palette(n)` | `n` colors for chart series, from the theme's hues. |
 
 Pin versions (`d3@7`, `three@0.170.0`). An unpinned package can change under a saved canvas.
+
+## React
+
+The page has one React (19), served by the host. Never load React from unpkg: a second copy breaks hooks.
+
+| Import | What it is |
+|---|---|
+| `react`, `react-dom/client` | React itself |
+| `luca/react` | Container hooks: `useContainer()`, `useFeature(id, opts)`, `useContainerState(target)`, `useStateValue(target, key)`, `useEvent(target, event, fn)`, `useWaitFor(target, event)`, `useHelperState(helper)` |
+| `@project/<Name>` | A file in the project's `components/` folder (`components/Board.tsx`) |
+| `@excalidraw/excalidraw` | Excalidraw, on the same React |
+
+```tsx
+import { useState } from 'react'
+
+function Counter() {
+  const [n, setN] = useState(0)
+  return <button onClick={() => setN(n + 1)}>clicked {n}</button>
+}
+await mount(<Counter />)
+```
+
+- **`mount` wraps the tree in `ContainerProvider`**, so any component can call `useContainer()` and the other hooks. A hook re-renders when the helper's state changes: no polling.
+- **React renders after `mount` returns.** Read the DOM in your next call, or `canvasSnapshot`.
+- **Components live in the project, not in canvas code.** When the same piece is needed twice, or the person wants to keep it, write it to `components/<Name>.tsx` with your own file tools and import it as `@project/<Name>`. The host bundles it on each load, so an edit shows on the next page reload. Its own imports (other files, npm packages in the project) are bundled in; `react`, `luca/react` and `@project/*` come from the page.
+- **`createCanvas` lists the components** in `components`, with the first JSDoc block of each file as its description. Give every component a one-line JSDoc.
+- **Style with `var(--al-*)`** in `style` props, the same as plain DOM.
+
+## Excalidraw
+
+For a diagram the person can edit by hand:
+
+```js
+window.board = await excalidraw(null, `flowchart TD
+  A[Request] --> B{Cached?}
+  B -->|yes| C[Answer]
+  B -->|no| D[Fetch]`)
+return board.getSceneElements().length
+```
+
+- **`scene` is Mermaid source** (flowchart, sequence and class diagrams become shapes) **or element skeletons**: `{ type: 'rectangle', id, x, y, width, height, label: { text } }`, arrows with `start: { id }` and `end: { id }`.
+- **No target gives a 75vh box on the stage.** Pass an element with a fixed height for another size.
+- **Keep the API on `window`.** `board.getSceneElements()` reads what the person drew; `board.updateScene({ elements })` changes it.
+- It follows the theme's light or dark when made. Its fonts come from the host, CJK included.
 
 ## Size and theme: you are told, so use them
 

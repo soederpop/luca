@@ -27,6 +27,9 @@ function makeProject(): string {
 	mkdirSync(join(dir, 'assistants', 'helper'), { recursive: true })
 	writeFileSync(join(dir, 'assistants', 'helper', 'CORE.md'), '---\nprovider: stub\nmodel: stub-model\n---\n\nYou help.\n')
 	writeFileSync(join(dir, 'luca.cli.ts'), STUB_CLI)
+	mkdirSync(join(dir, 'components'), { recursive: true })
+	writeFileSync(join(dir, 'components', 'Board.tsx'), `import { useState } from 'react'\nimport { useContainer } from 'luca/react'\nimport { label } from './label'\n\n/** A counter board. */\nexport function Board() {\n  const [n, setN] = useState(0)\n  useContainer()\n  return <button onClick={() => setN(n + 1)}>{label(n)}</button>\n}\n`)
+	writeFileSync(join(dir, 'components', 'label.ts'), `export const label = (n: number) => 'count ' + n\n`)
 	return dir
 }
 
@@ -316,6 +319,40 @@ describe('workbench canvases', () => {
 		expect(boot.headers.get('content-type')).toContain('javascript')
 		const runtime = await fetch(`${wb.base}/canvas/runtime/luca.mjs?key=${key}`, { redirect: 'manual' })
 		expect([200, 302]).toContain(runtime.status)
+	})
+
+	it('puts an import map in the page and lets it run by its CSP hash', async () => {
+		const page = await fetch(`${wb.base}/canvas/${id}/?key=${key}`)
+		const html = await page.text()
+		const text = /<script type="importmap">([^<]*)<\/script>/.exec(html)?.[1]
+		expect(text).toBeTruthy()
+		const map = JSON.parse(text!)
+		expect(map.imports['react']).toMatch(/react\.mjs$/)
+		expect(map.imports['@project/']).toBe(`/canvas/_components/${key}/`)
+		const digest = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text!))).toString('base64')
+		expect(page.headers.get('content-security-policy')).toContain(`'sha256-${digest}'`)
+	})
+
+	it('bundles a project component with React left to the page', async () => {
+		expect((await fetch(`${wb.base}/canvas/_components/${'0'.repeat(32)}/Board`)).status).toBe(401)
+		expect((await fetch(`${wb.base}/canvas/_components/${key}/Nope`)).status).toBe(404)
+		const res = await fetch(`${wb.base}/canvas/_components/${key}/Board`)
+		expect(res.status).toBe(200)
+		expect(res.headers.get('content-type')).toContain('javascript')
+		const code = await res.text()
+		// Its own files are bundled in; React and luca/react stay imports for the import map.
+		expect(code).toContain('count ')
+		expect(code).toMatch(/from\s*["']react["']/)
+		expect(code).toMatch(/from\s*["']luca\/react["']/)
+		expect(code).not.toContain('__CLIENT_INTERNALS_DO_NOT_USE')
+	})
+
+	it('serves the vendored React without a key, and only .mjs files', async () => {
+		const vendored = existsSync(join(LUCA_ROOT, 'dist', 'canvas-vendor', 'react.mjs'))
+		const res = await fetch(`${wb.base}/canvas/_vendor/react.mjs`)
+		expect(res.status).toBe(vendored ? 200 : 404)
+		if (vendored) expect(await res.text()).toContain('useState')
+		expect((await fetch(`${wb.base}/canvas/_vendor/..%2Fbrowser.mjs`)).status).toBe(404)
 	})
 
 	it('passes map tiles to a page with a canvas key, from its disk cache the second time', async () => {

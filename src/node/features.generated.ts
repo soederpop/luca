@@ -190,7 +190,7 @@ export type { TailscaleNode, TailscaleState, TailscaleOptions, TailscaleRunResul
 export type { TelegramState, TelegramOptions, Telegram } from "./features/telegram";
 export type { TelnyxConnectorState, TelnyxConnectorOptions, TelnyxConnector } from "./features/telnyx-connector";
 export type { TmuxState, TmuxOptions, CaptureOptions, SessionInfo, TmuxPane, TmuxSession, Tmux } from "./features/tmux";
-export type { TransformOptions, TransformResult, Transpiler } from "./features/transpiler";
+export type { TransformOptions, BundleOptions, TransformResult, Transpiler } from "./features/transpiler";
 export type { TTSOptions, TTSState, TTS } from "./features/tts";
 export type { TunnelState, TunnelOptions, TunnelOpenOptions, TunnelWaitOptions, Tunnel } from "./features/tunnel";
 export type { TsSpan, TsJsdocBlock, TsExportInfo, TsClassMemberInfo, TsFunctionBody, TsSyntaxDiagnostic, TsEditResult, TypeScriptAst } from "./features/typescript";

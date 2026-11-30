@@ -1042,6 +1042,19 @@ the tile only shows the page and takes screenshots. lucaArchitect's guide is
   `WKContentRuleList` that blocks every load but loopback, `*.ts.net`,
   `100.64.0.0/10`, unpkg and `data:`/`blob:`/`about:`. WebKit's url-filter
   has no `|`: one rule per host. Frames go through `CanvasLockdown.allows`.
+- **React** (`src/workbench/canvas-react.ts`, tests in
+  `workbench-canvas-react.test.ts`): one React for the page, built by
+  `scripts/build-canvas-vendor.ts` into `dist/canvas-vendor` (part of
+  `build:web`) with React, `luca/react` and Excalidraw split over shared
+  chunks. Served keyless at `/canvas/_vendor/` (public library code; chunks
+  import each other by relative path, which would drop a `?key=`), else from
+  unpkg at the same luca version. The page's inline import map maps the bare
+  names; the CSP lets it in by its sha256. `/canvas/_components/<key>/<Name>`
+  bundles `<project>/components/<Name>.tsx` per request with React external.
+  Canvas code is compiled as TSX inside a wrapper function, static imports
+  become `await import()`, and JSX calls `__lucaJsx` (React loaded on first
+  use). Excalidraw always adds an esm.sh font fallback; the build rewrites it
+  to `./excalidraw/` beside the chunk, or every font range logs a CSP error.
 - **Map tiles**: a page cannot reach a public tile server, so the host
   passes tiles on at `/canvas/tiles/<source>/<z>/<x>/<y>.png` (any canvas
   key; `src/workbench/map-tiles.ts`). The one source is `openstreetmap`.

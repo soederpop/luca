@@ -5,6 +5,28 @@ export interface TransformOptions {
   loader?: 'ts' | 'tsx' | 'jsx' | 'js'
   format?: 'esm' | 'cjs'
   minify?: boolean
+  /** Classic JSX factory for tsx/jsx. Defaults to `React.createElement`. */
+  jsxFactory?: string
+  /** Classic JSX fragment for tsx/jsx. Defaults to `React.Fragment`. */
+  jsxFragmentFactory?: string
+}
+
+export interface BundleOptions {
+  /** `bun` (default) for the VM, `browser` for a page. */
+  target?: 'bun' | 'browser'
+  /** `cjs` (default) for the VM, `esm` for a page. */
+  format?: 'esm' | 'cjs'
+}
+
+/** The tsconfig Bun.Transpiler gets: classic JSX, with the factory names asked for. */
+function jsxTsconfig(options: TransformOptions): string {
+  return JSON.stringify({
+    compilerOptions: {
+      jsx: 'react',
+      ...(options.jsxFactory ? { jsxFactory: options.jsxFactory } : {}),
+      ...(options.jsxFragmentFactory ? { jsxFragmentFactory: options.jsxFragmentFactory } : {}),
+    },
+  })
 }
 
 export interface TransformResult {
@@ -222,7 +244,7 @@ export class Transpiler extends Feature {
       loader,
       deadCodeElimination: false,
       ...(loader === 'tsx' || loader === 'jsx'
-        ? { tsconfig: JSON.stringify({ compilerOptions: { jsx: 'react' } }) }
+        ? { tsconfig: jsxTsconfig(options) }
         : {}),
     })
     let result = transpiler.transformSync(code)
@@ -249,7 +271,7 @@ export class Transpiler extends Feature {
       loader,
       deadCodeElimination: false,
       ...(loader === 'tsx' || loader === 'jsx'
-        ? { tsconfig: JSON.stringify({ compilerOptions: { jsx: 'react' } }) }
+        ? { tsconfig: jsxTsconfig(options) }
         : {}),
     })
     let result = await transpiler.transform(code)
@@ -266,15 +288,19 @@ export class Transpiler extends Feature {
    * Returns CJS code ready for VM execution.
    *
    * @param filePath - Absolute path to the entrypoint file
-   * @param external - Module IDs to leave as require() calls (e.g. virtual modules)
-   * @returns The bundled CJS code string
+   * @param external - Module IDs to leave as imports (e.g. virtual modules, or `react` a page provides)
+   * @param options - `target` and `format`; the default is CJS for the bun VM
+   * @returns The bundled code string
    */
-  async bundle(filePath: string, external: string[] = []): Promise<string> {
+  async bundle(filePath: string, external: string[] = [], options: BundleOptions = {}): Promise<string> {
+    const target = options.target || 'bun'
     const result = await Bun.build({
       entrypoints: [filePath],
-      target: 'bun',
-      format: 'cjs',
+      target,
+      format: options.format || 'cjs',
       external,
+      // A browser bundle of a React component must not pick React's dev build.
+      ...(target === 'browser' ? { define: { 'process.env.NODE_ENV': JSON.stringify('production') } } : {}),
     } as any)
 
     if (!result.success) {

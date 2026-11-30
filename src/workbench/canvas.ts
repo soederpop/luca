@@ -25,6 +25,10 @@ import type { WebSocket } from 'ws'
 import { z } from 'zod'
 import { findWebBundle } from '../web/runtime-bundle.js'
 import { MapTiles, parseTilePath, tileSourcesForPage, DEFAULT_TILE_SOURCE } from './map-tiles.js'
+import {
+	canvasCodeToJs, canvasImportMap, componentFile, findCanvasVendorDir, importMapScript, listComponents, vendorFile,
+	COMPONENT_EXTERNALS, VENDOR_ROUTE, type CanvasComponent,
+} from './canvas-react.js'
 
 type Broadcast = (frame: Record<string, unknown>) => void
 
@@ -48,12 +52,16 @@ const LOOPBACK = ['http://127.0.0.1:*', 'ws://127.0.0.1:*', 'http://localhost:*'
 const TAILNET = ['http://*.ts.net:*', 'https://*.ts.net', 'ws://*.ts.net:*', 'wss://*.ts.net']
 const UNPKG = 'https://unpkg.com'
 
-/** The Content-Security-Policy of a canvas page. Pure. */
-export function canvasCsp(): string {
+/**
+ * The Content-Security-Policy of a canvas page. `scriptHashes` lets one
+ * inline script run: the page's import map, which can't be a file. Pure.
+ */
+export function canvasCsp(scriptHashes: string[] = []): string {
 	const local = [...LOOPBACK, ...TAILNET].join(' ')
+	const hashes = scriptHashes.length ? ' ' + scriptHashes.join(' ') : ''
 	return [
 		`default-src 'none'`,
-		`script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' ${UNPKG}`,
+		`script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' ${UNPKG}${hashes}`,
 		`style-src 'self' 'unsafe-inline' ${UNPKG}`,
 		`img-src 'self' data: blob: ${UNPKG} ${local}`,
 		`media-src 'self' data: blob: ${UNPKG} ${local}`,
@@ -173,8 +181,12 @@ export function canvasSlug(text: string): string {
 	return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
 }
 
-/** The page's HTML. The boot script is a file, so the CSP needs no inline script. */
-export function canvasHtml(id: string, title: string, key: string): string {
+/**
+ * The page's HTML. The boot script is a file; the one inline script is the
+ * import map, which the CSP lets in by its hash. It must come before any
+ * module loads, or the browser ignores it.
+ */
+export function canvasHtml(id: string, title: string, key: string, importMap?: string): string {
 	const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 	return `<!doctype html>
 <html>
@@ -182,7 +194,7 @@ export function canvasHtml(id: string, title: string, key: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<link rel="stylesheet" href="/_luca/desktop/kit.css">
+${importMap ? `<script type="importmap">${importMap}</script>\n` : ''}<link rel="stylesheet" href="/_luca/desktop/kit.css">
 <link rel="stylesheet" href="/canvas/${id}/canvas.css?key=${key}">
 <script src="/_luca/desktop/kit.js"></script>
 </head>
@@ -200,6 +212,7 @@ export function canvasHtml(id: string, title: string, key: string): string {
 export const CANVAS_CSS = `html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: auto; background: var(--al-ground, #fff); color: var(--al-text, #111); font: var(--al-text-base, 14px)/1.45 var(--al-font-sans, -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif); }
 #stage { position: absolute; inset: 0; overflow: auto; }
 #canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#app { position: relative; z-index: 1; min-height: 100%; }
 #canvas-status { position: fixed; right: 8px; bottom: 6px; font: 11px var(--al-font-mono, ui-monospace, Menlo, monospace); color: var(--al-text-faint, #888); pointer-events: none; }
 `
 
@@ -309,8 +322,66 @@ window.workbench = {
   },
 }
 
+/** JSX in canvas code calls this (the host compiles it): React loads on first use. */
+window.__lucaJsx = async () => { const R = await import('react'); return { h: R.createElement, F: R.Fragment } }
+
+/**
+ * mount(<App />) renders React on the stage, inside luca/react's ContainerProvider,
+ * so useContainer(), useFeature() and useStateValue() work. mount(el, '#side') renders into another element.
+ * Mounting again into the same element re-renders it.
+ */
+window.mount = async (element, target) => {
+  const [{ createRoot }, R, { ContainerProvider }] = await Promise.all([import('react-dom/client'), import('react'), import('luca/react')])
+  let el = typeof target === 'string' ? document.querySelector(target) : target
+  if (!el) {
+    el = document.getElementById('app')
+    if (!el) { el = document.createElement('div'); el.id = 'app'; stage.appendChild(el) }
+  }
+  if (!el.__root) el.__root = createRoot(el)
+  el.__root.render(R.createElement(ContainerProvider, { container }, element))
+  return el.__root
+}
+
+/**
+ * An editable Excalidraw whiteboard: await excalidraw('#board', scene). scene is Mermaid source
+ * (flowchart, sequence and class diagrams become shapes) or element skeletons
+ * ({ type: 'rectangle', id, x, y, width, height, label: { text } }, arrows with start: { id } and end: { id }).
+ * Resolves to the Excalidraw API (getSceneElements, updateScene, scrollToContent). No target: a 75vh box on the stage.
+ */
+window.excalidraw = async (target, scene, options) => {
+  const url = import.meta.resolve('@excalidraw/excalidraw')
+  // Its fonts come from here; its default is a CDN the CSP blocks.
+  window.EXCALIDRAW_ASSET_PATH = new URL('excalidraw/', url).href
+  if (!document.querySelector('link[data-excalidraw]')) {
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = new URL('excalidraw/excalidraw.css', url).href
+    link.setAttribute('data-excalidraw', '')
+    document.head.appendChild(link)
+  }
+  const [X, R, { createRoot }] = await Promise.all([import('@excalidraw/excalidraw'), import('react'), import('react-dom/client')])
+  let el = typeof target === 'string' ? document.querySelector(target) : target
+  if (!el) { el = document.createElement('div'); el.style.cssText = 'position:relative;z-index:1;height:75vh'; stage.appendChild(el) }
+  let skeletons = scene || []
+  let files = {}
+  if (typeof scene === 'string') { const parsed = await X.parseMermaidToExcalidraw(scene); skeletons = parsed.elements; files = parsed.files || {} }
+  return new Promise((resolve) => {
+    const props = {
+      theme: window.theme.scheme === 'dark' ? 'dark' : 'light',
+      ...(options || {}),
+      excalidrawAPI: resolve,
+      // Transparent lets the page ground show; a real color gets inverted by its dark mode.
+      initialData: { elements: X.convertToExcalidrawElements(skeletons), files, appState: { viewBackgroundColor: 'transparent' }, scrollToContent: true },
+    }
+    if (el.__root) el.__root.unmount()
+    el.__root = createRoot(el)
+    el.__root.render(R.createElement(X.Excalidraw, props))
+  })
+}
+
 /** Clear the stage now: the default canvas is wiped, everything else on the stage goes. Saved code still runs on reload (resetCanvas drops it). */
 window.clear = () => {
+  for (const el of stage.querySelectorAll('*')) if (el.__root) { try { el.__root.unmount() } catch {} el.__root = null }
   for (const el of [...stage.children]) if (el !== canvas) el.remove()
   if (canvas.__kind !== 'webgl' && canvas.__kind !== 'webgl2') canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height)
 }
@@ -458,6 +529,7 @@ export class Canvases {
 	private canvases = new Map<string, Canvas>()
 	private snapshots = new Map<string, Pending>()
 	private bundlePath: string | undefined | null = null
+	private vendorDir: string | undefined | null = null
 	private loaded = false
 	private tiles: MapTiles
 	/** One MCP server per chat (`''` for none), so a canvas it opens is tagged with that chat. */
@@ -742,6 +814,34 @@ export class Canvases {
 			return true
 		}
 
+		// The vendored React: public library code, no key. Chunks import each other by relative path, which drops a query.
+		if (seg[1] === '_vendor' && seg.length >= 3) {
+			const want = vendorFile(seg.slice(2).map((s) => { try { return decodeURIComponent(s) } catch { return '' } }))
+			if (this.vendorDir === null) this.vendorDir = findCanvasVendorDir(this.container)
+			if (!want || !this.vendorDir) { send(404, 'text/plain', 'not found'); return true }
+			const path = this.container.paths.resolve(this.vendorDir, want.rel)
+			try {
+				// Chunk names carry a content hash, so they may stay cached. Entry names (react.mjs) don't change when luca does.
+				const cache = /^chunk-[\w]+\.mjs$/.test(want.rel) || want.rel.startsWith('excalidraw/fonts/') ? 'private, max-age=86400' : 'no-cache'
+				send(200, want.type, this.container.feature('fs').readFile(path, null) as Buffer, { 'cache-control': cache })
+			} catch { send(404, 'text/plain', 'not found') }
+			return true
+		}
+
+		// A project component, bundled now with React left to the page: /canvas/_components/<key>/<Name>.
+		if (seg[1] === '_components' && seg.length === 4) {
+			this.load()
+			const ck = decodeURIComponent(seg[2]!)
+			if (![...this.canvases.values()].some((c) => c.key === ck)) { send(401, 'text/plain', 'unauthorized'); return true }
+			const file = componentFile(this.container, decodeURIComponent(seg[3]!))
+			if (!file) { send(404, 'text/plain', `no component ${seg[3]} in components/`); return true }
+			void this.container.feature('transpiler').bundle(file, COMPONENT_EXTERNALS, { target: 'browser', format: 'esm' })
+				.then((code: string) => send(200, 'text/javascript; charset=utf-8', code))
+				// A module that fails to load says why in the page's console, so the error is a module that throws.
+				.catch((err: any) => send(200, 'text/javascript; charset=utf-8', `throw new Error(${JSON.stringify(`component ${seg[3]}: ${String(err?.message ?? err)}`)})`))
+			return true
+		}
+
 		// Map tiles: any canvas key opens them. Six segments, so a canvas with the id `tiles` keeps its own paths.
 		if (seg[1] === 'tiles' && seg.length === 6) {
 			this.load()
@@ -759,7 +859,10 @@ export class Canvases {
 		const c = this.byKey(id, key)
 		if (!c) { send(401, 'text/plain', 'unauthorized'); return true }
 		const file = seg.slice(2).join('/')
-		if (file === '' || file === 'index.html') send(200, 'text/html; charset=utf-8', canvasHtml(c.id, c.title, c.key))
+		if (file === '' || file === 'index.html') {
+			const map = importMapScript(canvasImportMap({ key: c.key, vendorBase: this.vendorBase() }))
+			send(200, 'text/html; charset=utf-8', canvasHtml(c.id, c.title, c.key, map.text), { 'content-security-policy': canvasCsp([map.hash]) })
+		}
 		else if (file === 'boot.js') send(200, 'text/javascript; charset=utf-8', canvasBoot(c.id))
 		else if (file === 'canvas.css') send(200, 'text/css; charset=utf-8', CANVAS_CSS)
 		else send(404, 'text/plain', 'not found')
@@ -889,14 +992,20 @@ export class Canvases {
 		})
 	}
 
-	/** TypeScript in, the JavaScript the page runs out. Plain JavaScript passes through. */
+	/** TypeScript, JSX and static imports in; the JavaScript the page runs out. */
 	private toJs(code: string): string {
-		try {
-			return this.container.feature('transpiler').transformSync(code, { loader: 'ts' }).code
-		} catch {
-			// A top-level `return` is not valid TS to esbuild; it is fine in the page's function body.
-			return code
-		}
+		return canvasCodeToJs(code, this.container.feature('transpiler'))
+	}
+
+	/** Where the page loads React from: this host, else the same luca version on unpkg. */
+	private vendorBase(): string {
+		if (this.vendorDir === null) this.vendorDir = findCanvasVendorDir(this.container)
+		return this.vendorDir ? VENDOR_ROUTE : `${UNPKG}/luca@${this.opts.lucaVersion}/dist/canvas-vendor/`
+	}
+
+	/** The project's components a canvas can import as `@project/<name>`. */
+	components(): CanvasComponent[] {
+		return listComponents(this.container)
 	}
 
 	/**
@@ -1042,10 +1151,10 @@ export class Canvases {
 			createCanvas: z.object({
 				title: z.string().optional().describe('A short title for the canvas tile, like "Sales chart"'),
 				id: z.string().optional().describe('Reopen the canvas with this id instead of making a new one'),
-			}).describe('Make a canvas: a blank web page in a Luca Desktop tile that you draw on with canvasEval. It opens beside the chat. The page has the Luca web runtime (`container`), a full-size <canvas> (`canvas`, `ctx`), and can load packages from unpkg. Its ground and text follow the app theme. Returns its id, `stage` (width and height in CSS px, scheme, theme name) and `tokens` (every --al-* theme value). Use var(--al-*) in CSS so a theme change restyles the page; use the hex values only where a library needs a real color.'),
+			}).describe('Make a canvas: a blank web page in a Luca Desktop tile that you draw on with canvasEval. It opens beside the chat. The page has the Luca web runtime (`container`), a full-size <canvas> (`canvas`, `ctx`), can load packages from unpkg, and has React (JSX works in canvasEval; mount(<App />) renders it with luca/react hooks) and Excalidraw (await excalidraw(target, mermaidOrSkeletons) for an editable whiteboard). Its ground and text follow the app theme. Returns its id, `components` (the project React components, import them as `@project/<name>`), `stage` (width and height in CSS px, scheme, theme name) and `tokens` (every --al-* theme value). Use var(--al-*) in CSS so a theme change restyles the page; use the hex values only where a library needs a real color.'),
 			canvasEval: z.object({
 				id: z.string().describe('The canvas id from createCanvas'),
-				code: z.string().describe('JavaScript or TypeScript to run in the page. A single expression gives back its value; otherwise use `return`. Top-level await works. Globals: container (Luca web container), stage (the full-page div), canvas and ctx (the default 2d context, made on first use), unpkg(pkg) to import an ES module from unpkg, unpkg(pkg, globalName) for a UMD script, loadStylesheet(href), workbench.get(path) to read the host, mapTiles() for street map tiles ({ url, attribution, maxZoom } for a Leaflet tile layer; public tile servers do not load), emit(name, data) to send events back, theme.get("accent") for one token value, palette(n) for n chart colors from the theme. Local variables do not live past one call: keep what you need on window.'),
+				code: z.string().describe('JavaScript, TypeScript or TSX to run in the page. `import` works: react, react-dom/client, luca/react (useContainer, useFeature, useStateValue, useEvent and more), luca, and @project/<Name> for a file in the project\'s components/ folder. mount(<App />) renders React on the stage inside the container provider; mount again to re-render. await excalidraw(target?, scene) makes an editable whiteboard from Mermaid source or element skeletons and resolves to its API: keep it on window. A single expression gives back its value; otherwise use `return`. Top-level await works. Globals: container (Luca web container), stage (the full-page div), canvas and ctx (the default 2d context, made on first use), unpkg(pkg) to import an ES module from unpkg, unpkg(pkg, globalName) for a UMD script, loadStylesheet(href), workbench.get(path) to read the host, mapTiles() for street map tiles ({ url, attribution, maxZoom } for a Leaflet tile layer; public tile servers do not load), emit(name, data) to send events back, theme.get("accent") for one token value, palette(n) for n chart colors from the theme. Local variables do not live past one call: keep what you need on window.'),
 				timeoutMs: z.number().optional().describe('How long to wait for the result. Default 30000'),
 				keep: z.boolean().optional().describe('Save this code so it runs again when the page reloads. Default true. Pass false for questions that draw nothing'),
 			}).describe('Run code in a canvas page and get the result, console output, or the error. The answer has the current `stage`, and `tokens` when the theme is new to you.'),
@@ -1067,7 +1176,8 @@ export class Canvases {
 				if (answer.status !== 200) return answer.body
 				const c = this.canvases.get(answer.body.canvas.id)!
 				const open = await this.waitForPage(c, CONNECT_WAIT_MS)
-				return { ...answer.body, canvas: this.view(c), ready: open, ...this.report(c.id, chat), note: open ? undefined : 'The page has not linked yet. canvasEval waits for it.' }
+				const components = this.components()
+				return { ...answer.body, canvas: this.view(c), ready: open, ...this.report(c.id, chat), ...(components.length ? { components } : {}), note: open ? undefined : 'The page has not linked yet. canvasEval waits for it.' }
 			},
 			canvasEval: async (args: { id: string; code: string; timeoutMs?: number; keep?: boolean }) => {
 				const id = String(args?.id || '')
