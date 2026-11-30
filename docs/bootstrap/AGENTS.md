@@ -67,7 +67,9 @@ Use `luca serve --setup <file>` when the server needs more than routes and stati
 
 `assistants/<name>/CORE.md` is an assistant's system prompt, with optional `tools.ts` and `hooks.ts`. `luca chat <name>` runs it. See `12-assistants.md`.
 
-`assistants/options.yml` changes assistants without editing them. Later layers win: CORE.md frontmatter, then `defaults:` (every assistant), then `<name>:` (one assistant), then options passed in code, then `beforeAssistantCreated()` in `assistants/hooks.ts`. The file can also target assistants from plugins or `~/.luca/assistants`, hide one with `disabled`, and carry your own settings under `config:`. Unknown top-level keys are dropped with a warning.
+`assistants/options.yml` changes assistants without editing them. Later layers win: CORE.md frontmatter, then `defaults:` (every assistant), then `<name>:` (one assistant), then options passed in code, then `beforeAssistantCreated()` in `assistants/hooks.ts`. The file can also hide an assistant with `disabled` and carry your own settings under `config:`. Unknown top-level keys are dropped with a warning.
+
+If this project pulls assistants from a plugin or from `~/.luca/assistants`, set their options for this project alone under `<name>:` in the same file. `preloadDocs` is a good way to inject project context: list this project's docs under `lucaArchitect:`, for example, and the Luca Desktop assistant reads them in every conversation here. Those paths resolve against the project root.
 
 An assistant names its model provider with `provider:`. Provider profiles come from built-in presets (`openai`, `anthropic`, `local`, `ollama`, `lmstudio`), then `~/.luca/model-providers.yml`, then the `providers:` section of `assistants/options.yml`, then code in `luca.cli.ts`. The later source wins. With no provider set, Luca picks in this order:
 
