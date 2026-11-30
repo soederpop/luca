@@ -645,6 +645,12 @@ final class Shell: ObservableObject {
         scheduleSave()
     }
 
+    /// A note that stays until the next `flash` (a long first-launch step).
+    func holdNote(_ text: String) {
+        messageTask?.cancel()
+        message = text
+    }
+
     func flash(_ text: String) {
         message = text
         messageTask?.cancel()

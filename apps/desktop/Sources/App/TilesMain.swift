@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = ThemeSettings.shared
         CodeHighlighter.shared.warm()
         KeymapStore.shared.start()
+        LucaInstaller.shared.start()
         ProjectHub.shared.start()
         ProjectToolsStore.shared.start()
         BundledAssistants.installInBackground()

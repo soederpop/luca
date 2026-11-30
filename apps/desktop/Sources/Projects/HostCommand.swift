@@ -58,9 +58,10 @@ enum HostCommand {
 
     /// Where to look for `luca` and `bun`. A GUI app starts with a short
     /// PATH, so the login shell's PATH comes first, then this process's,
-    /// then the places bun and Homebrew install to.
+    /// then the places install.sh (and the app's own
+    /// first-launch download), bun and Homebrew install to.
     static func searchPath(loginPath: String?, environmentPath: String?, home: String) -> [String] {
-        let extra = ["\(home)/.bun/bin", "\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+        let extra = ["\(home)/.luca/bin", "\(home)/.bun/bin", "\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
         var seen = Set<String>()
         var out: [String] = []
         for dir in (loginPath ?? "").split(separator: ":").map(String.init)

@@ -191,6 +191,8 @@ final class ProjectHub: ObservableObject {
             guard let self else { return }
             var started: WorkbenchHostProcess?
             do {
+                // A first launch may still be downloading luca: wait for it.
+                if entry.host == nil, words.first == "luca" { await LucaInstaller.shared.ready() }
                 let environment = await self.hostEnvironment()
                 guard self.attempts[id] == attempt else { return }
                 let process: WorkbenchHostProcess
@@ -354,7 +356,7 @@ final class ProjectHub: ObservableObject {
         return env
     }
 
-    nonisolated private static func readLoginPath() -> String? {
+    nonisolated static func readLoginPath() -> String? {
         let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
         let process = Process()
         process.executableURL = URL(fileURLWithPath: shell)

@@ -18,7 +18,17 @@ The keyboard-first workbench for any Luca project folder. It lives in
   notarizes the app on each push to `main` that changes `apps/desktop/`,
   and publishes it as a `desktop-v<version>-<build>` GitHub release (never
   marked latest, so `luca self-update` is not affected). `luca desktop
-  install` downloads the newest one into `/Applications`.
+  install` downloads the newest one into `/Applications`. Each build also
+  ships a signed, notarized `Luca-Desktop.dmg`, and CI copies the zip and
+  dmg onto the `desktop-latest` release, the website's fixed download link
+  (`releases/download/desktop-latest/Luca-Desktop.dmg`).
+- **First launch installs luca** (`LucaInstaller`). When the host command
+  is `luca` and none is on the login PATH or in the usual folders, it
+  downloads `luca-darwin-arm64` from the latest release to `~/.luca/bin`
+  (as `install.sh` does; `LUCA_INSTALL_DIR` moves it) and adds that folder
+  to `.zshrc` / `.bash_profile` / fish config (`ShellPathLine`, the same
+  line as `install.sh`). A host start waits for it. A failed download asks
+  "Try again" in the palette. `~/.luca/bin` is in `HostCommand.searchPath`.
 
 ## Bundled assistants
 

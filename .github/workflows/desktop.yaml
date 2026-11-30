@@ -9,6 +9,13 @@ name: Luca Desktop
 # install.sh and `luca self-update` read releases/latest and must keep finding
 # the luca binaries. The tag does not match release.yaml's `v*` trigger.
 #
+# Each build also ships Luca-Desktop.dmg (drag the app to Applications), and
+# CI copies the zip and dmg to the release tagged desktop-latest, so the
+# website has one link that never changes:
+#   https://github.com/soederpop/luca/releases/download/desktop-latest/Luca-Desktop.dmg
+# That tag does not start with desktop-v, so `luca desktop install` skips it.
+# On first launch the app downloads the luca binary if the Mac has none.
+#
 # Signing uses the same Developer ID and notary secrets as release.yaml.
 env:
   MAC_SIGN_IDENTITY: "Developer ID Application: Jonathan Soeder (TXYJ5S79U2)"
@@ -95,6 +102,31 @@ jobs:
           # Zip again so the download carries the stapled ticket.
           ditto -c -k --keepParent "dist/Luca Desktop.app" dist/Luca-Desktop.zip
 
+      # A disk image with the app and an Applications link, so a person
+      # drags one onto the other. The image is signed, notarized and stapled
+      # on its own: Gatekeeper checks it when it opens, before the app.
+      - name: Build DMG
+        working-directory: apps/desktop
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          rm -rf dist/dmg dist/Luca-Desktop.dmg
+          mkdir dist/dmg
+          ditto "dist/Luca Desktop.app" "dist/dmg/Luca Desktop.app"
+          ln -s /Applications dist/dmg/Applications
+          hdiutil create -volname "Luca Desktop" -srcfolder dist/dmg \
+            -fs HFS+ -format UDZO -ov dist/Luca-Desktop.dmg
+          rm -rf dist/dmg
+          codesign --sign "$MAC_SIGN_IDENTITY" --timestamp dist/Luca-Desktop.dmg
+          xcrun notarytool submit dist/Luca-Desktop.dmg \
+            --apple-id "$APPLE_ID" \
+            --password "$APPLE_APP_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --wait
+          xcrun stapler staple dist/Luca-Desktop.dmg
+
       - name: Read version
         id: version
         working-directory: apps/desktop
@@ -115,5 +147,27 @@ jobs:
           body: |
             Luca Desktop for Apple Silicon Macs (macOS 15.4 or newer).
 
-            Install or update with `luca desktop install`, or download Luca-Desktop.zip and move the app to /Applications.
-          files: apps/desktop/dist/Luca-Desktop.zip
+            Open Luca-Desktop.dmg and drag the app to Applications. On first launch it installs the luca command if the Mac has none.
+
+            Or install and update with `luca desktop install`.
+          files: |
+            apps/desktop/dist/Luca-Desktop.zip
+            apps/desktop/dist/Luca-Desktop.dmg
+
+      # The website's download link. The release stays; its files are
+      # replaced, so the link works between builds.
+      - name: Update desktop-latest
+        working-directory: apps/desktop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          notes="Newest Luca Desktop build ($TAG). Open Luca-Desktop.dmg and drag the app to Applications. On first launch it installs the luca command if the Mac has none."
+          if gh release view desktop-latest >/dev/null 2>&1; then
+            gh release upload desktop-latest dist/Luca-Desktop.dmg dist/Luca-Desktop.zip --clobber
+            gh release edit desktop-latest --notes "$notes" --latest=false
+          else
+            gh release create desktop-latest dist/Luca-Desktop.dmg dist/Luca-Desktop.zip \
+              --title "Luca Desktop (newest build)" --notes "$notes" \
+              --target "$GITHUB_SHA" --latest=false
+          fi

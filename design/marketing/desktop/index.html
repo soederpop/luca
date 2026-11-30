@@ -91,6 +91,9 @@
       .cmd code { font-size: 1em; color: var(--white); overflow-x: auto; white-space: nowrap; min-width: 0; }
       .copy { font: inherit; font-family: var(--sans); font-size: 0.8rem; color: var(--bg); background: var(--white); border: 0; border-radius: 8px; padding: 6px 11px; cursor: pointer; }
       .copy.done { background: var(--green); }
+      .btn-dl { display: inline-flex; align-items: center; gap: 10px; background: var(--blue, #81b5ff); color: #10131e; font-weight: 600; font-size: 1rem; border-radius: 12px; padding: 12px 22px; text-decoration: none; }
+      .btn-dl:hover { filter: brightness(1.08); }
+      .btn-dl small { font-weight: 400; opacity: 0.75; font-size: 0.82rem; }
       .btn-ghost { color: var(--muted); font-size: 0.92rem; padding: 10px 6px; }
       .req { color: var(--faint); font-size: 0.82rem; margin-top: 14px; }
 
@@ -171,10 +174,10 @@
           your endpoints, run code with the container in scope, edit your docs, and talk to the assistants inside.
         </p>
         <div class="install">
-          <div class="cmd"><span class="p">$</span><code>luca desktop install --open</code><button class="copy" data-copy="luca desktop install --open">Copy</button></div>
+          <a class="btn-dl" href="https://github.com/soederpop/luca/releases/download/desktop-latest/Luca-Desktop.dmg">Download for Mac <small>.dmg</small></a>
           <a class="btn-ghost" href="#install">Other ways to install &rarr;</a>
         </div>
-        <p class="req">macOS 15.4 or later. Needs the <a href="/">luca</a> CLI, version 3.27 or later.</p>
+        <p class="req">Apple Silicon, macOS 15.4 or later. Open it, drag Luca Desktop to Applications. It installs the <a href="/">luca</a> command for you on first launch.</p>
 
         <figure class="hero-shot shot" style="margin-left: 0; margin-right: 0">
           <img src="shots/hero.webp" width="2000" height="1100" alt="Luca Desktop with four tiles for one project: the project overview, the registry of features, clients, servers and commands, the endpoints list, and the docs grouped by model." fetchpriority="high" />
@@ -337,7 +340,9 @@
 
       <section class="get" id="install">
         <h2>Install Luca Desktop</h2>
-        <p class="lead" style="margin: 0 auto">Get the luca CLI, then let it install the app. Signed and notarized by Apple.</p>
+        <p class="lead" style="margin: 0 auto">Download the app, open it, drag it to Applications. On first launch it installs the luca command, so it also works in Terminal and in Claude Code. Signed and notarized by Apple.</p>
+        <p style="margin: 24px 0"><a class="btn-dl" href="https://github.com/soederpop/luca/releases/download/desktop-latest/Luca-Desktop.dmg">Download for Mac <small>.dmg</small></a></p>
+        <p class="alt">Already use the terminal? Install both with two commands:</p>
         <div class="cmds">
           <div class="cmd"><span class="p">$</span><code>curl -fsSL https://luca-js.soederpop.com/install.sh | bash</code><button class="copy" data-copy="curl -fsSL https://luca-js.soederpop.com/install.sh | bash">Copy</button></div>
           <div class="cmd"><span class="p">$</span><code>luca desktop install --open</code><button class="copy" data-copy="luca desktop install --open">Copy</button></div>
