@@ -49,8 +49,11 @@ export type SimpleSelector<Schema extends z.ZodType = z.ZodType> = typeof Select
  * returns `{ data, cached, cacheKey }`.
  *
  * Caching is on by default and keyed by `hashObject({ selectorName, args, gitSha })`.
- * Export a `cacheKey(args, context)` function to customize, or set `cacheable = false`
- * to disable.
+ * That suits facts that are a pure function of the committed tree. The default key
+ * does NOT change on uncommitted edits, outside a git repo, or when the selector's
+ * own code changes, so those cases return stale data. Export a synchronous
+ * `cacheKey(args, context)` built from the inputs the fact reads (the selector name
+ * is added for you), or set `cacheable = false` to disable.
  *
  * @example
  * ```typescript
@@ -58,8 +61,10 @@ export type SimpleSelector<Schema extends z.ZodType = z.ZodType> = typeof Select
  * export const description = 'Returns parsed package.json data'
  * export const argsSchema = z.object({ field: z.string().optional() })
  *
- * export function cacheKey(args, context) {
- *   return context.container.git.sha
+ * // Key on file content, so uncommitted edits to package.json are seen.
+ * export function cacheKey(args, { container }) {
+ *   const manifest = container.feature('fs').readFile('package.json')
+ *   return container.utils.hashObject({ args, manifest })
  * }
  *
  * export async function run(args, context) {
@@ -126,7 +131,7 @@ export class Selector<
 			try {
 				const cache = this._getCache()
 				if (await cache.has(resolvedCacheKey)) {
-					const data = await cache.get(resolvedCacheKey, true)
+					const data = await cache.getJson(resolvedCacheKey)
 					return { data, cached: true, cacheKey: resolvedCacheKey }
 				}
 			} catch {
@@ -153,7 +158,8 @@ export class Selector<
 		// Cache store
 		if (Cls.cacheable) {
 			try {
-				await this._getCache().set(resolvedCacheKey, data)
+				// setJson, not set: set() stores strings raw, so a string result could not be parsed back.
+				await this._getCache().setJson(resolvedCacheKey, data)
 			} catch {
 				// Cache write failure is non-fatal
 			}

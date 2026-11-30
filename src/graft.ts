@@ -140,8 +140,11 @@ export function graftModule<T extends typeof Helper>(
 
 		if (typeof moduleExports.cacheKey === 'function') {
 			const cacheKeyFn = moduleExports.cacheKey
+			// All selectors share one diskCache, so namespace the author's key by selector.
+			// Without this, two selectors that both return git.sha read each other's data.
 			;(GraftedClass as any).prototype.resolveCacheKey = function (args: any, context: any) {
-				return cacheKeyFn(args, context)
+				const selectorName = (this.constructor as any).shortcut || 'selector'
+				return this.container.utils.hashObject({ selectorName, key: cacheKeyFn(args, context) })
 			}
 		}
 	}

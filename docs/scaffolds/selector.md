@@ -35,13 +35,25 @@ export const description = '{{description}}'
 
 ## Caching
 
-Selectors cache by default. The default cache key is `hashObject({ selectorName, args, gitSha })` — same args + same commit = cache hit.
+Selectors cache by default. The default cache key is `hashObject({ selectorName, args, gitSha })`: same args and same commit give a cache hit.
 
-To customize the cache key:
+A selector is a good fit for **facts that are a pure function of the committed files**: the dependency graph, the exported API, the list of tests. If the commit does not change, the fact does not change, so the cache is always correct.
+
+The default key does **not** see these changes. If your fact depends on one of them, you get stale data:
+
+- **Uncommitted edits.** `gitSha` is HEAD only. Edit `package.json` without a commit and the selector returns the old value.
+- **No git repo.** `gitSha` is `'unknown'`, so the first result is cached forever.
+- **Edits to the selector itself.** Change `run()` at the same commit and you get the result of the old code.
+- **Anything outside the tree.** `node_modules`, env vars, the clock, network APIs.
+
+Export a `cacheKey(args, context)` that returns a string built from the inputs your fact actually reads. The framework adds the selector name for you, so keys from different selectors never collide. `cacheKey` is synchronous.
 
 ```ts
 export function cacheKey(args: z.infer<typeof argsSchema>, context: ContainerContext) {
-  return context.container.git.currentCommitSha
+  const { container } = context
+  // Key on the content of the file we read, so uncommitted edits are seen too.
+  const manifest = container.feature('fs').readFile('package.json')
+  return container.utils.hashObject({ args, manifest })
 }
 ```
 
