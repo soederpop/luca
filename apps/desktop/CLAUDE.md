@@ -1055,6 +1055,10 @@ the tile only shows the page and takes screenshots. lucaArchitect's guide is
   become `await import()`, and JSX calls `__lucaJsx` (React loaded on first
   use). Excalidraw always adds an esm.sh font fallback; the build rewrites it
   to `./excalidraw/` beside the chunk, or every font range logs a CSP error.
+  Checked in WebKit (debug app check run, compiled host): component, mount,
+  Excalidraw with CJK, zero CSP errors. The canvas snapshot (`…/shot`) drops
+  CSS `filter`, so Excalidraw's dark mode looks unchanged in it; a
+  `screencapture -l <window id>` shows the real window.
 - **Map tiles**: a page cannot reach a public tile server, so the host
   passes tiles on at `/canvas/tiles/<source>/<z>/<x>/<y>.png` (any canvas
   key; `src/workbench/map-tiles.ts`). The one source is `openstreetmap`.

@@ -212,7 +212,7 @@ ${importMap ? `<script type="importmap">${importMap}</script>\n` : ''}<link rel=
 export const CANVAS_CSS = `html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: auto; background: var(--al-ground, #fff); color: var(--al-text, #111); font: var(--al-text-base, 14px)/1.45 var(--al-font-sans, -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif); }
 #stage { position: absolute; inset: 0; overflow: auto; }
 #canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-#app { position: relative; z-index: 1; min-height: 100%; }
+#app { position: relative; z-index: 1; }
 #canvas-status { position: fixed; right: 8px; bottom: 6px; font: 11px var(--al-font-mono, ui-monospace, Menlo, monospace); color: var(--al-text-faint, #888); pointer-events: none; }
 `
 
