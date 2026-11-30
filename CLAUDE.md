@@ -64,6 +64,24 @@ Also available on every container:
 - `container.uuid` — the container's own unique ID
 - `container.paths.resolve()` / `container.paths.join()` — path operations
 
+## Design Philosophy: New Things Are Helpers
+
+Feature, Client and Server are generic names on purpose. They are the categories every application has. A Helper gives an object what it needs to be useful in a complex app: observable state, events, and introspection. Each category then adds the methods you expect from that kind of thing: a server starts and stops, a client connects, a feature is supported or not and can be enabled.
+
+- **Default to a helper.** When you build something that has identity, state, events or tools, or that another part of the system will consume, build it as a Feature, Client or Server. Ask "why would this not be a helper". Do not ask "does this deserve to be a feature".
+- **A helper is an interface. It is not a kind of work.** The work inside can be any shape: HTTP routes, sockets, caches, child processes. The helper is the thin, consistent face on that work, so a consumer never learns a new API style for each new thing.
+- **Do not rebuild what a helper already has.** Each of these is a sign that you did:
+  - a Map of instances keyed by id. Use the instance cache: `container.feature('x', { id })` gives one instance for each unique options object.
+  - an array of listener callbacks. Use events.
+  - private fields that other code needs to read. Use observable state.
+  - a hand-made `{ schemas, handlers }` object. Use `toTools()`.
+  - callbacks that a host sets to wire you into an assistant. Use `setupToolsConsumer`, which `assistant.use(helper)` calls.
+- **The container is central.** Any helper reaches any other through `this.container`. Work that exists once per process goes in its own helper, or in `container.entity()` when state, events and cached identity are all it needs. Work that exists once per item goes in one instance per item. "It needs the host's server" is wiring. It is not a reason to leave the framework.
+- **What a thing is and where it loads are separate questions.** A helper does not have to be core. Register it where it is needed: at a service's boot, in a plugin, in a project folder.
+- **Judge a design by what others can compose from it.** A helper works with `assistant.use()`, `luca describe`, UI bindings, scripts and MCP with no extra code, and that includes uses nobody planned. A plain class works only where someone wired it by hand.
+- **Code that deviates is not the local style.** Agents copy what they see. If a folder is full of plain classes, do not add one more. Build the new thing as a helper and tell me that its neighbors deviate.
+- If a helper is the wrong fit, tell me why before you build another shape.
+
 ## Adding a New Feature — Checklist
 
 When creating a new feature (e.g. `gws`), there are two steps:

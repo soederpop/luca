@@ -10,6 +10,18 @@ Luca exists to cut supply-chain risk. Every npm or pip package a project install
 - Use container capabilities instead of Node builtins or utility packages: `container.feature('fs')`, `container.feature('proc')`, `container.paths`, and `container.utils`.
 - If a capability is missing, say so before you add a dependency.
 
+## Build new things as helpers
+
+Features, clients and servers are the categories every app has, and their names are generic on purpose. A helper gives an object observable state, events and introspection, plus the methods you expect from its category: a server starts and stops, a client connects, a feature can be enabled.
+
+- When new code has identity, state, events or tools, or something else will consume it, write it as a helper in `features/`, `clients/` or `servers/`. Ask "why would this not be a helper".
+- A helper is a consistent face on work of any shape. Routes, sockets, caches and processes can all sit inside one.
+- Do not rebuild what a helper has. Use `container.feature(name, options)` for one cached instance per unique options, not a map keyed by id. Use events, not listener arrays. Use state, not private fields that others must read. Use `toTools()` and `assistant.use(helper)`, not hand-made tool lists.
+- Reach other helpers through `this.container`. A need for a shared server or store is wiring. It is not a reason to write a standalone class.
+- A helper works with assistants, `luca describe`, UIs and scripts with no extra code. A standalone class works only where you wire it.
+- Do not copy code in this project that deviates from this. Say that it deviates.
+- If a helper is the wrong fit, say why before you build something else.
+
 ## Rules
 
 - Use Bun: `bun run` for scripts and `bun test` for tests.

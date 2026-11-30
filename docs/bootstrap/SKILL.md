@@ -19,10 +19,28 @@ In the framework source checkout, `bun run src/cli/cli.ts` invokes the developme
 1. Find a matching composition below, or search `luca describe --query "what I need to do" --limit 4`. Follow the returned helper, command-help, or reference pointer.
 2. Inspect only the needed API: `luca describe fs.readFile`, or `luca serve --help` for CLI invocation. Existing helpers often solve the task without a custom class.
 3. Try the smallest useful composition with `luca eval` or a runnable example. Inspect the example's setup and cleanup before running it; examples may create files, listeners, or external connections.
-4. Scaffold only a missing reusable capability: `luca scaffold <type> --tutorial`, then `luca scaffold <type> <name> --description "..."`. Implement the logic and schemas.
+4. When a capability is missing, build it as a helper, not as a standalone class (see the next section): `luca scaffold <type> --tutorial`, then `luca scaffold <type> <name> --description "..."`. Implement the logic and schemas.
 5. Verify observable behavior, errors, and resource cleanup. For a helper, inspect `luca describe <name>`; for a command, inspect its `--help`. Run relevant Bun tests. Read [metadata and types](references/tutorials/27-metadata-and-types.md) when changing public APIs.
 
 Do not read every registry or tutorial as a prerequisite. A one-method fix usually needs one member description and a focused check.
+
+## Shape new code as a helper
+
+Feature, client and server are generic names on purpose: they are the categories every application has. A helper gives an object observable state, events and introspection, plus the methods you expect from its category. A server starts and stops, a client connects, a feature can be enabled.
+
+Reuse an existing helper first. When you do write new code that has identity, state, events or tools, or that other code will consume, write it as a helper. A helper is an interface, not a kind of work: routes, sockets, caches and processes can all sit inside one, and the consumer still sees the same shape. Ask "why would this not be a helper".
+
+Each of these is a sign that you rebuilt something a helper already has:
+
+- A map of instances keyed by id. Use the instance cache: `container.feature(name, { id })` returns one instance per unique options object.
+- An array of listener callbacks. Use the helper's events.
+- Private fields that other code must read. Use the helper's observable state.
+- A hand-made `{ schemas, handlers }` object. Use `toTools()`.
+- Callbacks that a host sets to wire your code into an assistant. Use `setupToolsConsumer(assistant)`, which `assistant.use(helper)` calls after it registers the tools.
+
+Any helper reaches any other through `this.container`, so a need for a shared server or store is wiring and not a reason to leave the framework. Work that exists once per process goes in its own helper, or in `container.entity(id, options)` when state, events and cached identity are all it needs. Work that exists once per item is one instance per item. A helper does not have to load everywhere: register it where it is needed.
+
+The payoff is composition. A helper works with `assistant.use()`, `luca describe`, UI bindings, scripts and MCP with no extra code. A standalone class works only where someone wired it. Code in the project that deviates is not a style to copy: say that it deviates, and say why before you build any other shape yourself.
 
 ## Essential contracts
 
