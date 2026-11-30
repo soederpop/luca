@@ -55,7 +55,8 @@ They can't `use()` a feature, so they get the same tools over MCP. `/mcp/canvas`
 ## Open points
 
 - **Tool name collisions.** An assistant that uses two tiles gets two `canvasEval` tools. Recommended: instance tools keep an `id` argument and route through `canvasHost`, which matches what the model already knows. Other option: give names a per-tile prefix.
-- **Per-turn note.** Check that the assistant has a hook (event or interceptor) where `setupToolsConsumer` can add a note to each turn. If it doesn't, add one to the assistant rather than keep `chats.turnNote`.
+- **Per-turn note: resolved (2026-11-30).** The hook exists: `assistant.intercept('beforeAsk', ...)` can rewrite `ctx.question` (`assistant.ts`, in `ask()`). `memory` already uses it the same way for auto-recall. Coding-agent assistants (Claude Code, Codex) are still `Assistant` instances, so their turns go through it too. `desktopCanvas.setupToolsConsumer` adds the note there, and `chats.turnNote` plus its two call sites in `chat.ts` (`send`, `voiceTurn`) go away. Handle a string question only, as memory does. The order against memory's recall block doesn't matter.
+- **Tool name collisions now warn** (`c035387`): a second provider that replaces a tool logs a warning. The `id` argument is still the plan.
 - **`chats.extraTools` merges canvas tools with run tools.** After the change, the chat calls `assistant.use(canvasHost)` and `use(runTools)` on their own, and `mergeTools` goes away for canvases.
 
 ## Done when
