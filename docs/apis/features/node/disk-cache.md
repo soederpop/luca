@@ -2,7 +2,7 @@
 
 > Stability: `core`
 
-File-backed key-value cache built on top of the cacache library (the same store that powers npm). Suitable for persisting arbitrary data including very large blobs when necessary, with optional encryption support. Supports time-to-live expiry: pass `ttl` (seconds) in the feature options as a default for every entry, or per entry via `meta.ttl` on `set()`. Expired entries are removed on access and behave exactly like cache misses. The cache directory (from the `path` option, or a default under the OS cache dir) is created automatically on first use — no setup step is required.
+File-backed key-value cache built on top of the cacache library (the same store that powers npm). Suitable for persisting arbitrary data including very large blobs when necessary, with optional encryption support. Values keep their kind: a string comes back as a string, and a `Buffer`, `Uint8Array` or `ArrayBuffer` is stored as its raw bytes and comes back as a `Buffer` with identical bytes, so images, audio and other binary data need no base64 step. Any other value is stored as JSON text; read it with `getJson()`. Supports time-to-live expiry: pass `ttl` (seconds) in the feature options as a default for every entry, or per entry via `meta.ttl` on `set()`. Expired entries are removed on access and behave exactly like cache misses. The cache directory (from the `path` option, or a default under the OS cache dir) is created automatically on first use — no setup step is required.
 
 ## Usage
 
@@ -14,7 +14,7 @@ container.feature('diskCache')
 
 ### saveFile
 
-Retrieve a file from the disk cache and save it to the local disk
+Retrieve a file from the disk cache and save it to the local disk. An entry stored as bytes is written byte for byte. `isBase64` is only for entries that were stored as base64 text, which is how binary data had to be cached before `set()` accepted bytes.
 
 **Parameters:**
 
@@ -22,7 +22,7 @@ Retrieve a file from the disk cache and save it to the local disk
 |------|------|----------|-------------|
 | `key` | `string` | ✓ | The cache key to retrieve |
 | `outputPath` | `string` | ✓ | The local path where the file should be saved |
-| `isBase64` | `any` |  | Whether the cached content is base64 encoded |
+| `isBase64` | `any` |  | Whether the cached content is base64 text to decode before writing |
 
 **Returns:** `Promise<Buffer | string>`
 
@@ -30,9 +30,13 @@ Retrieve a file from the disk cache and save it to the local disk
 await diskCache.set('myFile', 'file contents')
 await diskCache.saveFile('myFile', './file.txt')
 
-// Base64-encoded entries (e.g. images) are decoded before writing
-await diskCache.set('encodedImage', Buffer.from('binary data').toString('base64'))
-await diskCache.saveFile('encodedImage', './photo.jpg', true)
+// Binary entries are written as their exact bytes
+await diskCache.set('image', Buffer.from([0xff, 0xd8, 0xff, 0xe0]))
+await diskCache.saveFile('image', './photo.jpg')
+
+// Entries stored as base64 text are decoded before writing
+await diskCache.set('encodedImage', Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString('base64'))
+await diskCache.saveFile('encodedImage', './photo-from-base64.jpg', true)
 ```
 
 
@@ -46,20 +50,21 @@ Ensure a key exists in the cache, setting it with the provided content if it doe
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | `key` | `string` | ✓ | The cache key to check/set |
-| `content` | `string` | ✓ | The content to set if the key doesn't exist |
+| `content` | `string | Uint8Array | ArrayBuffer` | ✓ | The content to set if the key doesn't exist: a string or bytes, stored as in `set()` |
 
 **Returns:** `Promise<string>`
 
 ```ts
 const defaultConfig = { theme: 'dark', retries: 3 }
 await diskCache.ensure('config', JSON.stringify(defaultConfig))
+await diskCache.ensure('favicon', Buffer.from([0x00, 0x00, 0x01, 0x00]))
 ```
 
 
 
 ### copy
 
-Copy a cached item from one key to another
+Copy a cached item from one key to another. The content keeps its kind: a binary entry is copied byte for byte and still reads as a Buffer.
 
 **Parameters:**
 
@@ -76,13 +81,17 @@ await diskCache.set('original', 'important data')
 await diskCache.set('file1', 'v1')
 await diskCache.copy('original', 'backup')
 await diskCache.copy('file1', 'file2', true) // force overwrite
+
+await diskCache.set('logo', Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+await diskCache.copy('logo', 'logo-backup')
+const copy = await diskCache.get('logo-backup') // a Buffer with the same bytes
 ```
 
 
 
 ### move
 
-Move a cached item from one key to another (copy then delete source)
+Move a cached item from one key to another (copy then delete source). The content keeps its kind: a binary entry still reads as a Buffer at the new key.
 
 **Parameters:**
 
@@ -125,7 +134,7 @@ if (await diskCache.has('myKey')) {
 
 ### get
 
-Retrieve a value from the cache
+Retrieve a value from the cache. The result has the kind that was stored: an entry stored from a `Buffer`, `Uint8Array` or `ArrayBuffer` resolves to a `Buffer` with the same bytes. Every other entry resolves to a string, including entries written by older versions.
 
 **Parameters:**
 
@@ -141,6 +150,9 @@ await diskCache.set('myText', 'Hello World')
 await diskCache.set('myData', { count: 42 })
 const text = await diskCache.get('myText')
 const data = await diskCache.get('myData', true) // parse as JSON
+
+await diskCache.set('myBytes', Buffer.from([0xff, 0xfe, 0x00, 0x80]))
+const bytes = await diskCache.get('myBytes')     // Buffer <ff fe 00 80>
 ```
 
 
@@ -210,24 +222,24 @@ console.log(config.theme) // 'dark'
 
 ### set
 
-Store a value in the cache
+Store a value in the cache. A string is stored as is. A `Buffer`, `Uint8Array` or `ArrayBuffer` is stored as its raw bytes, and `get()` returns it as a `Buffer`. Any other value is stored as JSON text; read it back with `getJson()` or `get(key, true)`.
 
 **Parameters:**
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | `key` | `string` | ✓ | The cache key to store under |
-| `value` | `any` | ✓ | The value to store (string, object, or any serializable data) |
+| `value` | `any` | ✓ | The value to store: a string, bytes, or any JSON-serializable value |
 | `meta` | `any` |  | Optional metadata to associate with the cached item. `meta.ttl` |
 
 **Returns:** `Promise<any>`
 
 ```ts
-const content = Buffer.from('binary data').toString('base64')
+const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const jwt = 'header.payload.signature'
 await diskCache.set('myKey', 'Hello World')
 await diskCache.set('userData', { name: 'John', age: 30 })
-await diskCache.set('file', content, { size: 1024, type: 'image' })
+await diskCache.set('file', png, { size: png.length, type: 'image' }) // raw bytes, no base64
 await diskCache.set('token', jwt, { ttl: 900 }) // expires in 15 minutes
 ```
 
@@ -318,7 +330,7 @@ const customCache = diskCache.create(cachePath)
 | Property | Type | Description |
 |----------|------|-------------|
 | `cache` | `ReturnType<typeof this.create>` | Returns the underlying cacache instance configured with the cache directory path. |
-| `securely` | `{ set(name: string, payload: any, meta?: any, expiresAt?: number): Promise<any>; get(name: string): Promise<any> }` | Get encrypted cache operations interface Requires encryption to be enabled and a secret to be provided |
+| `securely` | `{ set(name: string, payload: any, meta?: any, expiresAt?: number): Promise<any>; get(name: string): Promise<any> }` | Get encrypted cache operations interface Requires encryption to be enabled and a secret to be provided. Values keep their kind here too: bytes (`Buffer`, `Uint8Array`, `ArrayBuffer`) are encrypted and come back as a `Buffer` with the same bytes, strings come back as strings, and any other value is encrypted as JSON text. With `encrypt: true`, the plain `set()` and `get()` use these operations. |
 
 ## State (Zod v4 schema)
 
@@ -345,6 +357,15 @@ await cache.set('session', token)                  // expires in 1 hour
 await cache.set('quote', data, { ttl: 60 })        // per-entry override: 60 seconds
 ```
 
+```ts
+// Binary: bytes in, the same bytes out
+const cache = container.feature('diskCache', { path: '/tmp/cache' })
+const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+await cache.set('tile', png, { ttl: 86400 })
+const tile = await cache.get('tile')               // a Buffer
+console.log(tile.equals(png))                      // true
+```
+
 
 
 **saveFile**
@@ -353,9 +374,13 @@ await cache.set('quote', data, { ttl: 60 })        // per-entry override: 60 sec
 await diskCache.set('myFile', 'file contents')
 await diskCache.saveFile('myFile', './file.txt')
 
-// Base64-encoded entries (e.g. images) are decoded before writing
-await diskCache.set('encodedImage', Buffer.from('binary data').toString('base64'))
-await diskCache.saveFile('encodedImage', './photo.jpg', true)
+// Binary entries are written as their exact bytes
+await diskCache.set('image', Buffer.from([0xff, 0xd8, 0xff, 0xe0]))
+await diskCache.saveFile('image', './photo.jpg')
+
+// Entries stored as base64 text are decoded before writing
+await diskCache.set('encodedImage', Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString('base64'))
+await diskCache.saveFile('encodedImage', './photo-from-base64.jpg', true)
 ```
 
 
@@ -365,6 +390,7 @@ await diskCache.saveFile('encodedImage', './photo.jpg', true)
 ```ts
 const defaultConfig = { theme: 'dark', retries: 3 }
 await diskCache.ensure('config', JSON.stringify(defaultConfig))
+await diskCache.ensure('favicon', Buffer.from([0x00, 0x00, 0x01, 0x00]))
 ```
 
 
@@ -376,6 +402,10 @@ await diskCache.set('original', 'important data')
 await diskCache.set('file1', 'v1')
 await diskCache.copy('original', 'backup')
 await diskCache.copy('file1', 'file2', true) // force overwrite
+
+await diskCache.set('logo', Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+await diskCache.copy('logo', 'logo-backup')
+const copy = await diskCache.get('logo-backup') // a Buffer with the same bytes
 ```
 
 
@@ -408,6 +438,9 @@ await diskCache.set('myText', 'Hello World')
 await diskCache.set('myData', { count: 42 })
 const text = await diskCache.get('myText')
 const data = await diskCache.get('myData', true) // parse as JSON
+
+await diskCache.set('myBytes', Buffer.from([0xff, 0xfe, 0x00, 0x80]))
+const bytes = await diskCache.get('myBytes')     // Buffer <ff fe 00 80>
 ```
 
 
@@ -445,11 +478,11 @@ console.log(config.theme) // 'dark'
 **set**
 
 ```ts
-const content = Buffer.from('binary data').toString('base64')
+const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const jwt = 'header.payload.signature'
 await diskCache.set('myKey', 'Hello World')
 await diskCache.set('userData', { name: 'John', age: 30 })
-await diskCache.set('file', content, { size: 1024, type: 'image' })
+await diskCache.set('file', png, { size: png.length, type: 'image' }) // raw bytes, no base64
 await diskCache.set('token', jwt, { ttl: 900 }) // expires in 15 minutes
 ```
 
@@ -509,5 +542,9 @@ const cache = container.feature('diskCache', {
 // Use encrypted operations
 await cache.securely.set('sensitive', 'secret data')
 const decrypted = await cache.securely.get('sensitive')
+
+// Binary data is encrypted on disk and returned as a Buffer
+await cache.securely.set('privateKey', Buffer.from([0x30, 0x82, 0x04, 0xa4]))
+const keyBytes = await cache.securely.get('privateKey')
 ```
 

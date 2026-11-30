@@ -20,9 +20,36 @@ export const DiskCacheOptionsSchema = FeatureOptionsSchema.extend({
 export type DiskCacheOptions = z.infer<typeof DiskCacheOptionsSchema>
 
 /**
+ * Metadata key that marks an entry whose content is raw bytes. `get()` returns a
+ * Buffer for marked entries. Entries without it (every entry written before binary
+ * support, and every string or JSON entry) read as strings, as they always did.
+ */
+const BINARY_MARKER = '__binary'
+
+/**
+ * Returns the bytes of a Buffer, Uint8Array or ArrayBuffer, or undefined for any
+ * other value. Checks the type tag instead of `instanceof` because values made
+ * inside a VM context (`luca eval`, `luca run`) come from another realm.
+ */
+function toBytes(value: unknown): Buffer | undefined {
+  if (Buffer.isBuffer(value)) return value
+  const tag = Object.prototype.toString.call(value)
+  if (tag === '[object Uint8Array]' && ArrayBuffer.isView(value)) {
+    return Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+  }
+  if (tag === '[object ArrayBuffer]') return Buffer.from(value as ArrayBuffer)
+  return undefined
+}
+
+/**
  * File-backed key-value cache built on top of the cacache library (the same store
  * that powers npm). Suitable for persisting arbitrary data including very large
  * blobs when necessary, with optional encryption support.
+ *
+ * Values keep their kind: a string comes back as a string, and a `Buffer`,
+ * `Uint8Array` or `ArrayBuffer` is stored as its raw bytes and comes back as a
+ * `Buffer` with identical bytes, so images, audio and other binary data need no
+ * base64 step. Any other value is stored as JSON text; read it with `getJson()`.
  *
  * Supports time-to-live expiry: pass `ttl` (seconds) in the feature options as a default
  * for every entry, or per entry via `meta.ttl` on `set()`. Expired entries are removed
@@ -48,6 +75,16 @@ export type DiskCacheOptions = z.infer<typeof DiskCacheOptionsSchema>
  * await cache.set('session', token)                  // expires in 1 hour
  * await cache.set('quote', data, { ttl: 60 })        // per-entry override: 60 seconds
  * ```
+ *
+ * @example
+ * ```typescript
+ * // Binary: bytes in, the same bytes out
+ * const cache = container.feature('diskCache', { path: '/tmp/cache' })
+ * const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+ * await cache.set('tile', png, { ttl: 86400 })
+ * const tile = await cache.get('tile')               // a Buffer
+ * console.log(tile.equals(png))                      // true
+ * ```
  */
 export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
   static override shortcut = "features.diskCache" as const
@@ -71,25 +108,34 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
   }
   
   /**
-   * Retrieve a file from the disk cache and save it to the local disk
+   * Retrieve a file from the disk cache and save it to the local disk.
+   *
+   * An entry stored as bytes is written byte for byte. `isBase64` is only for
+   * entries that were stored as base64 text, which is how binary data had to be
+   * cached before `set()` accepted bytes.
    * @param key - The cache key to retrieve
    * @param outputPath - The local path where the file should be saved
-   * @param isBase64 - Whether the cached content is base64 encoded
-   * @returns Promise that resolves to the file data as Buffer
+   * @param isBase64 - Whether the cached content is base64 text to decode before writing
+   * @returns Promise that resolves to the data written: a Buffer for binary and base64 entries, a string otherwise
    * @example
    * ```typescript
    * await diskCache.set('myFile', 'file contents')
    * await diskCache.saveFile('myFile', './file.txt')
    *
-   * // Base64-encoded entries (e.g. images) are decoded before writing
-   * await diskCache.set('encodedImage', Buffer.from('binary data').toString('base64'))
-   * await diskCache.saveFile('encodedImage', './photo.jpg', true)
+   * // Binary entries are written as their exact bytes
+   * await diskCache.set('image', Buffer.from([0xff, 0xd8, 0xff, 0xe0]))
+   * await diskCache.saveFile('image', './photo.jpg')
+   *
+   * // Entries stored as base64 text are decoded before writing
+   * await diskCache.set('encodedImage', Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString('base64'))
+   * await diskCache.saveFile('encodedImage', './photo-from-base64.jpg', true)
    * ```
    */
   async saveFile(key: string, outputPath: string, isBase64 = false): Promise<Buffer | string> {
     const outPath = this.container.paths.resolve(outputPath)
-    const content = await this.get(key)  
-    const data = isBase64 ? Buffer.from(content, 'base64') : content 
+    const content = await this.get(key)
+    // String() turns a binary entry that holds base64 text back into that text.
+    const data = isBase64 ? Buffer.from(String(content), 'base64') : content
     await this.container.fs.writeFileAsync(outPath, data)
     return data
   }
@@ -97,15 +143,16 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
   /**
    * Ensure a key exists in the cache, setting it with the provided content if it doesn't exist
    * @param key - The cache key to check/set
-   * @param content - The content to set if the key doesn't exist
+   * @param content - The content to set if the key doesn't exist: a string or bytes, stored as in `set()`
    * @returns Promise that resolves to the key
    * @example
    * ```typescript
    * const defaultConfig = { theme: 'dark', retries: 3 }
    * await diskCache.ensure('config', JSON.stringify(defaultConfig))
+   * await diskCache.ensure('favicon', Buffer.from([0x00, 0x00, 0x01, 0x00]))
    * ```
    */
-  async ensure(key: string, content: string): Promise<string> {
+  async ensure(key: string, content: string | Uint8Array | ArrayBuffer): Promise<string> {
     const exists = await this.has(key)
     
     if (!exists) {
@@ -116,7 +163,8 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
   }
 
   /**
-   * Copy a cached item from one key to another
+   * Copy a cached item from one key to another. The content keeps its kind: a
+   * binary entry is copied byte for byte and still reads as a Buffer.
    * @param source - The source cache key
    * @param destination - The destination cache key
    * @param overwrite - Whether to overwrite if destination exists (default: false)
@@ -128,6 +176,10 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
    * await diskCache.set('file1', 'v1')
    * await diskCache.copy('original', 'backup')
    * await diskCache.copy('file1', 'file2', true) // force overwrite
+   *
+   * await diskCache.set('logo', Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+   * await diskCache.copy('logo', 'logo-backup')
+   * const copy = await diskCache.get('logo-backup') // a Buffer with the same bytes
    * ```
    */
   async copy(source: string, destination: string, overwrite: boolean = false): Promise<string> {
@@ -141,7 +193,8 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
   }
 
   /**
-   * Move a cached item from one key to another (copy then delete source)
+   * Move a cached item from one key to another (copy then delete source). The
+   * content keeps its kind: a binary entry still reads as a Buffer at the new key.
    * @param source - The source cache key
    * @param destination - The destination cache key  
    * @param overwrite - Whether to overwrite if destination exists (default: false)
@@ -202,10 +255,14 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
   }
 
   /**
-   * Retrieve a value from the cache
+   * Retrieve a value from the cache.
+   *
+   * The result has the kind that was stored: an entry stored from a `Buffer`,
+   * `Uint8Array` or `ArrayBuffer` resolves to a `Buffer` with the same bytes. Every
+   * other entry resolves to a string, including entries written by older versions.
    * @param key - The cache key to retrieve
    * @param json - Whether to parse the value as JSON (default: false)
-   * @returns Promise that resolves to the cached value (string or parsed JSON)
+   * @returns Promise that resolves to a string, a Buffer for an entry stored as bytes, or parsed JSON when `json` is true
    * @throws If the key does not exist (or has expired) — a cache miss rejects rather
    *   than returning undefined. Guard with `has()` first, or use `ensure()` to seed
    *   a default value.
@@ -215,6 +272,9 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
    * await diskCache.set('myData', { count: 42 })
    * const text = await diskCache.get('myText')
    * const data = await diskCache.get('myData', true) // parse as JSON
+   *
+   * await diskCache.set('myBytes', Buffer.from([0xff, 0xfe, 0x00, 0x80]))
+   * const bytes = await diskCache.get('myBytes')     // Buffer <ff fe 00 80>
    * ```
    */
   async get(key: string, json = false): Promise<any> {
@@ -222,11 +282,13 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
 
     const val = this.options.encrypt
       ? await this.securely.get(key)
-      : await this.cache.get(key).then((data: any) => data.data.toString())
-    
+      : await this.cache.get(key).then((entry: any) =>
+          entry.metadata?.[BINARY_MARKER] === true ? entry.data : entry.data.toString()
+        )
+
     if (json) {
       try {
-        return JSON.parse(val)
+        return JSON.parse(String(val))
       } catch(error) {
         return { error: "parse error "}
       }
@@ -255,7 +317,7 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
   async getJson(key: string): Promise<any> {
     const raw = await this.get(key)
     try {
-      return JSON.parse(raw)
+      return JSON.parse(String(raw))
     } catch (error: any) {
       throw new Error(`diskCache.getJson('${key}'): cached content is not valid JSON (${error?.message || error}). Was it stored with set() instead of setJson()?`)
     }
@@ -308,25 +370,31 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
   }
 
   /**
-   * Store a value in the cache
+   * Store a value in the cache.
+   *
+   * A string is stored as is. A `Buffer`, `Uint8Array` or `ArrayBuffer` is stored
+   * as its raw bytes, and `get()` returns it as a `Buffer`. Any other value is
+   * stored as JSON text; read it back with `getJson()` or `get(key, true)`.
    * @param key - The cache key to store under
-   * @param value - The value to store (string, object, or any serializable data)
+   * @param value - The value to store: a string, bytes, or any JSON-serializable value
    * @param meta - Optional metadata to associate with the cached item. `meta.ttl`
    *   (seconds) sets a time-to-live for this entry, overriding the feature-level
    *   `ttl` option; after expiry the entry behaves like a cache miss.
    * @returns Promise that resolves when the value is stored
    * @example
    * ```typescript
-   * const content = Buffer.from('binary data').toString('base64')
+   * const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
    * const jwt = 'header.payload.signature'
    * await diskCache.set('myKey', 'Hello World')
    * await diskCache.set('userData', { name: 'John', age: 30 })
-   * await diskCache.set('file', content, { size: 1024, type: 'image' })
+   * await diskCache.set('file', png, { size: png.length, type: 'image' }) // raw bytes, no base64
    * await diskCache.set('token', jwt, { ttl: 900 }) // expires in 15 minutes
    * ```
    */
   async set(key: string, value: any, meta?: any): Promise<any> {
-    const { ttl = this.options.ttl, ...userMeta } = meta ?? {}
+    // The marker is ours to set. Dropping a caller's copy keeps metadata read from a
+    // binary entry from turning a string entry into one that reads as a Buffer.
+    const { ttl = this.options.ttl, [BINARY_MARKER]: _reserved, ...userMeta } = meta ?? {}
     const hasUserMeta = Object.keys(userMeta).length > 0
     const expiresAt = typeof ttl === 'number' ? Date.now() + ttl * 1000 : undefined
 
@@ -334,19 +402,16 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
       return this.securely.set(key, value, hasUserMeta ? userMeta : undefined, expiresAt)
     }
 
-    const metadata = (hasUserMeta || expiresAt != null)
-      ? { ...userMeta, ...(expiresAt != null && { expiresAt }) }
+    const bytes = toBytes(value)
+    const metadata = (hasUserMeta || expiresAt != null || bytes)
+      ? { ...userMeta, ...(expiresAt != null && { expiresAt }), ...(bytes && { [BINARY_MARKER]: true }) }
       : undefined
 
-    if(typeof value !== 'string') {
-      return this.cache.put(key, Buffer.from(JSON.stringify(value)), {
-        ...(metadata && { metadata })
-      })
-    } else {
-      return this.cache.put(key, Buffer.from(value), {
-        ...(metadata && { metadata })
-      })
-    }
+    const content = bytes ?? Buffer.from(typeof value === 'string' ? value : JSON.stringify(value))
+
+    return this.cache.put(key, content, {
+      ...(metadata && { metadata })
+    })
   }
 
   /**
@@ -407,7 +472,12 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
   
   /**
    * Get encrypted cache operations interface
-   * Requires encryption to be enabled and a secret to be provided
+   * Requires encryption to be enabled and a secret to be provided.
+   *
+   * Values keep their kind here too: bytes (`Buffer`, `Uint8Array`, `ArrayBuffer`)
+   * are encrypted and come back as a `Buffer` with the same bytes, strings come
+   * back as strings, and any other value is encrypted as JSON text. With
+   * `encrypt: true`, the plain `set()` and `get()` use these operations.
    * @returns Object with encrypted get/set operations
    * @throws Error if encryption is not enabled or no secret is provided
    * @example
@@ -421,6 +491,10 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
    * // Use encrypted operations
    * await cache.securely.set('sensitive', 'secret data')
    * const decrypted = await cache.securely.get('sensitive')
+   *
+   * // Binary data is encrypted on disk and returned as a Buffer
+   * await cache.securely.set('privateKey', Buffer.from([0x30, 0x82, 0x04, 0xa4]))
+   * const keyBytes = await cache.securely.get('privateKey')
    * ```
    */
   get securely(): { set(name: string, payload: any, meta?: any, expiresAt?: number): Promise<any>; get(name: string): Promise<any> } {
@@ -444,17 +518,26 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
       /**
        * Store an encrypted value in the cache
        * @param name - The cache key
-       * @param payload - The data to encrypt and store
+       * @param payload - The data to encrypt and store: a string, bytes, or a
+       *   JSON-serializable value
        * @param meta - Optional metadata (will also be encrypted)
        * @param expiresAt - Optional expiry timestamp (ms since epoch), stored in
        *   plaintext so expiry can be checked without decryption
        * @returns Promise that resolves when stored
        */
       async set(name: string, payload: any, meta?: any, expiresAt?: number) {
-        const encrypted = vault.encrypt(payload)
+        // The vault encrypts text, so bytes travel as base64 inside the ciphertext.
+        // The marker stays in plaintext, like expiresAt: it tells get() to decode,
+        // and reveals only that the entry is binary.
+        const bytes = toBytes(payload)
+        const plaintext = bytes
+          ? bytes.toString('base64')
+          : typeof payload === 'string' ? payload : JSON.stringify(payload)
+        const encrypted = vault.encrypt(plaintext)
         const metadata = {
           ...(meta && { encrypted: vault.encrypt(JSON.stringify(meta)) }),
           ...(expiresAt != null && { expiresAt }),
+          ...(bytes && { [BINARY_MARKER]: true }),
         }
         return cache.put(name, Buffer.from(encrypted), {
           ...(Object.keys(metadata).length > 0 && { metadata })
@@ -463,12 +546,14 @@ export class DiskCache extends Feature<FeatureState,DiskCacheOptions> {
       /**
        * Retrieve and decrypt a value from the cache
        * @param name - The cache key
-       * @returns Promise that resolves to the decrypted data
+       * @returns Promise that resolves to the decrypted data: a Buffer for an
+       *   entry stored as bytes, a string otherwise
        */
       async get(name: string) {
-        const value = await cache.get(name).then((data: any) => data.data.toString())
-        return vault.decrypt(value)
-      }  
+        const entry: any = await cache.get(name)
+        const plaintext = vault.decrypt(entry.data.toString())
+        return entry.metadata?.[BINARY_MARKER] === true ? Buffer.from(plaintext, 'base64') : plaintext
+      }
     }
   }
  
