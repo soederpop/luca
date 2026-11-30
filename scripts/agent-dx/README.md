@@ -47,7 +47,7 @@ bun run eval:agent-dx run candidate.json /tmp/luca-dx-candidate
 bun run eval:agent-dx compare /tmp/luca-dx-baseline/report.json /tmp/luca-dx-candidate/report.json
 ```
 
-Optional `tasks` selects task IDs. Optional `contextDir` supplies replacement `AGENTS.md` and `SKILL.md`; both must exist. Default instruction text comes from `docs/bootstrap/CLAUDE.md` and `docs/bootstrap/SKILL.md`, with generated bootstrap examples, tutorials, and references. The complete instruction bundle is saved as `context.json` and hashed. Use `contextDir` to compare instruction variants. Update generated bootstrap references before evaluating changes to those examples.
+Optional `tasks` selects task IDs. Optional `contextDir` supplies replacement `AGENTS.md` and `SKILL.md`; both must exist. Default instruction text comes from `docs/bootstrap/AGENTS.md` and `docs/bootstrap/SKILL.md`, with generated bootstrap examples, tutorials, and references. The complete instruction bundle is saved as `context.json` and hashed. Use `contextDir` to compare instruction variants. Update generated bootstrap references before evaluating changes to those examples.
 
 The workspace contains `luca.ts`, which invokes this checkout's source CLI. Use `bun luca.ts describe ...` and `bun luca.ts eval ...`, as the task prompt instructs. This suite evaluates the **source Node/VM surface**, not an installed binary, npm consumer, browser, or full bootstrap workflow. Run the existing end-to-end challenges for those surfaces.
 

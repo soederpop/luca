@@ -71,7 +71,7 @@ export async function run(config: Config, mode: Report['mode'], output: string) 
   if (fs.exists(output)) throw new Error(`Output already exists: ${output}; use a fresh directory`)
   const selected = tasks.filter(task => !config.tasks || config.tasks.includes(task.id))
   const context: Record<string, string> = {
-    'AGENTS.md': fs.readFile(config.contextDir ? container.paths.resolve(config.contextDir, 'AGENTS.md') : container.paths.resolve(root, 'docs/bootstrap/CLAUDE.md')) as string,
+    'AGENTS.md': fs.readFile(config.contextDir ? container.paths.resolve(config.contextDir, 'AGENTS.md') : container.paths.resolve(root, 'docs/bootstrap/AGENTS.md')) as string,
     'SKILL.md': fs.readFile(config.contextDir ? container.paths.resolve(config.contextDir, 'SKILL.md') : container.paths.resolve(root, 'docs/bootstrap/SKILL.md')) as string,
   }
   for (const [folder, files] of Object.entries({ examples: bootstrapExamples, tutorials: bootstrapTutorials, '': bootstrapReferences })) {

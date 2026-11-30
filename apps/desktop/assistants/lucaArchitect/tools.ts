@@ -163,7 +163,7 @@ export async function createProject(options: z.infer<typeof schemas.createProjec
 	return {
 		ok: true,
 		path: target,
-		next: 'Read its CLAUDE.md. Use absolute paths with file tools, pass this path as `cwd` to runLucaCommand and runShellCommand, and test with `luca eval`, because evalCode cannot see this project.',
+		next: 'Read its AGENTS.md (CLAUDE.md if an older luca made it). Use absolute paths with file tools, pass this path as `cwd` to runLucaCommand and runShellCommand, and test with `luca eval`, because evalCode cannot see this project.',
 	}
 }
 

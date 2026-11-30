@@ -71,8 +71,9 @@ async function bootstrap(options: z.infer<typeof argsSchema>, context: Container
 	// ── 1b. .gitignore (create, or append missing entries) ─────────
 	await ensureGitignore(fs, ui, mkPath('.gitignore'))
 
-	// ── 2. CLAUDE.md ───────────────────────────────────────────────
-	await writeFile(fs, ui, mkPath('CLAUDE.md'), bootstrapFiles['CLAUDE'] || '', 'CLAUDE.md')
+	// ── 2. AGENTS.md + CLAUDE.md shim ──────────────────────────────
+	await writeFile(fs, ui, mkPath('AGENTS.md'), bootstrapFiles['AGENTS'] || '', 'AGENTS.md')
+	await ensureClaudeShim(fs, ui, mkPath('CLAUDE.md'))
 
 	// ── 3. .claude/skills/luca-framework/ ──────────────────────────
 	const skillDir = mkPath('.claude', 'skills', 'luca-framework')
@@ -321,6 +322,27 @@ async function updateSkill(container: any, fs: any, ui: any) {
 async function writeFile(fs: any, ui: any, path: string, content: string, label: string) {
 	ui.print.cyan(`  Writing ${label}...`)
 	await fs.writeFileAsync(path, content)
+}
+
+// AGENTS.md is the one instruction file every coding agent reads. Claude Code
+// reads it by itself only when no CLAUDE.md exists in the project or any parent
+// folder (and not at all before v2.1.277), so a CLAUDE.md that imports it is
+// the only form that loads everywhere.
+export const CLAUDE_SHIM = '@AGENTS.md\n'
+
+/** Write the CLAUDE.md import shim, but never replace a CLAUDE.md the project already wrote. */
+export async function ensureClaudeShim(fs: any, ui: any, path: string) {
+	if (!fs.exists(path)) {
+		await writeFile(fs, ui, path, CLAUDE_SHIM, 'CLAUDE.md')
+		return
+	}
+	if ((fs.readFile(path) as string).includes('@AGENTS.md')) {
+		ui.print.dim('  CLAUDE.md already imports AGENTS.md, skipping')
+		return
+	}
+	ui.print.yellow('  CLAUDE.md already exists and was left as is.')
+	ui.print.dim('  Claude Code ignores AGENTS.md while a CLAUDE.md exists. Add the line @AGENTS.md to it,')
+	ui.print.dim('  and remove any framework recipes it copied from an older luca template.')
 }
 
 // A guided tour of the env vars luca reads. Everything stays commented out on

@@ -223,7 +223,7 @@ export class Portfolio extends Feature<PortfolioState, PortfolioOptions> {
 			const pkg = await fs.readJsonAsync(p('package.json'))
 			if (pkg?.description) return String(pkg.description)
 		} catch {}
-		for (const f of ['README.md', 'CLAUDE.md', 'AGENTS.md']) {
+		for (const f of ['README.md', 'AGENTS.md', 'CLAUDE.md']) {
 			if (!(await fs.existsAsync(p(f)))) continue
 			const text = String(await fs.readFileAsync(p(f)))
 			// The first paragraph of prose: not a heading, a list, a link line or a code fence.
@@ -450,7 +450,8 @@ export class Portfolio extends Feature<PortfolioState, PortfolioOptions> {
 		let readme = ''
 		const readmeFile = this.container.paths.resolve(p.path, 'README.md')
 		if (await fs.existsAsync(readmeFile)) readme = String(await fs.readFileAsync(readmeFile)).slice(0, 3000)
-		const instructions = ['CLAUDE.md', 'AGENTS.md'].map((f) => this.container.paths.resolve(p.path, f)).find((f) => fs.existsSync(f)) || null
+		// AGENTS.md first: a bootstrapped project's CLAUDE.md is only an import of it.
+		const instructions = ['AGENTS.md', 'CLAUDE.md'].map((f) => this.container.paths.resolve(p.path, f)).find((f) => fs.existsSync(f)) || null
 		return {
 			...p,
 			helpers: helpers.map((h) => ({ ...h, file: this.container.paths.relative(p.path, h.file) })),

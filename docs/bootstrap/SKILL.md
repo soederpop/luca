@@ -85,6 +85,6 @@ Eval prints the final expression and supports top-level await. A script runs top
 
 A scratch cwd helps isolate project files but still loads home hooks/helpers, configured plugins, credentials, and external services. Review those dependencies before treating an experiment as isolated. Discovery environment flags do not disable every startup hook.
 
-After a framework upgrade, `luca bootstrap --update-skill` refreshes this skill and its references from that binary, replacing the skill directory. Keep project-specific guidance in the project instruction file, and local notes outside the generated skill directory.
+After a framework upgrade, `luca bootstrap --update-skill` refreshes this skill and its references from that binary, replacing the skill directory. Keep project-specific guidance in the project's `AGENTS.md`, and local notes outside the generated skill directory.
 
-When upgrading a project with an older, verbose CLAUDE.md template, replace its framework recipes with a link to this skill after preserving project-specific instructions. Refreshing the skill alone cannot remove stale rules copied into project instruction files.
+Bootstrapped projects keep instructions in `AGENTS.md`; `CLAUDE.md` holds only the line `@AGENTS.md`. When upgrading a project with an older, verbose CLAUDE.md template, move its project-specific instructions into `AGENTS.md`, drop the framework recipes in favor of a link to this skill, and reduce `CLAUDE.md` to that import. Refreshing the skill alone cannot remove stale rules copied into project instruction files.

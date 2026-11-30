@@ -12,7 +12,7 @@ const git = container.feature('git')
 const read = async (p: string) => (fs.existsSync(p) ? await fs.readFileAsync(p) : null)
 const [pkg, claudeMd, commits] = await Promise.all([
   fs.readJsonAsync('package.json').catch(() => null),
-  read('CLAUDE.md') ?? read('AGENTS.md'),
+  read('AGENTS.md').then((text) => text ?? read('CLAUDE.md')),
   git.getLatestChanges(5).catch(() => []),
 ])
 const own = {

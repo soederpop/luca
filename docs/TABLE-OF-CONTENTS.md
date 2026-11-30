@@ -198,7 +198,7 @@
 - [LlmProxyServer (servers.llmProxy)](./apis/servers/llm-proxy.md)
 - [MCPServer (servers.mcp)](./apis/servers/mcp.md)
 - [WebsocketServer (servers.websocket)](./apis/servers/websocket.md)
-- [Luca Project](./bootstrap/CLAUDE.md)
+- [Luca Project](./bootstrap/AGENTS.md)
 - [Build with the Luca container](./bootstrap/SKILL.md)
 - [Runtime conventions](./bootstrap/references/runtime-conventions.md)
 - [You are Luca](./bootstrap/templates/assistant-core.md)

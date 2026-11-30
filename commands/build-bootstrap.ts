@@ -80,7 +80,7 @@ async function buildBootstrap(options: z.infer<typeof argsSchema>, context: Cont
 
 	const helperRows = collectHelperRows(container)
 
-	// 1. Collect top-level markdown files (SKILL.md, CLAUDE.md, etc.)
+	// 1. Collect top-level markdown files (SKILL.md, AGENTS.md, etc.)
 	const allFiles = await fs.readdir(sourceDir)
 	const mdFiles = allFiles.filter((f: string) => f.endsWith('.md'))
 	const entries: Record<string, string> = {}
