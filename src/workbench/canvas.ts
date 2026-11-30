@@ -29,6 +29,7 @@ import {
 	canvasCodeToJs, canvasImportMap, componentFile, findCanvasVendorDir, importMapScript, listComponents, vendorFile,
 	COMPONENT_EXTERNALS, VENDOR_ROUTE, type CanvasComponent,
 } from './canvas-react.js'
+import { BAKE_FILTERS_JS } from './canvas-bake.js'
 
 type Broadcast = (frame: Record<string, unknown>) => void
 
@@ -342,6 +343,8 @@ window.mount = async (element, target) => {
   return el.__root
 }
 
+${BAKE_FILTERS_JS}
+
 /**
  * An editable Excalidraw whiteboard: await excalidraw('#board', scene). scene is Mermaid source
  * (flowchart, sequence and class diagrams become shapes) or element skeletons
@@ -365,18 +368,33 @@ window.excalidraw = async (target, scene, options) => {
   let skeletons = scene || []
   let files = {}
   if (typeof scene === 'string') { const parsed = await X.parseMermaidToExcalidraw(scene); skeletons = parsed.elements; files = parsed.files || {} }
-  return new Promise((resolve) => {
+  const api = await new Promise((resolve) => {
     const props = {
       theme: window.theme.scheme === 'dark' ? 'dark' : 'light',
       ...(options || {}),
       excalidrawAPI: resolve,
       // Transparent lets the page ground show; a real color gets inverted by its dark mode.
-      initialData: { elements: X.convertToExcalidrawElements(skeletons), files, appState: { viewBackgroundColor: 'transparent' }, scrollToContent: true },
+      initialData: { elements: [], files, appState: { viewBackgroundColor: 'transparent' } },
     }
     if (el.__root) el.__root.unmount()
     el.__root = createRoot(el)
     el.__root.render(R.createElement(X.Excalidraw, props))
   })
+  // Text is measured when elements are made. Made before the hand-drawn font loads, a label is sized
+  // to a fallback font and drawn clipped. Excalidraw adds its font faces to document.fonts some time
+  // after mount, and document.fonts.load() for a face not added yet resolves at once with nothing:
+  // so wait for the face, then load what this scene's text needs (CJK ranges too). Three seconds at most.
+  const text = skeletons.map((s) => (s.label && s.label.text) || s.text || '').join(' ') || 'A'
+  const deadline = Date.now() + 3000
+  const has = (family) => [...document.fonts].some((f) => f.family.replace(/["']/g, '') === family)
+  while (!has('Excalifont') && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
+  await Promise.race([
+    Promise.all(['Excalifont', 'Xiaolai', 'Assistant'].filter(has).map((f) => document.fonts.load('20px "' + f + '"', text).catch(() => null))),
+    new Promise((r) => setTimeout(r, Math.max(0, deadline - Date.now()))),
+  ])
+  api.updateScene({ elements: X.convertToExcalidrawElements(skeletons) })
+  api.scrollToContent(undefined, { fitToContent: false })
+  return api
 }
 
 /** Clear the stage now: the default canvas is wiped, everything else on the stage goes. Saved code still runs on reload (resetCanvas drops it). */
@@ -494,7 +512,9 @@ function connect() {
       const answer = await run(String(msg.code || ''))
       send({ type: 'result', requestId: msg.requestId, ...answer })
     } else if (msg.type === 'snapshot') {
-      send({ type: 'snapshot', requestId: msg.requestId, ...snapshot() })
+      // drawImage copies a canvas without its CSS filter: bake it in for the copy.
+      const baked = window.__bakeFilters()
+      try { send({ type: 'snapshot', requestId: msg.requestId, ...snapshot() }) } finally { if (baked) window.__unbakeFilters() }
     } else if (msg.type === 'reload') {
       location.reload()
     } else if (msg.type === 'status') {
@@ -1051,7 +1071,10 @@ export class Canvases {
 			this.snapshots.set(requestId, { resolve, timer })
 			if (!send(requestId)) { clearTimeout(timer); this.snapshots.delete(requestId); resolve(null) }
 		})
+		// The app's snapshot leaves CSS filter out (canvas-bake.ts): the page bakes filters into its canvases first, and puts them back after.
+		const baked = await this.rawEval(c, 'return window.__bakeFilters ? window.__bakeFilters() : 0', 3000)
 		const desktop = await ask((requestId) => { this.broadcast({ type: 'canvas-snapshot', id: c.id, requestId, at: Date.now() }); return true }, DESKTOP_SNAPSHOT_WAIT_MS)
+		if (baked?.ok && baked.value) void this.rawEval(c, 'return window.__unbakeFilters()', 3000)
 		if (desktop?.dataUrl) return { ok: true, source: 'desktop', width: desktop.width ?? null, height: desktop.height ?? null, dataUrl: desktop.dataUrl }
 		const page = await ask((requestId) => this.sendTo(c, { type: 'snapshot', requestId }), 10_000)
 		if (page?.dataUrl) return { ok: true, source: 'page', partial: !!page.partial, width: page.width ?? null, height: page.height ?? null, dataUrl: page.dataUrl }

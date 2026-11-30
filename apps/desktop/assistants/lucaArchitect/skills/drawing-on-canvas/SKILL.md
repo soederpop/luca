@@ -281,7 +281,7 @@ Then `canvasEvents({ id })` after they say they clicked.
 
 ## Gotchas
 
-- **A snapshot from Luca Desktop leaves out CSS `filter`.** The page on screen is right; the PNG is not. Excalidraw in the dark theme draws through `filter: invert(...)`, so its shapes look near invisible in a snapshot while the person sees them fine. Do not "fix" that. Check with `board.getSceneElements()` instead.
+- **A snapshot shows CSS color filters on a 2D `<canvas>`** (invert, hue-rotate, brightness and the like: the host bakes them in for the picture, which is how Excalidraw's dark mode comes out right). It does not show `blur` or `drop-shadow`, or any filter on an HTML or SVG element. If those look missing in the PNG, the person still sees them.
 - **A snapshot from Luca Desktop is the whole page.** Without the app (a browser), the page can copy only its `<canvas>` elements: SVG and HTML are left out, and the answer says `partial: true`.
 - **The tile can be resized.** The default canvas keeps its drawing, but layout you computed from `stage.clientWidth` does not follow. Put the drawing in a function on `window` and call it again in a `window.addEventListener('resize', ...)` handler. A `<canvas-update>` note tells you when the size changed.
 - **A saved step that fails on replay** is logged on the host and skipped. If a canvas comes back wrong, `resetCanvas` and draw again.

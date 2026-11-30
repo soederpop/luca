@@ -1056,9 +1056,14 @@ the tile only shows the page and takes screenshots. lucaArchitect's guide is
   use). Excalidraw always adds an esm.sh font fallback; the build rewrites it
   to `./excalidraw/` beside the chunk, or every font range logs a CSP error.
   Checked in WebKit (debug app check run, compiled host): component, mount,
-  Excalidraw with CJK, zero CSP errors. The canvas snapshot (`…/shot`) drops
-  CSS `filter`, so Excalidraw's dark mode looks unchanged in it; a
-  `screencapture -l <window id>` shows the real window.
+  Excalidraw with CJK, zero CSP errors.
+- **Snapshots and CSS filter**: `WKWebView.takeSnapshot` leaves CSS `filter`
+  out. Before it asks the app, the host has the page bake each 2D canvas's
+  color filters into its pixels (`src/workbench/canvas-bake.ts`, page code as
+  a string so `workbench-canvas-bake.test.ts` runs the same text) and puts
+  pixels and filter back after. Blur, drop-shadow and filters on HTML stay
+  out of the PNG. A check run's window is on a hidden layer;
+  `screencapture -l <window id>` still captures the real thing.
 - **Map tiles**: a page cannot reach a public tile server, so the host
   passes tiles on at `/canvas/tiles/<source>/<z>/<x>/<y>.png` (any canvas
   key; `src/workbench/map-tiles.ts`). The one source is `openstreetmap`.
