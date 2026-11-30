@@ -1565,66 +1565,20 @@ export class TelnyxConnector extends Feature<TelnyxConnectorState, TelnyxConnect
   }
 
   /**
-   * Start a cloudflared quick tunnel and capture the public trycloudflare.com URL.
+   * Start a cloudflared quick tunnel and return the public trycloudflare.com URL.
    * Each invocation gets a fresh ephemeral hostname — no config or login required,
-   * and concurrent deploys don't collide.
+   * and concurrent deploys don't collide. The tunnel feature resolves only once
+   * the edge connection is registered: handing Telnyx the URL earlier gets the
+   * webhook rejected, because the hostname is not routable for the first seconds.
    */
   private async _startTunnel(port: number): Promise<string> {
-    const proc = this.container.feature('proc')
-    const os = this.container.feature('os')
-    const emptyConfigPath = os.isWindows ? 'NUL' : '/dev/null'
-
-    const child = proc.spawn('cloudflared', [
-      'tunnel',
-      '--config', emptyConfigPath,
-      '--no-autoupdate',
-      '--url', `http://localhost:${port}`,
-    ])
-    this._tunnelProcess = child
+    const tunnel = this.container.feature('tunnel', { cached: false } as any)
+    tunnel.on('log', (line: string) => this._log(`[cloudflared:${port}] ${line.slice(0, 500)}`))
+    this._tunnelProcess = { kill: () => { void tunnel.close() } }
     this._log(`[telnyx] cloudflared tunneling :${port}`)
-
-    // We need both the public URL (logged early in a banner) AND a sign that
-    // the edge connection is actually live ("Registered tunnel connection").
-    // Resolving on URL alone hands Telnyx a hostname that won't be routable
-    // for ~30-60s, so it rejects the webhook.
-    return await new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        reject(new Error(`Failed to start cloudflared tunnel for :${port} within 90s`))
-      }, 90000)
-
-      const urlPattern = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i
-      let publicUrl: string | null = null
-      let registered = false
-      let resolved = false
-
-      const tryResolve = () => {
-        if (resolved || !publicUrl || !registered) return
-        resolved = true
-        clearTimeout(timer)
-        this._log(`[telnyx] tunnel registered with edge → ${publicUrl}`)
-        resolve(publicUrl)
-      }
-
-      const onChunk = (chunk: any) => {
-        const text = String(chunk)
-        for (const line of text.split('\n')) {
-          const trimmed = line.trim()
-          if (!trimmed) continue
-          this._log(`[cloudflared:${port}] ${trimmed.slice(0, 500)}`)
-          if (!publicUrl) {
-            const match = trimmed.match(urlPattern)
-            if (match) publicUrl = match[0]
-          }
-          if (!registered && /Registered tunnel connection/i.test(trimmed)) {
-            registered = true
-          }
-          tryResolve()
-        }
-      }
-
-      child.stdout?.on?.('data', onChunk)
-      child.stderr?.on?.('data', onChunk)
-    })
+    const publicUrl = await tunnel.open(port)
+    this._log(`[telnyx] tunnel registered with edge → ${publicUrl}`)
+    return publicUrl
   }
 
   /**

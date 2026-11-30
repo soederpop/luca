@@ -83,6 +83,7 @@
 - [Cached queries with selectors](./tutorials/29-selectors.md)
 - [Ship and verify a standalone binary](./tutorials/30-shipping-a-binary.md)
 - [Web pages that open as tiles in Luca Desktop](./tutorials/31-luca-desktop-pages.md)
+- [Put a project on Cloudflare](./tutorials/32-deploying-to-cloudflare.md)
 
 ## Bases
 

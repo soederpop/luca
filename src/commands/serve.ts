@@ -24,6 +24,7 @@ export const argsSchema = CommandOptionsSchema.extend({
 	funnel: z.boolean().default(false).describe('Expose the server on the public internet with Tailscale Funnel'),
 	tailscaleAuth: z.boolean().default(false).describe('Reject requests that did not come over Tailscale, static files included, and put the tailnet user on ctx.request.user (pairs well with --tailnet)'),
 	tailnetPort: z.number().optional().describe('HTTPS port on the tailnet side for --tailnet/--funnel (default 443; funnel allows only 443, 8443, 10000)'),
+	public: z.boolean().default(false).describe('Put the server on a public https URL with a Cloudflare quick tunnel. Needs cloudflared, no account. For demos: the URL changes every run and Server-Sent Events do not pass'),
 })
 
 export default async function serve(options: z.infer<typeof argsSchema>, context: ContainerContext) {
@@ -221,6 +222,10 @@ export default async function serve(options: z.infer<typeof argsSchema>, context
 		console.log(`\n[watch] Watching ${endpointsDir} for changes`)
 	}
 
+	if (options.public) {
+		await publishOnQuickTunnel(container, port)
+	}
+
 	if (options.tailnet || options.funnel) {
 		await publishOnTailnet(container, port, options)
 	}
@@ -305,6 +310,30 @@ async function publishOnTailnet(container: any, port: number, options: z.infer<t
 			console.error(`Could not remove the tailnet mapping, run \`tailscale serve reset\`: ${error.message}`)
 		}
 	})
+}
+
+/**
+ * Open a Cloudflare quick tunnel to the local port and close it on shutdown.
+ * Does not block: the cleanup is registered and the caller carries on.
+ */
+async function publishOnQuickTunnel(container: any, port: number) {
+	const tunnel = container.feature('tunnel')
+	if (!await tunnel.ensureAvailable()) {
+		console.error(`\n--public needs cloudflared, and it isn't installed. macOS: brew install cloudflared. Others: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/`)
+		return
+	}
+
+	console.log(`\nOpening a public tunnel...`)
+	try {
+		const url = await tunnel.open(port)
+		console.log(`Public on the internet (Cloudflare quick tunnel) at ${url}`)
+		console.log(`(Anyone with the URL can reach this server. It changes every run, and Server-Sent Events do not pass.)`)
+	} catch (error: any) {
+		console.error(`Could not open the public tunnel: ${error.message}`)
+		return
+	}
+
+	void container.runUntilShutdown(async () => { await tunnel.close() })
 }
 
 function resolveEndpointsDir(options: any, fs: any, paths: any): string | null {

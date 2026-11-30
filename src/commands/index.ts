@@ -4,6 +4,7 @@ export { Command, commands, CommandsRegistry, type AvailableCommands, type Comma
 import './run.js'
 import './console.js'
 import './serve.js'
+import './deploy.js'
 import './chat.js'
 import './prompt.js'
 import './mcp.js'

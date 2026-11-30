@@ -685,6 +685,26 @@ export class Container<Features extends AvailableFeatures = AvailableFeatures, C
   }
 
   /**
+   * Drop a helper instance from the uuid lookup so it can be garbage collected.
+   * Every helper is tracked there for `getHelperByUUID()`, including ones made
+   * with `cached: false`. A long-lived process that builds a helper per request
+   * should forget each one when the request ends, or they pile up.
+   *
+   * @param helper - The instance to forget
+   * @returns Whether the instance was tracked
+   *
+   * @example
+   * ```typescript
+   * const conversation = container.feature('conversation', { cached: false })
+   * // ... one request later
+   * container.forgetHelper(conversation)
+   * ```
+   */
+  forgetHelper(helper: Helper): boolean {
+    return uuidCache.delete(helper.uuid)
+  }
+
+  /**
    * Start the container. Awaits any pending plugin-directory loads started via
    * `use('pluginName')`, then emits the 'started' event and sets `state.started`
    * to true. Plugins and features can listen for this event to perform initialization.
@@ -718,6 +738,14 @@ export class Container<Features extends AvailableFeatures = AvailableFeatures, C
    */ 
   get isBrowser(): boolean {
     return typeof window !== 'undefined' && typeof document !== 'undefined'
+  }
+
+  /**
+   * Returns true if the container is running in a Cloudflare Worker.
+   * Cloudflare sets this user agent for exactly this check.
+   */
+  get isWorker(): boolean {
+    return typeof navigator !== 'undefined' && (navigator as any)?.userAgent === 'Cloudflare-Workers'
   }
 
   /**
@@ -931,6 +959,7 @@ export class Container<Features extends AvailableFeatures = AvailableFeatures, C
         isBrowser: this.isBrowser,
         isNode: this.isNode,
         isBun: this.isBun,
+        isWorker: this.isWorker,
         isElectron: this.isElectron,
         isDevelopment: this.isDevelopment,
         isProduction: this.isProduction,

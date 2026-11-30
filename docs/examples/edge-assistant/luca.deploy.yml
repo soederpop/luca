@@ -1,0 +1,20 @@
+# Read by `luca deploy`. Every key is optional.
+
+# Worker name, and the first label of its URL: https://<name>.<you>.workers.dev
+name: luca-edge-assistant
+
+# D1 database for conversation history and the guestbook. Created on first deploy.
+database: true
+
+# Values copied from your shell into the Worker as secrets when you deploy.
+# A trailing "?" marks one as optional. Set either the first three (any
+# OpenAI-compatible endpoint) or the last three (Workers AI, free tier).
+secrets:
+  - LUCA_MODEL_BASE_URL?
+  - LUCA_MODEL?
+  - LUCA_MODEL_API_KEY?
+  - WORKERS_AI_MODEL?
+  - CLOUDFLARE_ACCOUNT_ID?
+  - WORKERS_AI_API_TOKEN?
+  # Set this to require "Authorization: Bearer <token>" on /api/assistants.
+  - LUCA_API_TOKEN?

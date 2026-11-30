@@ -11,6 +11,7 @@
 import type { AvailableFeatures } from "../feature";
 
 import "./features/cipher-social";
+import "./features/cloudflare";
 import "./features/container-link";
 import "./features/content-db";
 import "./features/decisions";
@@ -63,6 +64,7 @@ import "./features/telnyx-connector";
 import "./features/tmux";
 import "./features/transpiler";
 import "./features/tts";
+import "./features/tunnel";
 import "./features/typescript";
 import "./features/ui";
 import "./features/vault";
@@ -73,6 +75,7 @@ import "./features/yaml";
 import "./features/zeroshot-classifier";
 
 import type { CipherSocialFeature } from "./features/cipher-social";
+import type { Cloudflare } from "./features/cloudflare";
 import type { ContainerLink } from "./features/container-link";
 import type { ContentDb } from "./features/content-db";
 import type { Decisions } from "./features/decisions";
@@ -125,6 +128,7 @@ import type { TelnyxConnector } from "./features/telnyx-connector";
 import type { Tmux } from "./features/tmux";
 import type { Transpiler } from "./features/transpiler";
 import type { TTS } from "./features/tts";
+import type { Tunnel } from "./features/tunnel";
 import type { TypeScriptAst } from "./features/typescript";
 import type { UI } from "./features/ui";
 import type { Vault } from "./features/vault";
@@ -135,6 +139,7 @@ import type { YAML } from "./features/yaml";
 import type { ZeroshotClassifier } from "./features/zeroshot-classifier";
 
 export type { BlobMeta, CipherOptions, CipherState, CipherSocialFeature } from "./features/cipher-social";
+export type { CloudflareState, CloudflareOptions, CloudflareWorkerModule, CloudflareBinding, CloudflareAssetsConfig, CloudflareDeployWorkerOptions, CloudflareDeployResult, CloudflareProjectConfig, CloudflareBuildOptions, CloudflareWorkerBuild, CloudflareApiError, Cloudflare } from "./features/cloudflare";
 export type { MessageType, LinkMessage, RegisterData, RegisteredData, EvalData, EvalResultData, EventData, ConnectedContainer, ContainerLinkState, ContainerLinkOptions, ContainerLink } from "./features/container-link";
 export type { ContentDbState, ContentDbOptions, ContentDb } from "./features/content-db";
 export type { DecisionsOptions, DecisionsState, DecisionCriteria, ChoiceQuestion, YesNoQuestion, ScoreQuestion, DecisionQuestion, ChoiceAnswer, YesNoAnswer, ScoreAnswer, DecisionAnswer, AnswerFor, AnswersFor, SystemOneRequest, SystemOneResponse, Decisions } from "./features/decisions";
@@ -187,6 +192,7 @@ export type { TelnyxConnectorState, TelnyxConnectorOptions, TelnyxConnector } fr
 export type { TmuxState, TmuxOptions, CaptureOptions, SessionInfo, TmuxPane, TmuxSession, Tmux } from "./features/tmux";
 export type { TransformOptions, TransformResult, Transpiler } from "./features/transpiler";
 export type { TTSOptions, TTSState, TTS } from "./features/tts";
+export type { TunnelState, TunnelOptions, TunnelOpenOptions, TunnelWaitOptions, Tunnel } from "./features/tunnel";
 export type { TsSpan, TsJsdocBlock, TsExportInfo, TsClassMemberInfo, TsFunctionBody, TsSyntaxDiagnostic, TsEditResult, TypeScriptAst } from "./features/typescript";
 export type { UI } from "./features/ui";
 export type { VaultState, VaultOptions, Vault } from "./features/vault";
@@ -198,6 +204,7 @@ export type { ZeroshotClassifierOptions, ZeroshotClassifierState, ClassifierOpti
 
 export interface GeneratedNodeFeatures extends AvailableFeatures {
   cipherSocial: typeof CipherSocialFeature;
+  cloudflare: typeof Cloudflare;
   containerLink: typeof ContainerLink;
   contentDb: typeof ContentDb;
   decisions: typeof Decisions;
@@ -250,6 +257,7 @@ export interface GeneratedNodeFeatures extends AvailableFeatures {
   tmux: typeof Tmux;
   transpiler: typeof Transpiler;
   tts: typeof TTS;
+  tunnel: typeof Tunnel;
   typescript: typeof TypeScriptAst;
   ui: typeof UI;
   vault: typeof Vault;

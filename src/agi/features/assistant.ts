@@ -140,6 +140,9 @@ export const AssistantOptionsSchema = FeatureOptionsSchema.extend({
 	/** History persistence mode: lifecycle (ephemeral), daily (auto-resume per day), persistent (single long-running thread), session (unique per run, resumable) */
 	historyMode: z.enum(['lifecycle', 'daily', 'persistent', 'session']).optional().describe('Conversation history persistence mode'),
 
+	/** Keep this assistant's saved history in its own conversationHistory namespace */
+	historyNamespace: z.string().optional().describe('Save and load history through a conversationHistory store with this namespace, instead of the shared one. Finding a thread reads every record in its store, so one namespace per thread keeps that to a single record'),
+
 	/** When true, prepend a timestamp to each user message so the assistant can track the passage of time across sessions */
 	injectTimestamps: z.boolean().default(false).describe('Prepend timestamps to user messages so the assistant can perceive time passing between sessions'),
 
@@ -549,6 +552,7 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 				tools: this.tools,
 				api: 'chat',
 				sourceAssistant: this.assistantName,
+				...(this.options.historyNamespace ? { historyNamespace: this.options.historyNamespace } : {}),
 				// When a provider is configured, thread it through. The `assistant`
 				// providerOption drives claude-session's MCP tool wiring; default it
 				// to the folder name, which is what `luca mcp --assistant` resolves.
@@ -1644,8 +1648,15 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 
 	/** The conversationHistory feature instance. */
 	get conversationHistory(): ConversationHistory {
-		return this.container.feature('conversationHistory') as ConversationHistory
+		const namespace = this.options.historyNamespace
+		if (!namespace) return this.container.feature('conversationHistory') as ConversationHistory
+		// One private store per namespace, held by this assistant so it is not kept
+		// alive in the shared helper cache after the assistant is gone.
+		this._scopedHistory ??= this.container.feature('conversationHistory', { namespace, cached: false } as any) as ConversationHistory
+		return this._scopedHistory
 	}
+
+	private _scopedHistory?: ConversationHistory
 
 	/** The active thread ID (undefined in lifecycle mode). */
 	get currentThreadId(): string | undefined {

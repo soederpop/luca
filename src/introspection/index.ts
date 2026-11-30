@@ -132,6 +132,7 @@ export type ContainerIntrospection = {
 		isBrowser: boolean
 		isNode: boolean
 		isBun: boolean
+		isWorker?: boolean
 		isElectron: boolean
 		isDevelopment: boolean
 		isProduction: boolean

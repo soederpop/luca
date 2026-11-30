@@ -59,6 +59,8 @@ export const ConversationOptionsSchema = FeatureOptionsSchema.extend({
 	title: z.string().optional().describe('A human-readable title for the conversation'),
 	/** A unique identifier for threads, an arbitrary grouping mechanism */
 	thread: z.string().optional().describe('A unique identifier for threads, an arbitrary grouping mechanism'),
+	/** Keep this conversation's saved history in its own conversationHistory namespace */
+	historyNamespace: z.string().optional().describe('Save and load through a conversationHistory store with this namespace, instead of the shared one. Use it where one store per thread keeps lookups small, such as a Cloudflare Worker'),
 	/** Any available OpenAI model */
 	model: z.string().optional().describe('Any available OpenAI model'),
 	/** Initial message history to seed the conversation */
@@ -1994,8 +1996,15 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 
 	/** Returns the conversationHistory feature for persistence. */
 	get history(): ConversationHistory {
-		return this.container.feature('conversationHistory') as ConversationHistory
+		const namespace = (this.options as any).historyNamespace as string | undefined
+		if (!namespace) return this.container.feature('conversationHistory') as ConversationHistory
+		// One private store per namespace, held by this conversation so it is not
+		// kept alive in the shared helper cache after the conversation is gone.
+		this._scopedHistory ??= this.container.feature('conversationHistory', { namespace, cached: false } as any) as ConversationHistory
+		return this._scopedHistory
 	}
+
+	private _scopedHistory?: ConversationHistory
 
 	/**
 	 * Persist this conversation to disk via conversationHistory.

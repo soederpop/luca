@@ -41,6 +41,10 @@
       "types": "./dist/browser.d.ts",
       "default": "./dist/browser.mjs"
     },
+    "./worker": {
+      "types": "./dist/worker/index.d.ts",
+      "default": "./src/worker/index.ts"
+    },
     "./web/desktop": {
       "types": "./dist/web/desktop/index.d.ts",
       "default": "./src/web/desktop/index.ts"
@@ -119,7 +123,7 @@
   },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true; bun run build:generated",
-    "prepack": "bun run build:generated && bun run build:web",
+    "prepack": "bun run build:generated && bun run build:web && bun run build:worker",
     "build:generated": "bun run scripts/build-generated.ts",
     "demo:voice": "bun run scripts/examples/telnyx-voice-studio/server.ts",
     "eval:agent-dx": "bun run scripts/agent-dx/cli.ts",
@@ -127,9 +131,10 @@
     "serve": "bun build:web && luca serve --any-port",
     "clean": "rm -rf dist build package",
     "build:web": "bun run scripts/build-web.ts",
+    "build:worker": "bun run scripts/build-worker.ts",
     "build:feature-barrel": "bun run scripts/generate-feature-barrel.ts",
     "build:introspection": "bun run build:feature-barrel && bun run src/cli/cli.ts introspect",
-    "compile": "bun run build:generated && bun run build:web && bash scripts/compile-binary.sh",
+    "compile": "bun run build:generated && bun run build:web && bun run build:worker && bash scripts/compile-binary.sh",
     "build:types": "tsc -p tsconfig.build.json",
     "build:types-bundle": "bun run build:types && bun run src/cli/cli.ts build-types-bundle",
     "typecheck": "tsc -p tsconfig.json --noEmit",
