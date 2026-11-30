@@ -55,7 +55,15 @@ They can't `use()` a feature, so they get the same tools over MCP. `/mcp/canvas`
 ## Open points
 
 - **Tool name collisions.** An assistant that uses two tiles gets two `canvasEval` tools. Recommended: instance tools keep an `id` argument and route through `canvasHost`, which matches what the model already knows. Other option: give names a per-tile prefix.
-- **Per-turn note: resolved (2026-11-30).** The hook exists: `assistant.intercept('beforeAsk', ...)` can rewrite `ctx.question` (`assistant.ts`, in `ask()`). `memory` already uses it the same way for auto-recall. Coding-agent assistants (Claude Code, Codex) are still `Assistant` instances, so their turns go through it too. `desktopCanvas.setupToolsConsumer` adds the note there, and `chats.turnNote` plus its two call sites in `chat.ts` (`send`, `voiceTurn`) go away. Handle a string question only, as memory does. The order against memory's recall block doesn't matter.
+- **Per-turn note: resolved (2026-11-30).** The hook exists: `assistant.intercept('beforeAsk', ...)` can rewrite `ctx.question` (`assistant.ts`, in `ask()`). `memory` already uses it the same way for auto-recall. Coding-agent assistants (Claude Code, Codex) are still `Assistant` instances, so their turns go through it too. `desktopCanvas.setupToolsConsumer` adds the note there, and `chats.turnNote` plus its two call sites in `chat.ts` (`send`, `voiceTurn`) go away. Handle a string question only, as memory does.
+- **The order against memory does matter.** `messagesView` hides the note from the chat UI with `stripCanvasNote`, which only strips a note at the very start of the message. Interceptors run in the order they were registered, and each one prepends. Today `turnNote` prepends outside `ask()` and memory's recall block goes in front of it, so for an assistant with memory a canvas note already shows in the chat. As an interceptor registered after memory, the note lands first and strips. Do not rely on that order: make `stripCanvasNote` remove the `<canvas-update>` block wherever it is, and add a test with memory on.
+
+## Impact on other apps (checked 2026-11-30)
+
+- **Luca desktop app:** talks to the workbench over HTTP and websocket only. `turnNote` and `voiceTurn` are server-side (`src/workbench/chat.ts`, `voice.ts`) and nothing in Swift calls them. Frames stay the same.
+- **Agentic loop server, desktop and mobile apps:** none of them import `src/workbench` or call `turnNote` / `ChatSessions`. `voiceTurn` in LoopKit (`LegacyChatCodec.swift`) and presenter-windows is their own voice-protocol helper with the same name, not this method. The loop's assistants don't use canvas features, so no interceptor is added to them.
+- **Shared conversation history:** the note is saved in the user message today and still will be after the change. An app that reads the raw history sees the same text as now.
+- **`voiceTurn`** keeps its shape: it drops its own `turnNote` call and the interceptor adds the note inside `ask()`.
 - **Tool name collisions now warn** (`c035387`): a second provider that replaces a tool logs a warning. The `id` argument is still the plan.
 - **`chats.extraTools` merges canvas tools with run tools.** After the change, the chat calls `assistant.use(canvasHost)` and `use(runTools)` on their own, and `mergeTools` goes away for canvases.
 
