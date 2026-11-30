@@ -717,23 +717,31 @@ describe('chatService with isolation: "process"', () => {
 		const assistant = session.assistant as any
 		const exits: string[] = []
 		const holds: string[][] = []
-		assistant.on('processExit', ({ reason }: { reason: string }) => exits.push(reason))
-		assistant.on('holdsChanged', (list: string[]) => holds.push(list))
+		let exitAt = 0
+		assistant.on('processExit', ({ reason }: { reason: string }) => { exits.push(reason); exitAt = Date.now() })
+		// Timed from the events the parent gets, not from when ask() returns: the
+		// hold starts in the child before the turn ends, and under a loaded test
+		// run the rest of the turn can take longer than idleStopMs.
+		let release: { at: number, exits: string[], alive: boolean, state: string } | null = null
+		assistant.on('holdsChanged', (list: string[]) => {
+			holds.push(list)
+			if (!list.length && !release) release = { at: Date.now(), exits: [...exits], alive: alive(pid), state: assistant.processState }
+		})
 
 		const pid = assistant.pid as number
-		expect(await chat.ask('use holdFor {"ms":1500}')).toBe('tool said holding')
-		const heldAt = Date.now()
+		expect(await chat.ask('use holdFor {"ms":2000}')).toBe('tool said holding')
+		const turnDoneAt = Date.now()
 		expect(assistant.holds).toEqual(['background job'])
-
-		// Three idle limits later the turn is long over, and the child is still up.
-		await sleep(900)
-		expect(exits).toEqual([])
-		expect(alive(pid)).toBe(true)
-		expect(assistant.processState).toBe('ready')
 
 		await waitFor(() => exits.length === 1)
 		expect(exits).toEqual(['idle'])
-		expect(Date.now() - heldAt).toBeGreaterThanOrEqual(1400)
+		// When the hold let go, the child was still up, though the turn had ended
+		// more than idleStopMs before: the hold, not activity, kept it alive.
+		expect(release).not.toBeNull()
+		expect(release!).toMatchObject({ exits: [], alive: true, state: 'ready' })
+		expect(release!.at - turnDoneAt).toBeGreaterThan(300)
+		// The idle clock starts again when the hold lets go.
+		expect(exitAt - release!.at).toBeGreaterThanOrEqual(290)
 		expect(assistant.holds).toEqual([])
 		expect(holds).toEqual([['background job'], []])
 		await waitFor(() => !alive(pid))
