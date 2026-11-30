@@ -1,6 +1,6 @@
 import type { IntrospectionSection, MethodIntrospection, GetterIntrospection, HelperIntrospection } from './introspection/index.js'
 import { HELPER_CATEGORIES, CATEGORY_LABELS, isHelperCategory } from './introspection/categories.js'
-import { presentIntrospectionAsMarkdown } from './helper.js'
+import { presentIntrospectionAsMarkdown, type ToolsBundle } from './helper.js'
 import { z } from 'zod'
 
 type Platform = 'browser' | 'server' | 'node' | 'all'
@@ -245,7 +245,7 @@ export class ContainerDescriber {
 	 * Generate tool definitions suitable for use with AI assistant tool-calling interfaces.
 	 * Registry names in the enum are populated dynamically from the container.
 	 */
-	toTools(): { schemas: Record<string, z.ZodType>; handlers: Record<string, Function> } {
+	toTools(): ToolsBundle {
 		const registryEnum = this.registryNames as [string, ...string[]]
 		const sectionEnum = ['description', 'usage', 'methods', 'getters', 'events', 'state', 'options', 'envVars', 'examples'] as const
 		const platformEnum = ['browser', 'server', 'all'] as const
@@ -289,7 +289,11 @@ export class ContainerDescriber {
 			},
 		}
 
-		return { schemas, handlers }
+		// One describer per container: the uuid lets an assistant see that
+		// use(describer) and the use(this.toTools()) in setupToolsConsumer
+		// are the same provider, not a name conflict.
+		const provider = { name: 'describer', options: {}, totalToolCount: Object.keys(schemas).length, uuid: `describer:${this.container.uuid}` }
+		return { schemas, handlers, provider }
 	}
 
 	/**

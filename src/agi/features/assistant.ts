@@ -339,6 +339,9 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	private _configuredUse: any[] = []
 	private _toolSchemas: Record<string, z.ZodType> = {}
 	private _toolSources: Record<string, string> = {}
+	// The object that gave each helper tool. Compared by identity, because two
+	// instances of one feature (say two canvas tiles) share a source label.
+	private _toolProviders: Record<string, object | string> = {}
 
 	/**
 	 * Register an interceptor at a given point in the pipeline.
@@ -921,7 +924,7 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 			try {
 				const provided = (fnOrHelper as any).toTools() as ToolsBundle
 				const source = provided.provider?.name || this.describeToolsProvider(fnOrHelper)
-				this._registerTools(provided, source)
+				this._registerTools(provided, source, fnOrHelper)
 				if (typeof provided.setup === 'function') {
 					provided.setup(this)
 				} else if (typeof (fnOrHelper as any).setupToolsConsumer === 'function') {
@@ -963,8 +966,23 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 		console.error(`Assistant "${this.name}" could not register tools from ${source}: ${err?.message || err}`)
 	}
 
+	/**
+	 * Warn when a tool provider replaces a tool another provider gave. The
+	 * last one wins, so without this the first tool is lost with no sign.
+	 * The same provider registering again (a reload) is not a conflict.
+	 */
+	private warnToolOverwrite(name: string, label: string, provider: object | string) {
+		if (!this.allTools[name]) return
+		const priorProvider = this._toolProviders[name]
+		const priorLabel = this._toolSources[name]
+		const conflict = priorProvider ? priorProvider !== provider : priorLabel !== label
+		if (!conflict) return
+		const from = priorProvider && priorLabel === label ? `another ${label} instance` : (priorLabel || 'an earlier provider')
+		console.warn(`Assistant "${this.name}": tool "${name}" from ${label} replaces the one from ${from}. The earlier tool is no longer callable.`)
+	}
+
 	/** Register tools from a `{ schemas, handlers }` object. */
-	private _registerTools(provided: ToolsBundle, source = 'a tools provider') {
+	private _registerTools(provided: ToolsBundle, source = 'a tools provider', providerObject: object = provided) {
 		const expected = '{ schemas: Record<string, ZodType>, handlers: Record<string, Function> }'
 		const isPlainObject = (value: any) => !!value && typeof value === 'object' && !Array.isArray(value)
 
@@ -981,11 +999,17 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 			)
 		}
 
+		// A helper and the bundles it makes share one uuid, so use(helper) and
+		// use(helper.toTools()) count as the same provider.
+		const provider: object | string = (provided as any).provider?.uuid || providerObject
 		for (const name of Object.keys(schemas)) {
 			if (typeof handlers[name] === 'function') {
+				const label = source.replace(/^features\./, '')
+				this.warnToolOverwrite(name, label, provider)
 				this.addTool(name, handlers[name] as any, schemas[name])
 				this._runtimeToolNames?.delete(name)
-				this._toolSources[name] = source.replace(/^features\./, '')
+				this._toolSources[name] = label
+				this._toolProviders[name] = provider
 			}
 		}
 	}
@@ -1079,6 +1103,7 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 			this._runtimeToolNames?.delete(nameOrHandler)
 			delete this._toolSchemas[nameOrHandler]
 			delete this._toolSources[nameOrHandler]
+			delete this._toolProviders[nameOrHandler]
 		} else {
 			for (const [name, tool] of Object.entries(current)) {
 				if (tool.handler === nameOrHandler) {
@@ -1087,6 +1112,7 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 					this._runtimeToolNames?.delete(name)
 					delete this._toolSchemas[name]
 					delete this._toolSources[name]
+					delete this._toolProviders[name]
 					break
 				}
 			}
@@ -1416,6 +1442,7 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 		this._configuredUse = []
 		this._toolSchemas = {}
 		this._toolSources = {}
+		this._toolProviders = {}
 
 		// Skip loading if no tools file exists (runtime-created assistants)
 		if (!this.container.fs.exists(this.toolsModulePath)) {

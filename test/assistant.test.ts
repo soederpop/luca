@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test'
 import { AGIContainer } from '../src/agi/container.server'
+import { z } from 'zod'
 
 describe('Assistant', () => {
 	let container: AGIContainer
@@ -180,6 +181,53 @@ describe('Assistant', () => {
 			assistant.addTool('runtimeTool', () => 'runtime')
 			expect(Object.keys(assistant.allTools).sort()).toEqual(['deleteFile', 'readFile', 'runtimeTool'])
 			expect(assistant.toolSources.runtimeTool).toBe('runtime')
+		})
+	})
+
+	describe('tool name conflicts between providers', () => {
+		function provider(label: string, tag: string) {
+			const schemas = { draw: z.object({}).describe('Draw') }
+			return { toTools: () => ({ schemas, handlers: { draw: () => tag }, provider: { name: label } }) }
+		}
+
+		function captureWarnings(fn: () => void): string[] {
+			const seen: string[] = []
+			const original = console.warn
+			console.warn = (...args: any[]) => { seen.push(args.join(' ')) }
+			try { fn() } finally { console.warn = original }
+			return seen
+		}
+
+		it('warns when a second instance of the same helper replaces a tool', async () => {
+			const assistant = container.feature('assistant', { name: 'conflict-test', cached: false })
+			const warnings = captureWarnings(() => {
+				assistant.use(provider('desktopCanvas', 'a'))
+				assistant.use(provider('desktopCanvas', 'b'))
+			})
+			expect(warnings).toHaveLength(1)
+			expect(warnings[0]).toContain('"draw"')
+			expect(warnings[0]).toContain('another desktopCanvas instance')
+			expect(await assistant.allTools.draw!.handler({})).toBe('b')
+		})
+
+		it('warns when a different helper replaces a tool', () => {
+			const assistant = container.feature('assistant', { name: 'conflict-test-2', cached: false })
+			const warnings = captureWarnings(() => {
+				assistant.use(provider('alpha', 'a'))
+				assistant.use(provider('beta', 'b'))
+			})
+			expect(warnings).toHaveLength(1)
+			expect(warnings[0]).toContain('from beta replaces the one from alpha')
+		})
+
+		it('stays quiet when the same provider registers again', () => {
+			const assistant = container.feature('assistant', { name: 'conflict-test-3', cached: false })
+			const same = provider('alpha', 'a')
+			const warnings = captureWarnings(() => {
+				assistant.use(same)
+				assistant.use(same)
+			})
+			expect(warnings).toEqual([])
 		})
 	})
 

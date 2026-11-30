@@ -556,9 +556,12 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
     const assistant = consumer as any
     const ownerName = typeof assistant.name === 'string' ? assistant.name : undefined
     if (this.options.namespace === 'default' && ownerName && ownerName !== 'default') {
-      // Re-registering under the same tool names replaces this instance's
-      // handlers with the scoped instance's, which then runs this setup itself.
+      // Hand the tools over to the scoped instance, which then runs this setup
+      // itself. Remove ours first, so the swap is not reported as a name conflict.
       const scoped = this.container.feature('memory', { ...this.options, namespace: ownerName }) as Memory
+      if (typeof assistant.removeTool === 'function') {
+        for (const name of Object.keys(this.toTools().schemas)) assistant.removeTool(name)
+      }
       // This assistant read and wrote the shared "assistant" namespace before
       // it was named after its folder. Say so on first use instead of starting
       // empty without a word.

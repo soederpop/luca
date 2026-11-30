@@ -36,6 +36,8 @@ export type ToolsProviderMetadata = {
   only?: string[]
   except?: string[]
   totalToolCount: number
+  /** Id of the instance that made the bundle. Lets a consumer tell one provider registering again from two providers with the same name. */
+  uuid?: string
 }
 
 export type ToolsBundle = {
@@ -417,6 +419,7 @@ export abstract class Helper<T extends HelperState = HelperState, K extends Help
         ...(options?.only ? { only: [...options.only] } : {}),
         ...(options?.except ? { except: [...options.except] } : {}),
         totalToolCount,
+        uuid: this.uuid,
       },
     }
 
