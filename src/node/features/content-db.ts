@@ -25,6 +25,67 @@ export const ContentDbEventsSchema = FeatureEventsSchema.extend({
   reloaded: z.tuple([]).describe('When the content collection is reloaded from disk'),
 }).describe('ContentDb events')
 
+type FileDocumentIO = {
+  /** Reads and parses the file again; used by reload(). */
+  read: (path: string) => Promise<{ content: string; meta: Record<string, unknown> }>
+  write: (path: string, raw: string) => Promise<unknown>
+  /** Runs after a write, so a loaded collection can refresh its own copy of the file. */
+  afterSave?: (path: string) => Promise<void>
+}
+
+/**
+ * A Document backed by one file and no collection.
+ *
+ * contentbase's Document can only save() and reload() through a collection,
+ * and its section edits return a new Document that has lost the file path.
+ * This subclass does file IO directly and keeps the path on every edit, so
+ * `doc.replaceSectionContent(...).save()` works on any markdown file.
+ */
+class FileDocument extends Document {
+  #io: FileDocumentIO
+
+  constructor(options: ConstructorParameters<typeof Document>[0], io: FileDocumentIO) {
+    super(options)
+    this.#io = io
+  }
+
+  /** A section edit returns either `this` (mutate) or a plain Document; re-wrap the latter. */
+  #keepPath(result: Document): Document {
+    if (result === this) return this
+    return new FileDocument({ id: this.id, content: result.content, meta: result.meta, path: this.path, ast: result.ast }, this.#io)
+  }
+
+  override removeSection(...args: Parameters<Document['removeSection']>) { return this.#keepPath(super.removeSection(...args)) }
+  override replaceSectionContent(...args: Parameters<Document['replaceSectionContent']>) { return this.#keepPath(super.replaceSectionContent(...args)) }
+  override insertBefore(...args: Parameters<Document['insertBefore']>) { return this.#keepPath(super.insertBefore(...args)) }
+  override insertAfter(...args: Parameters<Document['insertAfter']>) { return this.#keepPath(super.insertAfter(...args)) }
+  override appendToSection(...args: Parameters<Document['appendToSection']>) { return this.#keepPath(super.appendToSection(...args)) }
+  override replaceContent(...args: Parameters<Document['replaceContent']>) { return this.#keepPath(super.replaceContent(...args)) }
+  override appendContent(...args: Parameters<Document['appendContent']>) { return this.#keepPath(super.appendContent(...args)) }
+
+  /**
+   * Write the document back to its file. Like a collection save, this
+   * normalizes heading depths first unless `normalize: false` is passed.
+   * `extension` is ignored: the file path is already fixed.
+   */
+  override async save(options: { normalize?: boolean; extension?: string } = {}): Promise<this> {
+    if (options.normalize !== false) this.normalizeHeadings()
+    await this.#io.write(this.path, this.rawContent)
+    await this.#io.afterSave?.(this.path)
+    return this
+  }
+
+  /** Read the file again, dropping unsaved edits. */
+  override async reload(): Promise<this> {
+    const { content, meta } = await this.#io.read(this.path)
+    // #meta is private to Document, so replace its keys in place.
+    for (const key of Object.keys(this.meta)) delete this.meta[key]
+    Object.assign(this.meta, meta)
+    this.rerenderAST(content)
+    return this
+  }
+}
+
 /**
  * Provides access to a Contentbase Collection for a folder of structured markdown files.
  *
@@ -349,6 +410,11 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    * @throws {Error} When `model` is not a model definition — typically because the collection isn't loaded yet and `contentDb.models.X` was undefined
    * @example
    * ```typescript
+   * const fs = container.feature('fs')
+   * await fs.ensureFolder('docs/articles')
+   * await fs.writeFileAsync('docs/models.ts', "import { defineModel, z } from 'contentbase'\nexport const Article = defineModel('Article', { prefix: 'articles', meta: z.object({ title: z.string().optional() }) })\n")
+   * await fs.writeFileAsync('docs/articles/first.md', '---\ntitle: First\n---\n\n# First\n\nHello.\n')
+   *
    * const contentDb = container.feature('contentDb', { rootPath: './docs' })
    * await contentDb.load()
    * const articles = await contentDb.query(contentDb.models.Article).fetchAll()
@@ -394,8 +460,8 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    * Exactly one of `id`, `path`, or `content` must be provided.
    *
    * @param options.id - Collection document ID (e.g. `'guides/intro'`); auto-loads the collection if needed
-   * @param options.path - Absolute or relative path to a markdown file on disk
-   * @param options.content - Raw markdown string; returned as an in-memory Document
+   * @param options.path - Absolute or relative path to a markdown file on disk; the file does not need to be inside the collection. The returned Document can edit sections and `save()` back to that file
+   * @param options.content - Raw markdown string; returned as an in-memory Document that cannot be saved
    * @returns The Document instance
    * @example
    * ```typescript
@@ -410,6 +476,10 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    * // By file path
    * const byPath = await contentDb.document({ path: './docs/guides/intro.md' })
    *
+   * // Edit a section and write the file back. Section edits return a new
+   * // Document unless you pass { mutate: true }.
+   * await byPath.replaceSectionContent('Intro', 'Welcome back.').save()
+   *
    * // In-memory from a markdown string
    * const inline = await contentDb.document({ content: '# Hello\n\nworld' })
    * console.log(inline.title) // 'Hello'
@@ -421,7 +491,15 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
     }
 
     if ('path' in options && options.path != null) {
-      return parse(options.path) as unknown as Document
+      // Resolve first: contentbase's parse() treats a relative path with no
+      // .md extension as raw markdown.
+      const path = this.container.paths.resolve(options.path)
+      const parsed = await parse(path)
+      return new FileDocument({ content: parsed.content, meta: parsed.meta, path, ast: parsed.ast }, {
+        read: (p) => parse(p),
+        write: (p, raw) => this.container.fs.writeFileAsync(p, raw),
+        afterSave: (p) => this.refreshCollectionCopy(p),
+      })
     }
 
     if ('id' in options && options.id != null) {
@@ -430,6 +508,17 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
     }
 
     throw new Error('document() requires exactly one of: id, path, or content')
+  }
+
+  /**
+   * A file saved by path may also be a document in the loaded collection.
+   * Reload that copy, or a later read by id returns the old content.
+   */
+  private async refreshCollectionCopy(path: string): Promise<void> {
+    if (!this.isLoaded) return
+    const id = this.collection.getPathId(path)
+    if (!this.collection.items.has(id)) return
+    await this.collection.document(id).reload()
   }
 
   /**
