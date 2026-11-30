@@ -13,7 +13,9 @@
  *
  * The page is locked down with a CSP header: scripts come from the host
  * itself and from unpkg only, and it connects only to loopback, `*.ts.net`
- * and unpkg. Luca Desktop adds a content rule list on top.
+ * and unpkg. Luca Desktop adds a content rule list on top. A public map tile
+ * server is out of reach for that reason, so the host passes tiles on at
+ * `/canvas/tiles/...` (`map-tiles.ts`).
  *
  * Code that ran without an error is kept (in the cache folder), so a page
  * that reloads, or a canvas that opens again after a restart, draws the same.
@@ -22,6 +24,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { WebSocket } from 'ws'
 import { z } from 'zod'
 import { findWebBundle } from '../web/runtime-bundle.js'
+import { MapTiles, parseTilePath, tileSourcesForPage, DEFAULT_TILE_SOURCE } from './map-tiles.js'
 
 type Broadcast = (frame: Record<string, unknown>) => void
 
@@ -282,6 +285,17 @@ window.assetLoader = assetLoader
 window.unpkg = (pkg, globalName) => globalName ? assetLoader.unpkg(pkg, globalName) : assetLoader.importModule(pkg)
 window.loadStylesheet = (href) => assetLoader.constructor.loadStylesheet(/^https?:/.test(href) ? href : 'https://unpkg.com/' + href)
 
+/**
+ * Street map tiles. The page cannot reach a tile server, so the host fetches each tile and keeps it on disk.
+ * const t = mapTiles(); L.tileLayer(t.url, { attribution: t.attribution, maxZoom: t.maxZoom })
+ */
+const tileSources = ${JSON.stringify(tileSourcesForPage())}
+window.mapTiles = (source = ${JSON.stringify(DEFAULT_TILE_SOURCE)}) => {
+  const s = Object.prototype.hasOwnProperty.call(tileSources, source) ? tileSources[source] : null
+  if (!s) throw new Error('no tile source ' + source + '. There is: ' + Object.keys(tileSources).join(', '))
+  return { source, title: s.title, attribution: s.attribution, maxZoom: s.maxZoom, url: location.origin + '/canvas/tiles/' + source + '/{z}/{x}/{y}.png?key=' + encodeURIComponent(key) }
+}
+
 /** Read-only routes of the workbench host: workbench.get('/registries'). */
 window.workbench = {
   origin: location.origin,
@@ -445,6 +459,7 @@ export class Canvases {
 	private snapshots = new Map<string, Pending>()
 	private bundlePath: string | undefined | null = null
 	private loaded = false
+	private tiles: MapTiles
 	/** One MCP server per chat (`''` for none), so a canvas it opens is tagged with that chat. */
 	private mcpHandles = new Map<string, Promise<(req: any, res: any, body?: any) => Promise<void>>>()
 	private eventListeners: Array<(id: string, name: string, data: unknown) => void> = []
@@ -466,6 +481,7 @@ export class Canvases {
 		private opts: { lucaVersion: string; port: () => number },
 	) {
 		this.mcpToken = String(container.utils.uuid()).replace(/-/g, '')
+		this.tiles = new MapTiles(container, { lucaVersion: opts.lucaVersion })
 	}
 
 	/**
@@ -723,6 +739,19 @@ export class Canvases {
 			}
 			// No local build: the same version from unpkg, which the CSP allows.
 			send(302, 'text/plain', '', { location: `${UNPKG}/luca@${this.opts.lucaVersion}/dist/browser.mjs` })
+			return true
+		}
+
+		// Map tiles: any canvas key opens them. Six segments, so a canvas with the id `tiles` keeps its own paths.
+		if (seg[1] === 'tiles' && seg.length === 6) {
+			this.load()
+			if (![...this.canvases.values()].some((c) => c.key === key)) { send(401, 'text/plain', 'unauthorized'); return true }
+			const want = parseTilePath(seg.slice(2))
+			if (!want) { send(404, 'text/plain', 'no such map tile'); return true }
+			void this.tiles.get(want)
+				.catch((err: any) => ({ status: 502, type: 'text/plain', body: String(err?.message ?? err) }))
+				// A tile never changes under its address: the page may keep it for the day.
+				.then((tile) => send(tile.status, tile.type, tile.body, tile.status === 200 ? { 'cache-control': 'private, max-age=86400' } : {}))
 			return true
 		}
 
@@ -1016,7 +1045,7 @@ export class Canvases {
 			}).describe('Make a canvas: a blank web page in a Luca Desktop tile that you draw on with canvasEval. It opens beside the chat. The page has the Luca web runtime (`container`), a full-size <canvas> (`canvas`, `ctx`), and can load packages from unpkg. Its ground and text follow the app theme. Returns its id, `stage` (width and height in CSS px, scheme, theme name) and `tokens` (every --al-* theme value). Use var(--al-*) in CSS so a theme change restyles the page; use the hex values only where a library needs a real color.'),
 			canvasEval: z.object({
 				id: z.string().describe('The canvas id from createCanvas'),
-				code: z.string().describe('JavaScript or TypeScript to run in the page. A single expression gives back its value; otherwise use `return`. Top-level await works. Globals: container (Luca web container), stage (the full-page div), canvas and ctx (the default 2d context, made on first use), unpkg(pkg) to import an ES module from unpkg, unpkg(pkg, globalName) for a UMD script, loadStylesheet(href), workbench.get(path) to read the host, emit(name, data) to send events back, theme.get("accent") for one token value, palette(n) for n chart colors from the theme. Local variables do not live past one call: keep what you need on window.'),
+				code: z.string().describe('JavaScript or TypeScript to run in the page. A single expression gives back its value; otherwise use `return`. Top-level await works. Globals: container (Luca web container), stage (the full-page div), canvas and ctx (the default 2d context, made on first use), unpkg(pkg) to import an ES module from unpkg, unpkg(pkg, globalName) for a UMD script, loadStylesheet(href), workbench.get(path) to read the host, mapTiles() for street map tiles ({ url, attribution, maxZoom } for a Leaflet tile layer; public tile servers do not load), emit(name, data) to send events back, theme.get("accent") for one token value, palette(n) for n chart colors from the theme. Local variables do not live past one call: keep what you need on window.'),
 				timeoutMs: z.number().optional().describe('How long to wait for the result. Default 30000'),
 				keep: z.boolean().optional().describe('Save this code so it runs again when the page reloads. Default true. Pass false for questions that draw nothing'),
 			}).describe('Run code in a canvas page and get the result, console output, or the error. The answer has the current `stage`, and `tokens` when the theme is new to you.'),

@@ -1042,6 +1042,15 @@ the tile only shows the page and takes screenshots. lucaArchitect's guide is
   `WKContentRuleList` that blocks every load but loopback, `*.ts.net`,
   `100.64.0.0/10`, unpkg and `data:`/`blob:`/`about:`. WebKit's url-filter
   has no `|`: one rule per host. Frames go through `CanvasLockdown.allows`.
+- **Map tiles**: a page cannot reach a public tile server, so the host
+  passes tiles on at `/canvas/tiles/<source>/<z>/<x>/<y>.png` (any canvas
+  key; `src/workbench/map-tiles.ts`). The one source is `openstreetmap`.
+  Tiles are kept 30 days in a diskCache at `<cacheDir>/map-tiles/<source>`
+  (`~/.cache/luca/map-tiles/openstreetmap`), shared by every project.
+  Fetches go two at a time, at most 600 new tiles in 5 minutes (then 429).
+  The page global `mapTiles()` gives a Leaflet tile template with the key
+  in it. `LUCA_WORKBENCH_TILE_URL` points the host at a stand-in tile
+  server (tests, check runs). No Swift change: the route is on loopback.
 - **Chat assistants** get `createCanvas`, `canvasEval`, `canvasSnapshot`,
   `canvasEvents`, `listCanvases`, `resetCanvas` from the host
   (`ChatSessions.extraTools`), next to the run tools (see Runs). A snapshot is a tool result `images` entry,

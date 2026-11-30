@@ -1,6 +1,6 @@
 ---
 name: drawing-on-canvas
-description: Draws, charts and builds small interactive views on a canvas — a locked-down web page the workbench host serves and an assistant drives with createCanvas, canvasEval and canvasSnapshot. The page has the Luca web runtime, loads packages from unpkg, and talks to servers the assistant starts and to the workbench host's read-only routes. Use when someone asks to draw, sketch, chart, plot, visualize, diagram or prototype something on screen, to "show me" data, or to build a live view of data that a project server provides.
+description: Draws, charts, maps and builds small interactive views on a canvas — a locked-down web page the workbench host serves and an assistant drives with createCanvas, canvasEval and canvasSnapshot. The page has the Luca web runtime, loads packages from unpkg, gets street map tiles from the host, and talks to servers the assistant starts and to the workbench host's read-only routes. Use when someone asks to draw, sketch, chart, plot, visualize, diagram or prototype something on screen, to "show me" data, to put places, addresses, coordinates or other geodata on a map, or to build a live view of data that a project server provides.
 ---
 
 # Drawing on a Canvas
@@ -47,6 +47,7 @@ The workbench host serves the page, so canvas tools exist only in a chat the wor
 | `unpkg(pkg, globalName)` | Loads a UMD script and returns its global: `await unpkg('chart.js@4', 'Chart')`. |
 | `loadStylesheet(href)` | A stylesheet from unpkg: `loadStylesheet('leaflet@1.9.4/dist/leaflet.css')`. |
 | `workbench.get(path, query?)` | Reads the workbench host (routes below). |
+| `mapTiles()` | Street map tiles (OpenStreetMap) through the host: `{ url, attribution, maxZoom }` for a Leaflet tile layer. See "A map with points". |
 | `emit(name, data)` | Sends an event you read with `canvasEvents`. Use it for clicks and picks. |
 | `clear()` | Wipes the stage now. The saved code still runs on reload: use `resetCanvas` to start over for real. |
 | `theme` | The app's theme: `theme.get('accent')` gives one token's value, `theme.scheme` is `light` or `dark`, `theme.onChange(fn)` hears a switch. |
@@ -76,7 +77,8 @@ The page is locked down. The host's CSP header and Luca Desktop's content rules 
 - **Scripts**: the host itself and `https://unpkg.com`. Nothing else: not esm.sh, not jsdelivr, not inline `<script>` tags.
 - **Network**: its own host, `127.0.0.1` and `localhost` on any port, Tailscale by MagicDNS name (`*.ts.net`), and unpkg.
 - **Tailscale by IP (`100.x.y.z`) does not work** from code: the CSP can only match names. Use the machine's `*.ts.net` name.
-- Packages that fetch from their own CDN (map tiles, fonts from Google) do not load. Pick packages that bundle their assets, or serve the assets yourself (below).
+- Packages that fetch from their own CDN (fonts from Google, a map library's default tile server) do not load. Pick packages that bundle their assets, or serve the assets yourself (below).
+- **Map tiles are the exception: use `mapTiles()`.** The host fetches each tile and keeps it on disk. Never give a map library a public tile address (`tile.openstreetmap.org`, Mapbox, Carto): the map stays grey.
 
 ## Data: start a server, then a client in the page
 
@@ -164,6 +166,63 @@ return rows.length
 ```
 
 The colors are all `var(--al-*)`, so a theme switch needs nothing. The size is not: the `resize` handler draws again.
+
+**A map with points** (a street map, with Leaflet):
+
+Step 1, the library. Wait for the stylesheet, or the map draws with broken layout.
+
+```js
+await loadStylesheet('leaflet@1.9.4/dist/leaflet.css')
+window.L = await unpkg('leaflet@1.9.4/dist/leaflet.js', 'L')
+return L.version
+```
+
+Step 2, the map.
+
+```js
+window.points = [
+  { name: 'Chicago', lat: 41.8781, lng: -87.6298 },
+  { name: 'Madison', lat: 43.0731, lng: -89.4012 },
+]
+window.drawMap = () => {
+  if (window.map) window.map.remove()
+  stage.querySelector('#map')?.remove()
+  const el = document.createElement('div')
+  el.id = 'map'
+  el.style.cssText = 'position:absolute;inset:0'
+  stage.appendChild(el)
+  const t = mapTiles()
+  window.map = L.map(el)
+  L.tileLayer(t.url, { attribution: t.attribution, maxZoom: t.maxZoom }).addTo(map)
+  const accent = theme.get('accent')
+  for (const p of points) {
+    L.circleMarker([p.lat, p.lng], { radius: 7, color: '#fff', weight: 2, fillColor: accent, fillOpacity: 1 })
+      .bindTooltip(p.name, { permanent: true, direction: 'right', offset: [8, 0] })
+      .on('click', () => emit('picked', p))
+      .addTo(map)
+  }
+  window.fitMap()
+}
+window.fitMap = () => {
+  map.invalidateSize()
+  map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lng])), { padding: [40, 40], maxZoom: 14 })
+}
+drawMap()
+window.addEventListener('resize', fitMap)
+return { zoom: map.getZoom(), points: points.length }
+```
+
+Then `canvasSnapshot`. Tiles need a second or two the first time; a later view of the same place is instant.
+
+- **Keep the attribution.** `t.attribution` on the tile layer is what OpenStreetMap's license asks for. Do not hide Leaflet's attribution control.
+- **This is for looking at a map, not for downloading one.** The host fetches two tiles at a time and stops at 600 new tiles in 5 minutes (the page gets a 429; tiles already seen still load). Never loop over tiles to fetch an area ahead of time.
+- **A zoom of 19 in the answer means the map had no size when it fit.** Call `fitMap()` again. The `resize` handler does it when the tile changes size.
+- **Many points** (hundreds): turn the labels off (`permanent: false` shows a name on hover) and pass `{ renderer: L.canvas() }` to `L.map`.
+- **Lines and areas**: `L.polyline(latlngs)`, `L.polygon(latlngs)`, `L.geoJSON(data)`. Colors must be real values (`theme.get('accent')`, `palette(n)`): Leaflet writes them into SVG attributes, where `var(--al-*)` does not work.
+- `L.marker` (the blue pin) works too: its picture comes from unpkg. A `circleMarker` in the theme's color reads better.
+- **The tiles are OpenStreetMap's light style in every theme.** Leaflet's controls and labels stay light too.
+- **Only an address, no coordinates?** The page cannot reach a geocoder. Look the place up in your own process, or ask the person, then plot the coordinates.
+- **No streets needed** (countries, states, a choropleth): d3-geo with `world-atlas@2/countries-110m.json` or `us-atlas@3/states-10m.json` from unpkg needs no tiles at all and follows the theme.
 
 **Ask the user to pick:**
 

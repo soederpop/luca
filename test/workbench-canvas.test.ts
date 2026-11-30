@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { canvasCsp, canvasSlug, canvasHtml, canvasNote, stripCanvasNote, parseCanvasTheme, Canvases, CANVAS_READ_ROUTES } from '../src/workbench/canvas'
 import { messagesView } from '../src/workbench/chat'
+import { MapTiles, parseTilePath, tileUrl, tileSourcesForPage, TILE_SOURCES } from '../src/workbench/map-tiles'
+import { NodeContainer } from '../src/node/container'
 
 const LUCA_ROOT = join(import.meta.dir, '..')
 const CLI = join(LUCA_ROOT, 'src/cli/cli.ts')
@@ -46,8 +48,8 @@ async function readFirstLine(proc: Proc, timeoutMs = 60000): Promise<string> {
 	throw new Error('no first line on stdout; got: ' + JSON.stringify(buf))
 }
 
-async function start(cwd: string): Promise<Running> {
-	const proc = Bun.spawn(['bun', 'run', CLI, 'workbench'], { cwd, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore', env: { ...process.env, XDG_CACHE_HOME: cacheHome } })
+async function start(cwd: string, env: Record<string, string> = {}): Promise<Running> {
+	const proc = Bun.spawn(['bun', 'run', CLI, 'workbench'], { cwd, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore', env: { ...process.env, XDG_CACHE_HOME: cacheHome, ...env } })
 	const info = JSON.parse(await readFirstLine(proc))
 	return { proc, port: info.port, token: info.token, base: `http://127.0.0.1:${info.port}` }
 }
@@ -172,17 +174,109 @@ describe('canvas theme and stage', () => {
 	})
 })
 
+// A PNG's first bytes are not valid UTF-8: a cache that reads tiles as text would damage them.
+const TILE_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe, 0x80, 0xc3, 0x28])
+
+describe('map tiles', () => {
+	it('reads a tile path, and nothing else', () => {
+		expect(parseTilePath(['openstreetmap', '3', '1', '2.png'])).toEqual({ source: 'openstreetmap', z: 3, x: 1, y: 2 })
+		expect(parseTilePath(['openstreetmap', '0', '0', '0.png'])).toEqual({ source: 'openstreetmap', z: 0, x: 0, y: 0 })
+		// A source that is not in the table, so the host is never a proxy to any address.
+		expect(parseTilePath(['evil.example', '3', '1', '2.png'])).toBeUndefined()
+		expect(parseTilePath(['constructor', '3', '1', '2.png'])).toBeUndefined()
+		// Out of range for the zoom, past the source's last zoom, or not a number.
+		expect(parseTilePath(['openstreetmap', '3', '8', '2.png'])).toBeUndefined()
+		expect(parseTilePath(['openstreetmap', '3', '1', '8.png'])).toBeUndefined()
+		expect(parseTilePath(['openstreetmap', '20', '1', '2.png'])).toBeUndefined()
+		expect(parseTilePath(['openstreetmap', '3', '-1', '2.png'])).toBeUndefined()
+		expect(parseTilePath(['openstreetmap', '3', '1', '2.jpg'])).toBeUndefined()
+		expect(parseTilePath(['openstreetmap', '3', '1'])).toBeUndefined()
+		expect(tileUrl('https://t.example/{z}/{x}/{y}.png', 3, 1, 2)).toBe('https://t.example/3/1/2.png')
+	})
+
+	it('tells the page a source\'s attribution, never its address', () => {
+		const forPage = tileSourcesForPage()
+		expect(forPage.openstreetmap!.attribution).toContain('OpenStreetMap')
+		expect(JSON.stringify(forPage)).not.toContain('http')
+	})
+
+	it('fetches a tile once, keeps it byte for byte, and names the cache folder after the source', async () => {
+		const container = new NodeContainer()
+		const cacheRoot = mkdtempSync(join(base, 'luca-map-tiles-'))
+		tempDirs.push(cacheRoot)
+		const asked: Array<{ url: string; agent: string }> = []
+		const fetcher = async (url: string, init: any) => {
+			asked.push({ url, agent: init.headers['user-agent'] })
+			await Bun.sleep(20)
+			return new Response(TILE_BYTES, { headers: { 'content-type': 'image/png' } })
+		}
+		const tiles = new MapTiles(container, { lucaVersion: '1.2.3', cacheRoot, fetch: fetcher as any })
+		expect(tiles.cacheDir('openstreetmap')).toBe(join(cacheRoot, 'openstreetmap'))
+
+		// Two requests for one tile at the same time make one fetch.
+		const [a, b] = await Promise.all([tiles.get({ source: 'openstreetmap', z: 3, x: 1, y: 2 }), tiles.get({ source: 'openstreetmap', z: 3, x: 1, y: 2 })])
+		expect(a.status).toBe(200)
+		expect(Buffer.compare(a.body as Buffer, TILE_BYTES)).toBe(0)
+		expect(Buffer.compare(b.body as Buffer, TILE_BYTES)).toBe(0)
+		expect(asked).toHaveLength(1)
+		expect(asked[0]!.url).toBe(tileUrl(TILE_SOURCES.openstreetmap!.url, 3, 1, 2))
+		expect(asked[0]!.agent).toContain('luca-workbench/1.2.3')
+
+		// A new MapTiles (a host restart, another project) reads the same folder and asks nobody.
+		const later = new MapTiles(container, { lucaVersion: '1.2.3', cacheRoot, fetch: (async () => { throw new Error('must not fetch') }) as any })
+		const kept = await later.get({ source: 'openstreetmap', z: 3, x: 1, y: 2 })
+		expect(kept.cached).toBe(true)
+		expect(Buffer.compare(kept.body as Buffer, TILE_BYTES)).toBe(0)
+	})
+
+	it('keeps nothing when the source fails', async () => {
+		const container = new NodeContainer()
+		const cacheRoot = mkdtempSync(join(base, 'luca-map-tiles-'))
+		tempDirs.push(cacheRoot)
+		let answer: () => Response = () => new Response('down', { status: 503 })
+		let calls = 0
+		const tiles = new MapTiles(container, { lucaVersion: '0', cacheRoot, fetch: (async () => { calls++; return answer() }) as any })
+		const want = { source: 'openstreetmap', z: 2, x: 1, y: 1 }
+		expect((await tiles.get(want)).status).toBe(502)
+		answer = () => new Response('<html>blocked</html>', { headers: { 'content-type': 'text/html' } })
+		expect((await tiles.get(want)).status).toBe(502)
+		answer = () => new Response('gone', { status: 404 })
+		expect((await tiles.get(want)).status).toBe(404)
+		answer = () => { throw new Error('offline') }
+		const offline = await tiles.get(want)
+		expect(offline.status).toBe(502)
+		expect(String(offline.body)).toContain('offline')
+		// Every one of those asked again: a failure was never kept.
+		expect(calls).toBe(4)
+		answer = () => new Response(TILE_BYTES, { headers: { 'content-type': 'image/png' } })
+		expect((await tiles.get(want)).status).toBe(200)
+		expect((await tiles.get({ source: 'nowhere', z: 2, x: 1, y: 1 })).status).toBe(404)
+	})
+})
+
 describe('workbench canvases', () => {
 	let wb: Running
 	let project: string
+	let tileServer: ReturnType<typeof Bun.serve>
+	const tileHits: string[] = []
 
 	beforeAll(async () => {
+		// A stand-in tile server: the host must never ask a real one in a test.
+		tileServer = Bun.serve({
+			port: 0,
+			hostname: '127.0.0.1',
+			fetch(req) {
+				tileHits.push(new URL(req.url).pathname)
+				return new Response(TILE_BYTES, { headers: { 'content-type': 'image/png' } })
+			},
+		})
 		project = makeProject()
-		wb = await start(project)
+		wb = await start(project, { LUCA_WORKBENCH_TILE_URL: `http://127.0.0.1:${tileServer.port}/{z}/{x}/{y}.png` })
 	}, 90_000)
 
 	afterAll(() => {
 		try { wb?.proc.kill() } catch {}
+		try { tileServer?.stop(true) } catch {}
 		for (const d of tempDirs) { try { rmSync(d, { recursive: true, force: true }) } catch {} }
 	})
 
@@ -222,6 +316,35 @@ describe('workbench canvases', () => {
 		expect(boot.headers.get('content-type')).toContain('javascript')
 		const runtime = await fetch(`${wb.base}/canvas/runtime/luca.mjs?key=${key}`, { redirect: 'manual' })
 		expect([200, 302]).toContain(runtime.status)
+	})
+
+	it('passes map tiles to a page with a canvas key, from its disk cache the second time', async () => {
+		const tile = `${wb.base}/canvas/tiles/openstreetmap/3/1/2.png`
+		expect((await fetch(tile)).status).toBe(401)
+		expect((await fetch(`${tile}?key=${'0'.repeat(32)}`)).status).toBe(401)
+		expect((await fetch(`${tile}?token=${wb.token}`)).status).toBe(401)
+
+		const first = await fetch(`${tile}?key=${key}`)
+		expect(first.status).toBe(200)
+		expect(first.headers.get('content-type')).toBe('image/png')
+		expect(first.headers.get('cache-control')).toContain('max-age')
+		expect(Buffer.compare(Buffer.from(await first.arrayBuffer()), TILE_BYTES)).toBe(0)
+		const second = await fetch(`${tile}?key=${key}`)
+		expect(Buffer.compare(Buffer.from(await second.arrayBuffer()), TILE_BYTES)).toBe(0)
+		expect(tileHits).toEqual(['/3/1/2.png'])
+		// The folder says whose tiles it holds.
+		expect(existsSync(join(cacheHome, 'luca', 'map-tiles', 'openstreetmap'))).toBe(true)
+
+		// Not a tile, or not a source the host knows: nothing is fetched.
+		expect((await fetch(`${wb.base}/canvas/tiles/openstreetmap/3/9/2.png?key=${key}`)).status).toBe(404)
+		expect((await fetch(`${wb.base}/canvas/tiles/elsewhere/3/1/2.png?key=${key}`)).status).toBe(404)
+		expect(tileHits).toHaveLength(1)
+
+		// The page gets the address with its key in it.
+		const boot = await (await fetch(`${wb.base}/canvas/${id}/boot.js?key=${key}`)).text()
+		expect(boot).toContain('window.mapTiles')
+		expect(boot).toContain('/canvas/tiles/')
+		expect(boot).not.toContain('tile.openstreetmap.org')
 	})
 
 	it('serves the Luca Desktop kit to anyone on loopback, with no token or key', async () => {
