@@ -59,9 +59,10 @@
       <h1>The workbench.</h1>
       <p class="lede" style="max-width:52ch">You only need the CLI. Luca Desktop is a <strong>visual workbench</strong> on top of it: every project, component, and agent on your Mac, in one keyboard-first window.</p>
       <div class="actions">
+        <a class="btn" href="https://github.com/soederpop/luca/releases/download/desktop-latest/Luca-Desktop.dmg" style="background:var(--ink);color:var(--paper);font-weight:700">Download for Mac (.dmg)</a>
         <div class="cmd"><code>luca desktop install --open</code><button data-copy="luca desktop install --open">Copy</button></div>
       </div>
-      <p class="muted mono" style="font-size:13px;margin-top:14px">macOS 15.4 or later. Needs the luca CLI, version 3.27 or later. Signed and notarized by Apple. Free and open source.</p>
+      <p class="muted mono" style="font-size:13px;margin-top:14px">Apple Silicon, macOS 15.4 or later. Open the .dmg and drag the app to Applications. On first launch it installs the luca CLI for you. Signed and notarized by Apple. Free and open source.</p>
     </div>
   </div>
 </section>
@@ -145,8 +146,10 @@
 
 <section class="closing">
   <div class="wrap">
-    <h2>Get the CLI. Then the bench.</h2>
-    <p>Install the luca CLI, then let it install the app.</p>
+    <h2>Get the bench.</h2>
+    <p>Download the app and drag it to Applications. It installs the luca CLI on first launch, so luca works in Terminal and Claude Code too.</p>
+    <p><a class="btn" href="https://github.com/soederpop/luca/releases/download/desktop-latest/Luca-Desktop.dmg" style="background:var(--ink);color:var(--paper);font-weight:700">Download for Mac (.dmg)</a></p>
+    <p>Or, from a terminal, install the CLI and let it install the app:</p>
     <div class="cmd"><code>curl -fsSL https://luca-js.soederpop.com/install.sh | bash</code><button data-copy="curl -fsSL https://luca-js.soederpop.com/install.sh | bash">Copy</button></div>
     <div class="cmd mt" style="margin-left:auto;margin-right:auto"><code>luca desktop install --open</code><button data-copy="luca desktop install --open">Copy</button></div>
   </div>
