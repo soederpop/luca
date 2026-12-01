@@ -82,6 +82,29 @@ struct ProjectList: Codable, Equatable {
         return entry
     }
 
+    /// Take a project out of the list. Its folder is not touched. Nil for
+    /// an id the list lacks.
+    @discardableResult
+    mutating func remove(_ id: String) -> KnownProject? {
+        guard let index = projects.firstIndex(where: { $0.id == id }) else { return nil }
+        return projects.remove(at: index)
+    }
+
+    /// Why the app must not move this project's folder to the Trash, in one
+    /// line; nil when it may. `protected` are folders that must stay (home,
+    /// the app's own folder): a project folder that is one of them, or
+    /// holds one, stays too. So does a folder that holds another project.
+    func trashRefusal(_ id: String, protected: [String]) -> String? {
+        guard let project = project(id) else { return "No such project" }
+        if let host = project.host { return "it is on \(host)" }
+        let path = project.path
+        let holds = { (inner: String) in path == "/" || inner == path || inner.hasPrefix(path + "/") }
+        if protected.contains(where: holds) { return "it holds your home folder or the app's own files" }
+        let inside = projects.filter { $0.id != id && $0.host == nil && holds($0.path) }.map(\.label)
+        if !inside.isEmpty { return "other projects are inside it (\(inside.joined(separator: ", ")))" }
+        return nil
+    }
+
     mutating func setName(_ name: String, for id: String) {
         guard let index = projects.firstIndex(where: { $0.id == id }), projects[index].name != name else { return }
         projects[index].name = name

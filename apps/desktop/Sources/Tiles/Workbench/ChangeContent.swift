@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// `luca://<project>/change?route=borrow&op=copy|borrow|unborrow&…`: a
+/// `luca://<project>/change?route=borrow&op=copy|borrow|unborrow|remove&…`: a
 /// change to `<project>` (the receiving project), shown before it is made.
 /// The host plans it (`POST /<route>/preview`) and makes it on a confirm
 /// (`POST /<route>/apply` with the preview's digest). After a write the
@@ -99,6 +99,11 @@ final class ChangeContent: WorkbenchContent {
         guard let change else { return Shell.shared.flash("Still planning") }
         guard change.ok else { return Shell.shared.flash(change.blocked ?? "Clashes first: \(key("lucaChange.overwrite")) to write over them") }
         let n = change.files.filter { $0.action != "same" }.count
+        // A removal deletes: say so, and that the Trash does not get it.
+        if change.op == "remove" {
+            return PaletteController.shared.confirm("\(change.title): delete \(n) file\(n == 1 ? "" : "s") from disk? It does not go to the Trash",
+                                                    yes: "Yes, delete") { [weak self] in self?.apply(change) }
+        }
         PaletteController.shared.confirm("\(change.title): write \(n) change\(n == 1 ? "" : "s") to \(ProjectHub.shared.displayName(projectId))?",
                                          yes: "Yes, write") { [weak self] in self?.apply(change) }
     }
@@ -152,7 +157,7 @@ struct ChangeView: View {
             VStack(alignment: .leading, spacing: KitTokens.Space.s7) {
                 WorkbenchHostLine(status: model.hostStatus)
                 HStack(spacing: KitTokens.Space.s4) {
-                    Text("into").font(WorkbenchStyle.ui(KitTokens.TypeScale.sm)).foregroundStyle(p.textFaint.color)
+                    Text(model.request?.op == "remove" ? "from" : "into").font(WorkbenchStyle.ui(KitTokens.TypeScale.sm)).foregroundStyle(p.textFaint.color)
                     WorkbenchTag(text: ProjectHub.shared.displayName(model.projectId), color: WorkbenchStyle.originColor("own"))
                     if let path = model.project?.path {
                         Text(path).font(WorkbenchStyle.code(KitTokens.TypeScale.xs)).foregroundStyle(p.textFaint.color).lineLimit(1).truncationMode(.head)
@@ -191,7 +196,7 @@ struct ChangeView: View {
             VStack(alignment: .leading, spacing: KitTokens.Space.s4) {
                 HStack(spacing: KitTokens.Space.s4) {
                     Image(systemName: "checkmark.seal.fill").foregroundStyle(p.good.color)
-                    Text("Written. The host is restarting to load it.")
+                    Text(done.op == "remove" ? "Deleted. The host is restarting without it." : "Written. The host is restarting to load it.")
                         .font(WorkbenchStyle.ui(KitTokens.TypeScale.md, weight: .semibold)).foregroundStyle(p.text.color)
                 }
                 ForEach(done.written, id: \.self) { path in

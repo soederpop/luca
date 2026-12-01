@@ -154,6 +154,7 @@ bindings:
   appProjects.add:      { key: "a", label: "open another folder", scope: kind.app-projects }
   appProjects.new:      { key: "n", label: "bootstrap a new project", scope: kind.app-projects }
   appProjects.ask:      { key: "c", label: "ask lucaPortfolio about your projects", scope: kind.app-projects }
+  appProjects.remove:   { key: "x", label: "remove the project from this list (asks about its folder)", scope: kind.app-projects }
 
   lucaTool.actions:     { key: ".", label: "pick an action of this tool", scope: kind.luca-tool }
   lucaTool.source:      { key: "E", label: "open the tool's declaration file", scope: kind.luca-tool }
@@ -165,6 +166,7 @@ bindings:
   lucaProject.registry: { key: "o", label: "open the registry", scope: kind.luca-project }
   lucaRegistry.restart: { key: "R", label: "restart the workbench host", scope: kind.luca-registry }
   lucaRegistry.take:    { key: "t", label: "take into… another project", scope: kind.luca-registry }
+  lucaRegistry.remove:  { key: "x", label: "remove this project's helper in focus (shows the change first)", scope: kind.luca-registry }
   lucaRegistry.own:     { key: "o", label: "this project, plugins, or all", scope: kind.luca-registry }
   lucaRegistry.origin:  { key: "O", label: "next origin: own, borrowed, plugins, built in", scope: kind.luca-registry }
   lucaRegistry.servers: { key: "s", label: "the servers tile: start and stop them", scope: kind.luca-registry }

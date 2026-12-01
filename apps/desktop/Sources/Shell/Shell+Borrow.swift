@@ -8,6 +8,20 @@ struct TakeSource: Equatable {
     let origin: WorkbenchOrigin?
 
     var title: String { "\(registry).\(id)" }
+
+    /// Why this helper cannot be removed from its project, in one line. Nil
+    /// when it is the project's own file. Pure, so it is tested.
+    var removeRefusal: String? {
+        guard let origin else { return "The host sent no origin for \(title). Restart it (R)." }
+        switch origin.kind {
+        case "own":
+            return origin.file == nil ? "\(title) is registered by the project's code, not by a file. Take it out there" : nil
+        case "borrowed": return "\(title) is borrowed. Stop the borrow in the plugins tile"
+        case "plugin": return "\(title) comes from a plugin. Turn the plugin off in the plugins tile"
+        case "home": return "\(title) is in ~/.luca, which every project loads. It is not this project's"
+        default: return "\(title) is built into Luca: there is nothing to remove"
+        }
+    }
 }
 
 /// `take into…`: the palette asks for the receiving project, then the way
@@ -43,6 +57,15 @@ extension Shell {
             : ChangeRequest.copy(registry: source.registry, id: source.id, origin: origin)
         guard let request else { return flash("\(source.title) has no source file to take") }
         openOrFocus(TileURI.luca(project: target, tool: "change", options: request.options))
+    }
+
+    /// Remove one of a project's own helpers: a change tile in that project
+    /// shows the file that goes, and deletes it only on a confirm there.
+    func removeHelper(_ source: TakeSource?) {
+        guard let source else { return flash("No helper in focus") }
+        if let refusal = source.removeRefusal { return flash(refusal) }
+        guard let origin = source.origin, let request = ChangeRequest.remove(registry: source.registry, id: source.id, origin: origin) else { return }
+        openOrFocus(TileURI.luca(project: source.project, tool: "change", options: request.options))
     }
 
     /// `:take <project> [copy|borrow]` in a registry or helper tile.

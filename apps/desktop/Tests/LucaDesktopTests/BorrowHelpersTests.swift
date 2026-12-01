@@ -28,6 +28,30 @@ final class BorrowHelpersTests: XCTestCase {
         XCTAssertNil(ChangeRequest.borrow(registry: "features", origin: builtIn))
     }
 
+    func testRemoveIsOnlyForTheProjectsOwnFiles() throws {
+        let own = TakeSource(project: "b", registry: "features", id: "greeter", origin: ownOrigin)
+        XCTAssertNil(own.removeRefusal)
+        let request = try XCTUnwrap(ChangeRequest.remove(registry: "features", id: "greeter", origin: ownOrigin))
+        XCTAssertEqual(request.route, "borrow")
+        XCTAssertEqual(request.op, "remove")
+        XCTAssertNil(request.file, "the host finds the file: a request names only the helper")
+        let uri = TileURI.luca(project: "b", tool: "change", options: request.options)
+        XCTAssertEqual(ChangeRequest(uri: try XCTUnwrap(TileURI(uri.description))), request)
+
+        let origin = { (kind: String, file: String?) in
+            WorkbenchOrigin(kind: kind, tag: kind, label: kind, file: file, dir: nil, root: nil, plugin: nil)
+        }
+        for kind in ["borrowed", "plugin", "home", "builtin"] {
+            let other = origin(kind, "/x/features/greeter.ts")
+            XCTAssertNil(ChangeRequest.remove(registry: "features", id: "greeter", origin: other), kind)
+            XCTAssertNotNil(TakeSource(project: "b", registry: "features", id: "greeter", origin: other).removeRefusal, kind)
+        }
+        // Registered by code: own, but no file to delete.
+        XCTAssertNil(ChangeRequest.remove(registry: "features", id: "greeter", origin: origin("own", nil)))
+        XCTAssertNotNil(TakeSource(project: "b", registry: "features", id: "greeter", origin: origin("own", nil)).removeRefusal)
+        XCTAssertNotNil(TakeSource(project: "b", registry: "features", id: "greeter", origin: nil).removeRefusal)
+    }
+
     func testTheBodySkipsTheRouteAndEmptyFields() throws {
         var request = ChangeRequest(route: "plugins", op: "on", name: "example-plugin")
         request.digest = "abc"
@@ -117,6 +141,8 @@ final class BorrowHelpersTests: XCTestCase {
         let expected: [(String, String, String?)] = [
             ("luca.plugins", "Space b", nil),
             ("lucaRegistry.take", "t", "luca-registry"),
+            ("lucaRegistry.remove", "x", "luca-registry"),
+            ("appProjects.remove", "x", "app-projects"),
             ("lucaRegistry.own", "o", "luca-registry"),
             ("lucaRegistry.origin", "O", "luca-registry"),
             ("lucaRegistry.plugins", "b", "luca-registry"),

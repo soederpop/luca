@@ -393,3 +393,54 @@ describe('plugins', () => {
 		expect(treeHash(A)).toBe(aHash)
 	})
 })
+
+describe('removing one of the project\'s own helpers', () => {
+	it('plans the delete, refuses a stale digest, then deletes only that file', async () => {
+		const file = join(B, 'features', 'local.ts')
+		const user = join(B, 'commands', 'uses-local.ts')
+		mkdirSync(join(B, 'commands'), { recursive: true })
+		writeFileSync(user, `import '../features/local'\nexport default async function usesLocal() {}\n`)
+		const req = { op: 'remove', registry: 'features', id: 'local' }
+		const { json: view } = await call(b!, 'POST', '/borrow/preview', req)
+		expect(view.ok).toBe(true)
+		expect(view.op).toBe('remove')
+		expect(view.files.map((f: any) => [f.path, f.action, f.added])).toEqual([[file, 'delete', 0]])
+		expect(view.files[0].removed).toBeGreaterThan(0)
+		expect(view.notes.join('\n')).toContain('commands/uses-local.ts imports it')
+		expect(existsSync(file)).toBe(true)
+
+		// An edit since the preview: the old digest no longer fits.
+		writeFileSync(file, readFileSync(file, 'utf8') + '// edited\n')
+		const stale = await call(b!, 'POST', '/borrow/apply', { ...req, digest: view.digest })
+		expect(stale.status).toBe(409)
+		expect(existsSync(file)).toBe(true)
+
+		const others = treeHash(join(B, 'commands')) + readFileSync(join(B, 'features', 'greeter.ts'), 'utf8')
+		const fresh = await call(b!, 'POST', '/borrow/preview', req)
+		const done = await call(b!, 'POST', '/borrow/apply', { ...req, digest: fresh.json.digest })
+		expect(done.json).toMatchObject({ ok: true, op: 'remove', restart: true })
+		expect(done.json.text).toContain('1 file deleted')
+		expect(existsSync(file)).toBe(false)
+		expect(treeHash(join(B, 'commands')) + readFileSync(join(B, 'features', 'greeter.ts'), 'utf8')).toBe(others)
+		expect(treeHash(A)).toBe(aHash)
+		rmSync(user)
+
+		const gone = await call(b!, 'POST', '/borrow/preview', req)
+		expect(gone.json.blocked).toContain('gone already')
+	})
+
+	it('refuses a helper that is not this project\'s own file', async () => {
+		const blocked = async (registry: string, id: string) => (await call(b!, 'POST', '/borrow/preview', { op: 'remove', registry, id })).json
+		expect((await blocked('features', 'fs')).blocked).toContain('built into Luca')
+		expect((await blocked('features', 'noSuchThing')).blocked).toContain('has no features.noSuchThing')
+		// This host started while the plugin was on.
+		const plugged = await blocked('features', 'plugged')
+		expect(plugged.blocked).toContain('Turn the plugin off')
+		expect(plugged.ok).toBe(false)
+		expect(plugged.files).toEqual([])
+		// A request cannot name a path: only the host's own index picks the file.
+		const sneaky = await call(b!, 'POST', '/borrow/preview', { op: 'remove', registry: 'features', id: 'fs', file: join(A, 'features', 'greeter.ts'), root: A })
+		expect(sneaky.json.files).toEqual([])
+		expect(treeHash(A)).toBe(aHash)
+	})
+})

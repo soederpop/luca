@@ -17,6 +17,52 @@ extension Shell {
         }
     }
 
+    /// `x` in the projects tile, `:remove [project]` there: take a project
+    /// out of the list. It asks about the folder first, and the first
+    /// answer keeps it. The folder goes only on a second yes, and then to
+    /// the Trash, never deleted outright.
+    func removeProject(_ id: String) {
+        guard let project = ProjectHub.shared.list.project(id) else { return flash("No known project '\(id)'") }
+        let open = tiles.values.filter { $0.owner == ProjectHub.ownerId(id) }.count
+        let closes = open == 0 ? "" : " (closes its \(open) open tile\(open == 1 ? "" : "s"))"
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if let why = ProjectHub.shared.list.trashRefusal(id, protected: [home, TilesPaths.root.path]) {
+            return PaletteController.shared.choose("Remove \(project.label) from the list\(closes)", [
+                PaletteChoice(title: "Remove from the list, keep the folder", detail: "the folder cannot be deleted from here: \(why)") { [weak self] in
+                    self?.forgetProject(id, trash: false)
+                },
+            ])
+        }
+        // A path that is a link: only the link would move.
+        let isLink = (try? FileManager.default.destinationOfSymbolicLink(atPath: project.path)) != nil
+        PaletteController.shared.choose("Remove \(project.label) from the list\(closes). Also delete its folder from disk?", [
+            PaletteChoice(title: "No, keep the folder", detail: "only the list changes: \(project.place) stays as it is") { [weak self] in
+                self?.forgetProject(id, trash: false)
+            },
+            PaletteChoice(title: "Yes, move the folder to the Trash…", detail: "asks once more") { [weak self] in
+                // The path goes last: a long one must not push the question out of view.
+                let what = isLink
+                    ? "Move the link to the Trash? The folder it points at stays · \(project.place)"
+                    : "Move \(project.label)'s folder to the Trash, with everything in it? · \(project.place)"
+                PaletteController.shared.confirm(what, yes: "Yes, move it to the Trash") { self?.forgetProject(id, trash: true) }
+            },
+        ])
+    }
+
+    private func forgetProject(_ id: String, trash: Bool) {
+        guard let project = ProjectHub.shared.list.project(id) else { return }
+        let owner = ProjectHub.ownerId(id)
+        for tile in tiles.values.filter({ $0.owner == owner }).map(\.id) { close(tile) }
+        ProjectHub.shared.forget(id)
+        guard trash else { return flash("\(project.label) removed from the list. Its folder is untouched") }
+        do {
+            try FileManager.default.trashItem(at: URL(fileURLWithPath: project.path), resultingItemURL: nil)
+            flash("\(project.label) removed from the list. Its folder is in the Trash")
+        } catch {
+            flash("\(project.label) removed from the list, but its folder did not move to the Trash: \(error.localizedDescription)")
+        }
+    }
+
     /// `Space R`: a project on another machine. Pick one of the hosts of
     /// `~/.ssh/config` (or type one), then the folder there.
     func openRemoteProject() {

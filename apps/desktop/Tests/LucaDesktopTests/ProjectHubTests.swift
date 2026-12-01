@@ -29,6 +29,40 @@ final class ProjectListTests: XCTestCase {
         XCTAssertEqual(list.add(path: "/c/App", now: now).id, "app-3")
     }
 
+    func testRemoveTakesOneProjectOutAndLeavesTheRest() {
+        var list = ProjectList()
+        list.add(path: "/a/acme", now: now)
+        list.add(path: "/a/south", now: now.addingTimeInterval(10))
+        XCTAssertEqual(list.remove("acme")?.path, "/a/acme")
+        XCTAssertEqual(list.projects.map(\.id), ["south"])
+        XCTAssertNil(list.remove("acme"), "an id the list lacks changes nothing")
+        XCTAssertEqual(list.projects.map(\.id), ["south"])
+        // The list as saved no longer has it, and its id is free again.
+        XCTAssertNil(ProjectList.decode(list.encoded()).project("acme"))
+        XCTAssertEqual(list.add(path: "/b/acme", now: now).id, "acme")
+    }
+
+    func testTheTrashIsRefusedForFoldersThatMustStay() {
+        var list = ProjectList()
+        list.add(path: "/Users/me/code/app", now: now)
+        list.add(path: "/Users/me/code", now: now)
+        list.add(path: "/Users/me", now: now)
+        list.add(path: "/Users/me/.luca", now: now)
+        list.add(path: "/Users/me/scratch", now: now)
+        let remote = list.add(host: "gpubox", path: "~/lab", now: now)
+        let protected = ["/Users/me", "/Users/me/.luca/desktop"]
+        XCTAssertNil(list.trashRefusal("app", protected: protected))
+        XCTAssertNil(list.trashRefusal("scratch", protected: protected))
+        XCTAssertEqual(list.trashRefusal("code", protected: protected), "other projects are inside it (app)")
+        XCTAssertEqual(list.trashRefusal("me", protected: protected), "it holds your home folder or the app's own files")
+        XCTAssertEqual(list.trashRefusal("luca", protected: protected), "it holds your home folder or the app's own files")
+        XCTAssertEqual(list.trashRefusal(remote.id, protected: protected), "it is on gpubox")
+        XCTAssertNotNil(list.trashRefusal("nope", protected: protected))
+        // A folder whose name only starts the same is not inside.
+        list.add(path: "/Users/me/scratch-2", now: now)
+        XCTAssertNil(list.trashRefusal("scratch", protected: protected))
+    }
+
     func testSlugKeepsOnlyAddressSafeCharacters() {
         XCTAssertEqual(ProjectList.slug("@luca"), "luca")
         XCTAssertEqual(ProjectList.slug("My Project (old)"), "my-project-old")

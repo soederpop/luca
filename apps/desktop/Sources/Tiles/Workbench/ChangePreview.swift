@@ -43,7 +43,7 @@ struct ChangePreview: View {
             }
             let n = change.files.filter { $0.action != "same" }.count
             let over = overwriting ? " Clashes will be written over." : ""
-            return ("checkmark.circle.fill", p.good.color, "Ready: \(n) change\(n == 1 ? "" : "s"). Press \(applyKey) to write.\(over)")
+            return ("checkmark.circle.fill", p.good.color, "Ready: \(n) change\(n == 1 ? "" : "s"). Press \(applyKey) to \(change.op == "remove" ? "delete" : "write").\(over)")
         }()
         return WorkbenchCard(tint: color) {
             HStack(alignment: .firstTextBaseline, spacing: KitTokens.Space.s4) {

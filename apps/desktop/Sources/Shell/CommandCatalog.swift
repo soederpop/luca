@@ -75,6 +75,9 @@ enum CommandCatalog {
     ]
 
     static let byKind: [String: [CommandVerb]] = [
+        "app-projects": [
+            CommandVerb(name: "remove", aliases: ["forget"], args: "[project]", summary: "take a project out of this list (asks about its folder; the first answer keeps it)"),
+        ],
         "luca-file": fileVerbs,
         "luca-doc": fileVerbs,
         "luca-assistant": fileVerbs + [
@@ -135,6 +138,7 @@ enum CommandCatalog {
         ],
         "luca-registry": [
             CommandVerb(name: "take", args: "<project> [copy | borrow]", summary: "take the card in focus into another project"),
+            CommandVerb(name: "remove", summary: "remove the card in focus from this project (its own helpers only; shows the change first)"),
             CommandVerb(name: "only", args: "<own | borrowed | plugin | home | builtin | all>", summary: "show one origin",
                         choices: ["own", "borrowed", "plugin", "home", "builtin", "all"]),
         ],

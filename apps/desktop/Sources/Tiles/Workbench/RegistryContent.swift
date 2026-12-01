@@ -59,13 +59,15 @@ final class RegistryContent: IndexContent {
         return Self.indexStacks(reply, project: projectId)
     }
 
-    /// The focused card's helper, for `t` and `:take`.
+    /// The focused card's helper, for `t`, `x`, `:take` and `:remove`.
     var focusedSource: TakeSource? { state.focusedCard.flatMap { sources[$0.id] } }
 
     override func runCommand(_ verb: String, _ rest: String) -> Bool {
         switch verb {
         case "take":
             Shell.shared.takeCommand(focusedSource, rest)
+        case "remove":
+            Shell.shared.removeHelper(focusedSource)
         case "only":
             // `:only own`, `:only plugin`; `:only` or `:only all` shows every helper.
             let word = rest.trimmingCharacters(in: .whitespaces).lowercased()
@@ -86,6 +88,9 @@ final class RegistryContent: IndexContent {
         case "lucaRegistry.take":
             guard let source = focusedSource else { Shell.shared.flash("No helper in focus"); return true }
             Shell.shared.takeInto(source)
+            return true
+        case "lucaRegistry.remove":
+            Shell.shared.removeHelper(focusedSource)
             return true
         case "lucaRegistry.own":
             let here = state.groups(order: groupOrder).map(\.id)

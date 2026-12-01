@@ -6,7 +6,8 @@ import Combine
 /// state, and how to open another one. A first launch opens it.
 ///
 /// `j`/`k` move, `Enter` (or a click) goes to the project, `a` asks for a
-/// folder to open, `c` opens a chat with lucaPortfolio about all of them.
+/// folder to open, `c` opens a chat with lucaPortfolio about all of them,
+/// `x` (or a row's cross) takes the project out of the list.
 @MainActor
 final class ProjectsContent: TileContent {
     static let kind = TileKind(id: "app-projects", label: "Projects", glyph: "folder") { uri, owner in
@@ -47,6 +48,25 @@ final class ProjectsContent: TileContent {
         }
     }
 
+    /// Take a project out of the list (`Shell.removeProject` asks first).
+    func remove(_ index: Int) {
+        guard projects.indices.contains(index) else { return Shell.shared.flash("No project in focus") }
+        Shell.shared.removeProject(projects[index].id)
+    }
+
+    /// `:remove` the project in focus; `:remove <id or name>` that one.
+    override func runCommand(_ verb: String, _ rest: String) -> Bool {
+        guard verb == "remove" || verb == "forget" else { return false }
+        let word = rest.trimmingCharacters(in: .whitespaces)
+        if word.isEmpty { remove(selected); return true }
+        guard let project = projects.first(where: { $0.id == word || $0.label == word }) else {
+            Shell.shared.flash("No known project '\(word)'")
+            return true
+        }
+        Shell.shared.removeProject(project.id)
+        return true
+    }
+
     override func perform(_ action: String) -> Bool {
         switch action {
         case "appProjects.down": selected = min(selected + 1, max(0, projects.count - 1))
@@ -56,6 +76,7 @@ final class ProjectsContent: TileContent {
         case "appProjects.add": askFolder()
         case "appProjects.new": Shell.shared.bootstrapProject()
         case "appProjects.ask": Shell.shared.openPortfolioChat()
+        case "appProjects.remove": remove(selected)
         default: return false
         }
         return true
@@ -83,7 +104,7 @@ struct ProjectsView: View {
                 if !model.projects.isEmpty {
                     VStack(alignment: .leading, spacing: WorkbenchStyle.Gap.row) {
                         ForEach(Array(model.projects.enumerated()), id: \.element.id) { index, project in
-                            row(project, selected: index == model.selected)
+                            row(project, selected: index == model.selected, remove: { model.remove(index) })
                                 .onTapGesture { model.selected = index; model.open(index) }
                         }
                     }
@@ -173,7 +194,7 @@ struct ProjectsView: View {
         }
     }
 
-    private func row(_ project: KnownProject, selected: Bool) -> some View {
+    private func row(_ project: KnownProject, selected: Bool, remove: @escaping () -> Void) -> some View {
         let color = Theme.ownerColor(ProjectHub.ownerId(project.id))
         let status = hub.status[project.id]
         return HStack(alignment: .center, spacing: WorkbenchStyle.Gap.card) {
@@ -196,6 +217,17 @@ struct ProjectsView: View {
                     .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs))
                     .foregroundStyle(p.textFaint.color)
             }
+            if selected { BoundKey(action: "appProjects.remove") }
+            // Its own tap: a click here does not open the project.
+            Button(action: remove) {
+                Image(systemName: "xmark")
+                    .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs, weight: .semibold))
+                    .foregroundStyle(p.textFaint.color)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Remove from this list")
         }
         .padding(.horizontal, WorkbenchStyle.Gap.card)
         .padding(.vertical, WorkbenchStyle.Gap.row + KitTokens.Space.s2)

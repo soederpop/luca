@@ -1,13 +1,14 @@
 /**
  * Getting a helper from another project into this one (the project this
  * host serves): a hard copy of its file, or a borrow of its folder through
- * `luca.cli.ts`. Each is a plan first (`ChangeView`), applied on a confirm.
+ * `luca.cli.ts`. And taking one of this project's own helpers out. Each is
+ * a plan first (`ChangeView`), applied on a confirm.
  *
  * Only this project's files are ever written. The source is read.
  */
 import { addBorrow, removeBorrow, borrowEntries } from './cli-file.js'
-import { applyPlan, emptyView, finish, plannedFile, type Plan, type PlannedImport, type Write } from './changes.js'
-import { displayPath, helpersInFolder, tildePath, type OriginIndex } from './origins.js'
+import { applyPlan, digestOf, emptyView, finish, plannedFile, type Plan, type PlannedImport, type Write } from './changes.js'
+import { displayPath, helpersInFolder, tildePath, HELPER_TYPES, type OriginIndex } from './origins.js'
 
 /** Types `discover(type, { directory })` registers. Endpoints and assistants are not among them. */
 export const BORROWABLE = ['features', 'clients', 'servers', 'commands', 'selectors']
@@ -232,6 +233,61 @@ export function planUnborrow(container: any, req: { id: string }): Plan {
 	view.files.push(plannedFile(cliPath, home, before, edit.text, edit.text === null ? 'only the borrowed block was in it' : undefined, cwd))
 	writes.push({ path: cliPath, content: edit.text })
 	return finishPlan(plan, false)
+}
+
+/**
+ * Take one of this project's own helpers out: delete its source file. The
+ * host finds the file itself (the origin index), so a request can name only
+ * a helper, never a path. A helper that comes from anywhere else is blocked
+ * with the place to change it.
+ */
+export function planRemove(container: any, origins: OriginIndex, req: { registry: string; id: string }): Plan {
+	const fs = container.feature('fs')
+	const cwd = String(container.cwd)
+	const home = String(container.feature('os').homedir)
+	const registry = String(req.registry || '')
+	const id = String(req.id || '')
+	const name = `${registry}.${id}`
+	const view = emptyView('remove', `Remove ${name} from ${container.paths.basename(cwd)}`)
+	const writes: Write[] = []
+	const plan: Plan = { view, writes, allowedRoots: [cwd] }
+	const block = (why: string) => { view.blocked = why; return finishPlan(plan, false) }
+
+	let has = false
+	try { has = !!container[registry]?.has?.(id) } catch {}
+	const origin = origins.of(registry, id)
+	if (origin.kind === 'builtin') return block(has ? `${name} is built into Luca. There is nothing in this project to remove.` : `This project has no ${name}`)
+	if (origin.kind === 'borrowed') return block(`${name} is ${origin.label}. Stop the borrow in the plugins tile: that takes out every helper of the folder.`)
+	if (origin.kind === 'plugin') return block(`${name} comes from ${origin.label}. Turn the plugin off in the plugins tile.`)
+	if (origin.kind === 'home') return block(`${name} comes ${origin.label}, which every project on this machine loads. It is not this project's.`)
+	const file = origin.file
+	if (!file) return block(`${name} is registered by the project's code, not by a file in its ${registry}/ folder. Take it out where it is registered.`)
+	if (!inside(file, cwd)) return block(`${tildePath(file, home)} is not inside this project`)
+	const before = read(container, file)
+	if (before === null) return block(`The file is gone already: ${displayPath(file, home, cwd)}. Restart the host.`)
+
+	view.summary = 'The file is deleted from disk (not moved to the Trash). Only this project changes.'
+	view.files.push(plannedFile(file, home, before, null, undefined, cwd))
+	writes.push({ path: file, content: null })
+
+	// What still imports it: those files break when it goes.
+	const others: string[] = [container.paths.resolve(cwd, 'luca.cli.ts')]
+	for (const type of HELPER_TYPES) {
+		try { others.push(...fs.walk(container.paths.resolve(cwd, type), { include: ['*.ts'], directories: false, exclude: ['node_modules'] }).files) } catch {}
+	}
+	for (const other of others.sort()) {
+		if (other === file) continue
+		const text = read(container, other)
+		if (text === null) continue
+		if (importSpecifiers(text).some((spec) => spec.startsWith('.') && resolveImport(container, other, spec) === file)) {
+			view.notes.push(`${displayPath(other, home, cwd)} imports it and will not load without it`)
+		}
+	}
+
+	finishPlan(plan, false)
+	// A delete writes no content, so the digest also covers what is deleted: an edit since the preview is a 409.
+	view.digest = digestOf(writes, { before })
+	return plan
 }
 
 /** The folders this project borrows through the app's block. */

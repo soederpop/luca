@@ -126,7 +126,7 @@ struct WorkbenchPlugins: Decodable, Equatable {
 /// it also rides in a change tile's address, so it round-trips through
 /// `TileURI` options. Pure, so it is tested.
 struct ChangeRequest: Equatable, Encodable {
-    /// `borrow` (routes `/borrow/*`: ops copy, borrow, unborrow) or `plugins` (ops on, off, link).
+    /// `borrow` (routes `/borrow/*`: ops copy, borrow, unborrow, remove) or `plugins` (ops on, off, link).
     var route: String
     var op: String
     var registry: String?
@@ -181,6 +181,14 @@ struct ChangeRequest: Equatable, Encodable {
     static func copy(registry: String, id: String, origin: WorkbenchOrigin) -> ChangeRequest? {
         guard origin.kind != "builtin", let file = origin.file, let root = origin.root else { return nil }
         return ChangeRequest(route: "borrow", op: "copy", registry: registry, id: id, file: file, root: root)
+    }
+
+    /// Take one of the project's own helpers out. The request names only the
+    /// helper: the host finds the file. Nil for a helper that is not the
+    /// project's own file.
+    static func remove(registry: String, id: String, origin: WorkbenchOrigin) -> ChangeRequest? {
+        guard origin.kind == "own", origin.file != nil else { return nil }
+        return ChangeRequest(route: "borrow", op: "remove", registry: registry, id: id)
     }
 
     /// A borrow of the folder a helper lives in.

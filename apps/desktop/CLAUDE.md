@@ -294,7 +294,7 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `GET /runs/<runId>` | `{runId, command, display, status, code, signal, stopped, statusText, ms, chunks [{seq, stream, text}], dropped, meta?}`. 1 MB of text per run, oldest chunks dropped; the last 20 finished runs are kept. A shell run a chat started has `meta` `{conversationId, show, longRunning}` and `display` = its command line |
 | `POST /runs/<runId>/stop` | SIGTERM to the child's process group, SIGKILL 3 s later |
 | `GET /plugins` | `envFile`, `line` (the `LUCA_PLUGINS` line), `pluginsDir`, `loaded` (what this host loaded), `plugins` (`name`, `link`, `target`, `entry`, `on`, `loaded`, `adds`, `addsText`), `missing` (entries that resolve to no installed plugin), `borrowed` (the app's block in `luca.cli.ts`: `id`, `type`, `directory`, `helpers`) |
-| `POST /borrow/preview`, `/borrow/apply` | `{op: copy, registry, id, file, root, withImports?, overwrite?}`, `{op: borrow, registry, dir, overwrite?}`, `{op: unborrow, id}`. Preview answers a `ChangeView`: `title`, `summary`, `ok`, `blocked`, `clashes`, `needsOverwrite`, `notes`, `files` (`display`, `action` create/overwrite/edit/delete/link/same, `lines` add/del/same/gap, `added`, `removed`), `imports`, `helpers`, `digest`. Apply takes the same body plus the preview's `digest`: 409 when the files changed since, or the plan is blocked or has clashes without `overwrite`. Answers `{ok, op, written, restart, text}` |
+| `POST /borrow/preview`, `/borrow/apply` | `{op: copy, registry, id, file, root, withImports?, overwrite?}`, `{op: borrow, registry, dir, overwrite?}`, `{op: unborrow, id}`, `{op: remove, registry, id}` (delete one of the project's own helper files; the host finds the file from its origin index, never from the request). Preview answers a `ChangeView`: `title`, `summary`, `ok`, `blocked`, `clashes`, `needsOverwrite`, `notes`, `files` (`display`, `action` create/overwrite/edit/delete/link/same, `lines` add/del/same/gap, `added`, `removed`), `imports`, `helpers`, `digest`. Apply takes the same body plus the preview's `digest`: 409 when the files changed since, or the plan is blocked or has clashes without `overwrite`. Answers `{ok, op, written, restart, text}` |
 | `POST /plugins/preview`, `/plugins/apply` | `{op: on\|off, name, entry?}` edits only the `LUCA_PLUGINS` line of `.env`; `{op: link, folder, name?}` makes one link in the plugins folder (the folder needs `luca.plugin.ts`). Same plan, digest and 409 rules |
 | `GET /endpoints` | `dir`, `dirDisplay`, `notice` (one line when there is no `endpoints/` or no route), `count`, `groups` (`tag`, `routes`), `errors` (`file`, `error`: files that did not load), `server` (below). A route: `id` (`GET /users/:id`), `method`, `path`, `openapiPath`, `summary`, `tags`, `file`, `address` (`request/GET/users/:id`), `fields` (`name`, `in` path/query/body, `type` string/number/integer/boolean/enum/array/object, `required`, `description`, `default` as text, `options`), `body`, `upload`, `rateLimit`. Read in-process, no server needed |
 | `GET /endpoints/route?method=&path=` | `{route, server}` for one route; 404 if none |
@@ -373,6 +373,15 @@ path outside the receiving project (or the plugins folder, for a link).
   confirm), `i` include the relative imports (copy), `o` write over clashes
   (confirm, then a new preview), `r` plan again, `u` its registry. After a
   write the tile restarts the host and focuses the registry.
+- **remove**: `x` on a registry card (`lucaRegistry.remove`, `:remove`)
+  opens a change tile in the same project, `…/change?route=borrow&op=remove`.
+  Only a helper whose origin is `own` with a file can go
+  (`TakeSource.removeRefusal`, pure; the host's `planRemove` checks again
+  and says where a borrowed, plugin, `~/.luca` or built-in one is changed).
+  The plan is one `delete` file with its whole text as removed lines, plus
+  a note for each project file that imports it. `a` asks, then the host
+  deletes the file (not to the Trash) and restarts. The digest covers the
+  file's text, so an edit since the preview is a 409.
 - **Hard copy**: the file goes to the same place under the receiving
   project's `<registry>/` (an assistant folder is copied whole). A file
   that exists and differs, or a name another origin already loads, is a
@@ -860,7 +869,14 @@ Notes on the kinds:
   win over tile keys in that tile, never over `Space`, `:`, `?` or `Esc`.
 - **Projects**: the known projects with their color, path, host state and
   when last opened; `j`/`k`, `Enter` goes to one, `a` asks for a folder,
-  `n` bootstraps a new project.
+  `n` bootstraps a new project. `x`, a row's cross, or `:remove [project]`
+  takes one out of the list (`Shell.removeProject`): the palette asks
+  whether its folder goes too, and the first row keeps it. The second row
+  asks once more, then moves the folder to the Trash (never a hard
+  delete). That row is not offered when `ProjectList.trashRefusal` (pure)
+  says no: a project on another machine, a folder that holds home, the
+  app's folder or another known project. Either way the project's tiles
+  close and its host stops (`ProjectHub.forget`).
 - Colors: each project has its color (header band, name tag, border, body
   wash, status line). Kinds have hues by family (`Theme.kindColor`).
 

@@ -18,7 +18,7 @@ import { FirstRun } from './first-run.js'
 import { CommandRuns, buildArgs } from './runs.js'
 import { runTools, mergeTools } from './run-tools.js'
 import { OriginIndex } from './origins.js'
-import { planCopy, planBorrow, planUnborrow, applyPlan } from './borrow.js'
+import { planCopy, planBorrow, planUnborrow, planRemove, applyPlan } from './borrow.js'
 import { pluginsView, planPlugin } from './plugins.js'
 import type { Plan } from './changes.js'
 import { EndpointIndex, ServeControl, endpointsView } from './endpoints.js'
@@ -857,7 +857,8 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 				case 'copy': return planCopy(container, origins(), body)
 				case 'borrow': return planBorrow(container, origins(), body)
 				case 'unborrow': return planUnborrow(container, body)
-				default: return { error: 'op must be copy, borrow or unborrow' }
+				case 'remove': return planRemove(container, origins(), body)
+				default: return { error: 'op must be copy, borrow, unborrow or remove' }
 			}
 		}
 
@@ -876,7 +877,10 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 			const written = applyPlan(container, plan)
 			const home = String(container.feature('os').homedir)
 			const shown = written.map((p) => (p.startsWith(home + '/') ? '~' + p.slice(home.length) : p))
-			return sendJson(res, 200, { ok: true, op: plan.view.op, written: shown, restart: true, text: `${plan.view.title}: ${shown.length} change${shown.length === 1 ? '' : 's'} written. The project loads it on its next start.` })
+			const text = plan.view.op === 'remove'
+				? `${plan.view.title}: ${shown.length} file${shown.length === 1 ? '' : 's'} deleted. It is gone on the project's next start.`
+				: `${plan.view.title}: ${shown.length} change${shown.length === 1 ? '' : 's'} written. The project loads it on its next start.`
+			return sendJson(res, 200, { ok: true, op: plan.view.op, written: shown, restart: true, text })
 		}
 
 		return sendJson(res, 404, { error: 'not found' })

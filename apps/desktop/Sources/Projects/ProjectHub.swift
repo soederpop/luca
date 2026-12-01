@@ -142,6 +142,20 @@ final class ProjectHub: ObservableObject {
         save()
     }
 
+    /// Take a project out of the list and stop its host. The folder is not
+    /// touched. Close its tiles first (`Shell.removeProject` does).
+    @discardableResult
+    func forget(_ id: String) -> KnownProject? {
+        guard let entry = list.remove(id) else { return nil }
+        stopTasks[id]?.cancel()
+        stopTasks[id] = nil
+        refs[id] = nil
+        stopHost(id)
+        status[id] = nil
+        save()
+        return entry
+    }
+
     private func save() {
         TilesPaths.ensureRoot()
         try? list.encoded().write(to: Self.file, options: .atomic)
