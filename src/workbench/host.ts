@@ -751,6 +751,13 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 		// --- Voice: engines here, audio on the /voice socket ---
 		if (method === 'GET' && path === '/voice/engines') return sendJson(res, 200, voice.engines())
 		if (method === 'GET' && path === '/voice/voices') return sendJson(res, 200, await voice.voices(url.searchParams.get('tts') || undefined))
+		if (method === 'GET' && path === '/voice/setup') return sendJson(res, 200, await voice.setup())
+		if (method === 'POST' && seg[0] === 'voice' && seg.length === 2 && ['choose', 'key', 'add', 'remove', 'sample'].includes(seg[1]!)) {
+			let body: any
+			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
+			const answer = await voice.change(seg[1]!, body)
+			return sendJson(res, answer.status, answer.body)
+		}
 
 		if (method === 'POST' && seg[0] === 'chat' && seg.length === 2 && ['open', 'send', 'stop'].includes(seg[1]!)) {
 			let body: any

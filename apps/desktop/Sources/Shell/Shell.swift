@@ -928,6 +928,7 @@ final class Shell: ObservableObject {
         case "luca.endpoints": openEndpoints()
         case "projects.remote": openRemoteProject()
         case "luca.ai": openProjectTool("ai", prompt: "AI setup of which project")
+        case "luca.voice": openProjectTool("voice", prompt: "voice setup from which project")
         case "luca.servers": openProjectTool("servers", prompt: "servers of which project")
         case "luca.chatServices": openProjectTool("chat-services", prompt: "chat services of which project")
         case "luca.docs": openProjectTool("docs", prompt: "docs of which project")

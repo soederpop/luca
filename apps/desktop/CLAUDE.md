@@ -339,6 +339,8 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `POST /tools/actions/<token>/answer`, `…/cancel` | `{value}`: a row index, text or a boolean; a null value cancels. Same answers; a cancel is `{done: true, cancelled: true}`. Unanswered actions end after 10 min |
 | `GET /voice/engines` | `{engines, defaults}`: every speech engine (`voiceProviders.list()`: `id`, `kind` stt/tts, `label`, `engine`, `where`, `problem`) and the default spec of each kind |
 | `GET /voice/voices?tts=` | `{voices [{id, label}], error?}` of one text-to-speech engine |
+| `GET /voice/setup` | The voice setup tile's view (`voiceProviders.setupView()`): `{preferences, active {stt, tts, voice}, engines, guides, configFile, preferencesFile}`. An engine adds `status` (ready, needs key, not running, not installed), `statusText`, `configured`, `keyEnv`, `guide` to `/voice/engines`' row; local servers are asked (1.5 s). A guide is `{id, kinds, label, summary, needs key/server/app/install, keyEnv?, link {title, url}, command?, terminal?, ready}` |
+| `POST /voice/choose`, `/key`, `/add`, `/remove`, `/sample` | `{stt?, tts?, voice?, language?}` (empty = default) saved in `~/.luca/store/voice.json`; `{engine, value}` a key for elevenlabs, telnyx or a speech server of the machine file; `{id, kind, baseURL, model?, voice?, apiKey?}` an OpenAI-compatible server; `{id}`; `{tts?, voice?}` answers `{engine, voice, ms, wav}` (base64). The others answer `{ok, …, view}`; a refusal is 400 with one line. Keys and servers go in `~/.luca/model-providers.yml` as text edits of one entry (comments stay), mode 600 with a key |
 | `/voice` | `?assistant=&conversationId=` plus optional `stt`, `tts`, `voice`, `language`. The luca voice protocol (`src/voice/protocol.ts`): JSON control messages and binary PCM16 frames. Turns run through `ChatSessions.voiceTurn`, so `/ws` gets the same `chat-*` frames as a typed turn. Closes 1008 without a chat. See Voice |
 | `/ws` | `hello`, `subscribed`, and for attached helpers `state` (`text` = pretty state) and `event` (`name`, `text`, `at` ms) frames. For runs: `run-start` (`runId`, `display`), `run-output` (`runId`, `seq`, `stream` stdout/stderr/note, `text`, ANSI stripped), `run-exit` (`runId`, `code`, `signal`, `stopped`, `ms`, `text` = `exit 0 · 1.2 s`). `run-open` (`runId`, `display`, `conversationId?`): a chat's `startRun` asks the app to show that run (see Runs). `serve` (`serve` = the serve view) on every serve state change. `servers` and `chat-services` (no body: read the view again) when an instance of the servers tile or the chat services tile changes. Chat: `chat-start` (`text` = the user's message), `chat-delta` (`text` = the next piece), `chat-tool` (`tool` = `{id, name, argsText, status running/done/failed, resultText, ms}`, sent at start and at end with the same id), `chat-done` (`text`, `aborted`, `ms`), `chat-error` (`error`), `chat-reasoning` (`text` = the next piece of thinking, never saved), `chat-settings` (`settings`, `routing`, `modelText`, `title`), `chat-history` (`messages`), `chat-computer-use` (`computerUse`), `chat-deleted`; each has `assistant`, `conversationId`, `turnId` |
 
@@ -646,9 +648,24 @@ spoken. One chat has the mic at a time.
   judged by the output device's name, since speakers would hear
   themselves. `bargeIn: on|off|auto` in settings changes that.
 - **Engines** come from `voice:` in `settings.yml` (`VoiceSettings`, sent
-  as the socket's query), else the host's defaults: the first `kind: stt`
-  and `kind: tts` entries of `~/.luca/model-providers.yml`, else
-  `whisper-cli` for speech-to-text.
+  as the socket's query), else the voice tile's choice
+  (`~/.luca/store/voice.json`, one for every project), else the host's
+  defaults: the first `kind: stt` and `kind: tts` entries of
+  `~/.luca/model-providers.yml`, else `whisper-cli` for speech-to-text.
+- **The voice tile** (`Space v`, `luca-voice`) shows every engine with
+  its status and the one in use, and the engines to get
+  (`VOICE_ENGINE_GUIDES` in `voice-providers.ts`: ElevenLabs, Telnyx,
+  VoiceBox, Kokoro and Whisper servers, whisper.cpp, OpenAI). `t` / `s`
+  choose, `v` the voice (`GET /voice/voices`, or typed), `p` plays a sample
+  (`AVAudioPlayer`), `k` a key (hidden field), `a` a server (kind, URL,
+  name, model), `x` removes one, `g` opens a key or download page, or the
+  `whisper-cpp` terminal installer. It warns when `settings.yml` `voice:`
+  overrides the choice. A saved voice applies only to the engine it was
+  picked for. OpenAI's key stays the AI tile's.
+- **Telnyx** is an engine both ways: speech-to-text streams the utterance
+  (`transcribeWithTelnyx`, Deepgram nova-3, linear16), text-to-speech
+  decodes its mp3 with `afconvert` (else `ffmpeg`). `telnyxConnector`
+  takes `apiKey`, so a key from model-providers.yml works.
 
       voice:
         stt: whisper            # a provider id, openai, or whisper-cli[:base.en]
@@ -656,14 +673,16 @@ spoken. One chat has the mic at a time.
         voice: af_heart
         bargeIn: auto
 
-- Keys for a provider are read from its `apiKeyEnv` in the host's
-  environment, so they must be in the shell the app starts the host from.
+- Keys for a provider are its `apiKey` in model-providers.yml (what the
+  voice tile writes), else its `apiKeyEnv` in the host's environment.
 - The mic needs `NSMicrophoneUsageDescription` (Info.plist) and, under the
   hardened runtime, `com.apple.security.device.audio-input`. An ad-hoc
   build asks for the mic again after each rebuild.
-- Tests: `test/voice-*.test.ts`, `test/workbench-voice.test.ts` (a real
-  host with fake speech servers), `Tests/LucaDesktopTests/VoiceTests.swift`
-  (holds a frame encoded by the TypeScript side, so the two cannot drift).
+- Tests: `test/voice-*.test.ts` (`voice-setup.test.ts`: the choice, keys,
+  servers and Telnyx with a stand-in connector), `test/workbench-voice.test.ts`
+  (a real host with fake speech servers), `Tests/LucaDesktopTests/VoiceTests.swift`
+  (holds a frame encoded by the TypeScript side, so the two cannot drift),
+  `VoiceSetupTests.swift`.
 
 ## Computer use
 
@@ -745,6 +764,7 @@ Registered in `TileKinds.registerBuiltIns()`. `*` marks a card-stack index
 | `luca-registry`* | `luca://<project>/registry?stack=<registry>` (`Space r`) | `Tiles/Workbench/RegistryContent.swift` |
 | `luca-helper` | `luca://<project>/helper/<registry>/<id>?view=docs\|source` | `Tiles/Workbench/HelperContent.swift` |
 | `luca-ai` | `luca://<project>/ai` (`Space a`) | `Tiles/Workbench/AiContent.swift`: coding agents, API keys, model providers, found servers, local models. `s` scans, `a` adds a found server as a provider (model, then which file), `k` sets a key (a hidden field; `PaletteController.ask(secret:)`), `c` checks the agents again, `x` opens `luca setup` for a missing local model (not run until `r`), `C` turns computer use on or off for this Mac, `P` installs cua-driver or grants its permissions in a terminal |
+| `luca-voice` | `luca://<project>/voice` (`Space v`) | `Tiles/Workbench/Voice/VoiceSetupContent.swift`, shapes in `Projects/WorkbenchVoiceSetup.swift`: see Voice |
 | `luca-servers` | `luca://<project>/servers` (`Space s`, `s` in the registry) | `Tiles/Workbench/ServersContent.swift`: running instances, then the registry's servers. `s` starts with defaults or stops, `S` asks for options, `Enter` opens an HTTP server as a page tile. `:start <id> [options]`, `:stop`, `:stop all` |
 | `luca-chat-services` | `luca://<project>/chat-services` (`Space C`) | `Tiles/Workbench/ChatServicesContent.swift`, shapes in `Projects/WorkbenchChatServices.swift`: the chat servers the host runs for the project, each with its URL, WebSocket URL, assistants, isolation, token mark and live counts. `s` starts one (the palette asks the assistants as a pick list that stays up, the default, then a review list where a row changes the port, token or isolation), `x` stops, `c` copies the URL, `w` the WebSocket URL, `e` opens its example chat page as a page tile beside the tile (`:example [port \| key]`), `Enter` shows its sessions (read again on each `chat-services` frame and every 3 s). `:start [assistants…] [default=] [port=] [token=] [isolation=]`, `:stop [port \| key \| all]`, `:copy [ws]`, `:sessions [port \| key]`. Tests: `test/workbench-chat-services.test.ts`, `ChatServicesTests.swift` |
 | `luca-console` | `luca://<project>/console[/<session>]?run=<code>` (`Space e`) | `Tiles/Workbench/ConsoleContent.swift` (model, transcript, docs pane), `ConsoleAssist.swift` (what the list shows, when `Enter` runs; pure), `ConsoleInput.swift` (the `NSTextView` input), `ConsoleDocViews.swift` (`DocCardView`, the list, the signature strip) |

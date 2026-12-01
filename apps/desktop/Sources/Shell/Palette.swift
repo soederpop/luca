@@ -254,6 +254,7 @@ final class PaletteModel: ObservableObject {
         ("servers", "start and stop the servers of the registry", "servers"),
         ("chat services", "chat servers for its assistants: start, stop, watch sessions", "chat-services"),
         ("ai", "model providers, API keys, local models, coding agents", "ai"),
+        ("voice", "speech-to-text and text-to-speech engines, voices, keys", "voice"),
         ("docs", "its contentbase documents, by model", "docs"),
         ("doc models", "each model, its prefix and fields", "models"),
         ("contentbase", "define models (fields, sections, template) and query documents", "contentbase"),

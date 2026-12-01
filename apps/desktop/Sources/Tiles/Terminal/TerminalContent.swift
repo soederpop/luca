@@ -53,6 +53,8 @@ final class TerminalContent: TileContent, LocalProcessTerminalViewDelegate {
         // asks for Accessibility and Screen Recording in its name.
         "cua-driver": #"command -v cua-driver >/dev/null || [ -x ~/.local/bin/cua-driver ] || /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"; export PATH="$HOME/.local/bin:$PATH"; cua-driver permissions grant"#,
         "cua-permissions": #"export PATH="$HOME/.local/bin:$PATH"; cua-driver permissions grant"#,
+        // Speech-to-text on this Mac (the voice tile): whisper.cpp, then its small English model.
+        "whisper-cpp": #"command -v whisper-cli >/dev/null || brew install whisper-cpp; luca eval "await container.feature('whisperCli').downloadModel('base.en')""#,
     ]
 
     /// Commands the command line handed over, by terminal id. Read once, at launch.

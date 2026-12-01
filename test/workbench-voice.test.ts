@@ -63,7 +63,8 @@ async function start(): Promise<Running> {
   writeFileSync(join(dir, 'luca.cli.ts'), stubCli(`http://127.0.0.1:${audio.port}`))
   const proc = Bun.spawn(['bun', 'run', CLI, 'workbench'], {
     cwd: dir, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore',
-    env: { ...process.env, XDG_CACHE_HOME: cacheHome, HOME: join(cacheHome, 'home'), LUCA_PLUGINS: '' },
+    // HOME and LUCA_HOME are scratch: voice setup writes ~/.luca/model-providers.yml and ~/.luca/store/voice.json.
+    env: { ...process.env, XDG_CACHE_HOME: cacheHome, HOME: join(cacheHome, 'home'), LUCA_HOME: join(cacheHome, 'home', '.luca'), LUCA_PLUGINS: '' },
   })
   const info = JSON.parse(await firstLine(proc))
   const wb = { proc, port: info.port, token: info.token }
@@ -156,6 +157,43 @@ describe('workbench voice', () => {
     expect(again.messages.map((m: any) => m.role)).toEqual(['user', 'assistant'])
     voice.ws.close()
     chat.ws.close()
+  }, 90_000)
+
+  it('sets voice up: choose, play a sample, add and remove a server, save a key', async () => {
+    const wb = running[0] ?? await start()
+    const auth = { Authorization: `Bearer ${wb.token}`, 'content-type': 'application/json' }
+    const post = async (action: string, body: any) => {
+      const res = await fetch(`http://127.0.0.1:${wb.port}/voice/${action}`, { method: 'POST', headers: auth, body: JSON.stringify(body) })
+      return { status: res.status, body: await res.json() }
+    }
+    const view = await (await fetch(`http://127.0.0.1:${wb.port}/voice/setup`, { headers: auth })).json()
+    expect(view.guides.map((g: any) => g.id)).toEqual(expect.arrayContaining(['elevenlabs', 'telnyx', 'voicebox', 'kokoro']))
+    expect(view.configFile).toBe('~/.luca/model-providers.yml')
+    expect(view.engines.find((e: any) => e.id === 'faketts').status).toBe('ready')
+
+    const chosen = await post('choose', { tts: 'faketts', voice: 'v1', stt: 'fakestt' })
+    expect(chosen.status).toBe(200)
+    expect(chosen.body.preferences).toEqual({ tts: 'faketts', voice: 'v1', stt: 'fakestt' })
+    expect(chosen.body.view.active).toEqual({ stt: 'fakestt', tts: 'faketts', voice: 'v1' })
+    expect((await post('choose', { tts: 'nope' })).status).toBe(400)
+
+    const sample = await post('sample', {})
+    expect(sample.status).toBe(200)
+    expect(sample.body.engine).toBe('faketts')
+    expect(Buffer.from(sample.body.wav, 'base64').subarray(0, 4).toString()).toBe('RIFF')
+    expect(spoken.at(-1)).toContain('how I sound')
+
+    const added = await post('add', { id: 'kokoro', kind: 'tts', baseURL: 'http://127.0.0.1:9', model: 'kokoro' })
+    expect(added.body.error ?? '').toBe('')
+    expect(added.status).toBe(200)
+    expect(added.body.view.engines.some((e: any) => e.id === 'kokoro' && e.configured)).toBe(true)
+    const removed = await post('remove', { id: 'kokoro' })
+    expect(removed.body.view.engines.some((e: any) => e.id === 'kokoro')).toBe(false)
+
+    const key = await post('key', { engine: 'elevenlabs', value: 'sk_test' })
+    expect(key.status).toBe(200)
+    expect(JSON.stringify(key.body)).not.toContain('sk_test')
+    expect(key.body.view.engines.find((e: any) => e.id === 'elevenlabs').status).toBe('ready')
   }, 90_000)
 
   it('refuses a voice socket without a chat', async () => {

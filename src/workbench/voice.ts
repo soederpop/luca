@@ -33,6 +33,44 @@ export class WorkbenchVoice {
 		return this.providers.listVoices(tts || undefined)
 	}
 
+	/** `GET /voice/setup`: the voice setup tile's view, paths shown with `~`. */
+	async setup() {
+		const view = await this.providers.setupView()
+		const home = this.container.feature('os').homedir as string
+		const tilde = (p: string) => (p.startsWith(home) ? '~' + p.slice(home.length) : p)
+		return { ...view, configFile: tilde(view.configFile), preferencesFile: tilde(view.preferencesFile) }
+	}
+
+	/**
+	 * The voice setup's writes. Each answers `{ok, ..., view}` or a 400 with
+	 * one line. A key's value is written, never sent back.
+	 */
+	async change(action: string, body: any): Promise<{ status: number; body: any }> {
+		const text = (v: unknown) => (typeof v === 'string' ? v : undefined)
+		try {
+			let answer: any
+			if (action === 'choose') {
+				const changes: Record<string, string | null> = {}
+				for (const key of ['stt', 'tts', 'voice', 'language']) if (key in (body ?? {})) changes[key] = text(body[key]) || null
+				answer = { preferences: await this.providers.choose(changes) }
+			} else if (action === 'key') {
+				answer = await this.providers.saveKey(String(body?.engine ?? ''), String(body?.value ?? ''))
+			} else if (action === 'add') {
+				answer = await this.providers.addServer({ id: String(body?.id ?? ''), kind: String(body?.kind ?? ''), baseURL: String(body?.baseURL ?? ''), model: text(body?.model), voice: text(body?.voice), apiKey: text(body?.apiKey), label: text(body?.label) })
+			} else if (action === 'remove') {
+				answer = await this.providers.removeProvider(String(body?.id ?? ''))
+			} else if (action === 'sample') {
+				const sample = await this.providers.sample(text(body?.tts) || undefined, { voice: text(body?.voice) })
+				return { status: 200, body: { ok: true, engine: sample.engine, voice: sample.voice, ms: sample.ms, wav: Buffer.from(sample.wav).toString('base64') } }
+			} else {
+				return { status: 404, body: { error: `unknown voice action: ${action}` } }
+			}
+			return { status: 200, body: { ok: true, ...answer, view: await this.setup() } }
+		} catch (err: any) {
+			return { status: 400, body: { error: String(err?.message ?? err).split('\n')[0] } }
+		}
+	}
+
 	/** The query a `/voice` upgrade must carry, or an error. */
 	target(url: URL): { assistant: string; conversationId: string } | { error: string } {
 		const assistant = url.searchParams.get('assistant') || ''

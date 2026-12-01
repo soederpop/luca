@@ -79,6 +79,7 @@ bindings:
   luca.servers:         { key: "Space s", label: "this project's servers: start and stop", scope: leader }
   luca.chatServices:    { key: "Space C", label: "this project's chat services: start and stop chat servers", scope: leader }
   luca.ai:              { key: "Space a", label: "this project's AI setup: providers, keys, agents", scope: leader }
+  luca.voice:           { key: "Space v", label: "voice setup: speech-to-text and text-to-speech engines", scope: leader }
   luca.docs:            { key: "Space d", label: "this project's docs", scope: leader }
   luca.models:          { key: "Space D", label: "this project's doc models", scope: leader }
   luca.contentbase:     { key: "Space m", label: "this project's contentbase: define models, query documents", scope: leader }
@@ -227,6 +228,16 @@ bindings:
   lucaAi.computerFix:   { key: "P", label: "computer use: install cua-driver or grant its permissions", scope: kind.luca-ai }
   lucaAi.reload:        { key: "r", label: "reload", scope: kind.luca-ai }
   lucaAi.restart:       { key: "R", label: "restart the workbench host", scope: kind.luca-ai }
+  lucaVoice.tts:        { key: "t", label: "choose the text-to-speech engine for every chat", scope: kind.luca-voice }
+  lucaVoice.stt:        { key: "s", label: "choose the speech-to-text engine for every chat", scope: kind.luca-voice }
+  lucaVoice.voice:      { key: "v", label: "choose the voice", scope: kind.luca-voice }
+  lucaVoice.play:       { key: "p", label: "play a sample of the voice", scope: kind.luca-voice }
+  lucaVoice.key:        { key: "k", label: "save an API key (ElevenLabs, Telnyx, a server)", scope: kind.luca-voice }
+  lucaVoice.add:        { key: "a", label: "add an OpenAI-compatible server (Kokoro, Whisper)", scope: kind.luca-voice }
+  lucaVoice.remove:     { key: "x", label: "remove a server you added", scope: kind.luca-voice }
+  lucaVoice.get:        { key: "g", label: "get an engine: download, key page or installer", scope: kind.luca-voice }
+  lucaVoice.reload:     { key: "r", label: "reload", scope: kind.luca-voice }
+  lucaVoice.restart:    { key: "R", label: "restart the workbench host", scope: kind.luca-voice }
   lucaServers.down:     { key: "j", label: "next server", scope: kind.luca-servers }
   lucaServers.up:       { key: "k", label: "previous server", scope: kind.luca-servers }
   lucaServers.toggle:   { key: "s", label: "start this server, or stop this instance", scope: kind.luca-servers }

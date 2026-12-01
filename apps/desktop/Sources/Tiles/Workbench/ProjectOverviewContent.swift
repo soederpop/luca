@@ -83,6 +83,7 @@ struct ProjectOverviewView: View {
         ("Endpoints", "Routes, luca serve, requests", "endpoints", "luca.endpoints"),
         ("Servers", "Start and stop the registry's servers", "servers", "luca.servers"),
         ("AI", "Providers, keys, local models, agents", "ai", "luca.ai"),
+        ("Voice", "Speech engines, voices, keys", "voice", "luca.voice"),
         ("Docs", "Documents by model", "docs", "luca.docs"),
         ("Contentbase", "Define models, query documents", "contentbase", "luca.contentbase"),
         ("Assistants", "Assistants and past chats", "assistants", "luca.assistants"),

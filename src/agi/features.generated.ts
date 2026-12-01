@@ -70,7 +70,7 @@ export type { VoicePeer, VoiceChatHost, VoiceSessionOptions, VoiceChatOptions, V
 export { VoiceMode } from "./features/voice-mode";
 export type { VoiceModeOptions, VoiceModeState, TtsProvider, TtsSynthesizeOptions, VoiceConfig } from "./features/voice-mode";
 export { VoiceProviders } from "./features/voice-providers";
-export type { SpeechToTextEngine, TextToSpeechEngine, VoiceEngineSummary, VoiceProvidersOptions } from "./features/voice-providers";
+export type { SpeechToTextEngine, TextToSpeechEngine, VoiceEngineSummary, VoiceEngineGuide, VoicePreferences, VoiceEngineStatus, VoiceSetupView, VoiceProvidersOptions } from "./features/voice-providers";
 
 export interface GeneratedAGIFeatures {
   assistant: typeof Assistant;

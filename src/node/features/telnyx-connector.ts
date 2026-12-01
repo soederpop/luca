@@ -14,6 +14,7 @@ export type TelnyxConnectorState = z.infer<typeof TelnyxConnectorStateSchema>
 
 export const TelnyxConnectorOptionsSchema = FeatureOptionsSchema.extend({
   assistant: z.any().optional().describe('The Luca assistant instance to bridge to Telnyx. Required before dial(); optional at construction so the feature can be configured lazily'),
+  apiKey: z.string().optional().describe('Telnyx API key. Default: the TELNYX_API_KEY environment variable'),
   port: z.number().default(4567).describe('Port for the local express server'),
   model: z.string().default('meta-llama/Meta-Llama-3.1-70B-Instruct').describe('Telnyx model ID'),
   greeting: z.string().optional().describe('Greeting message for the Telnyx assistant'),
@@ -196,13 +197,18 @@ export class TelnyxConnector extends Feature<TelnyxConnectorState, TelnyxConnect
     return this.assistant?.name || this.assistant?.constructor?.name || 'assistant'
   }
 
+  /** The API key: the `apiKey` option, else TELNYX_API_KEY. */
+  get apiKey(): string {
+    return this.options.apiKey || process.env.TELNYX_API_KEY || ''
+  }
+
   /**
    * Get a Telnyx client (uses existing one if running, otherwise creates a fresh one).
    */
   private async _getClient() {
     if (this._telnyxClient) return this._telnyxClient
     const { Telnyx } = await import('telnyx')
-    return new Telnyx({ apiKey: process.env.TELNYX_API_KEY! })
+    return new Telnyx({ apiKey: this.apiKey })
   }
 
   /**
@@ -481,7 +487,7 @@ export class TelnyxConnector extends Feature<TelnyxConnectorState, TelnyxConnect
 
     const r = await fetch(
       `https://api.telnyx.com/v2/text-to-speech/voices${query ? `?${query}` : ''}`,
-      { headers: { Authorization: `Bearer ${process.env.TELNYX_API_KEY!}` } }
+      { headers: { Authorization: `Bearer ${this.apiKey}` } }
     )
     const body: any = await r.json()
     let voices: any[] = body?.voices || []
@@ -749,7 +755,7 @@ export class TelnyxConnector extends Feature<TelnyxConnectorState, TelnyxConnect
     const resp = await fetch('https://api.telnyx.com/v2/text-to-speech/speak', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${process.env.TELNYX_API_KEY!}`,
+        Authorization: `Bearer ${this.apiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(body),
@@ -1137,7 +1143,7 @@ export class TelnyxConnector extends Feature<TelnyxConnectorState, TelnyxConnect
    */
   async start() {
     const { Telnyx } = await import('telnyx')
-    this._telnyxClient = new Telnyx({ apiKey: process.env.TELNYX_API_KEY! })
+    this._telnyxClient = new Telnyx({ apiKey: this.apiKey })
 
     // Tools contributed via tools.ts `use` entries (e.g. feature.toTools())
     // only materialize on assistant.start(). Mirroring an unstarted assistant
@@ -1595,7 +1601,7 @@ export class TelnyxConnector extends Feature<TelnyxConnectorState, TelnyxConnect
 
   private _telnyxHeaders() {
     return {
-      Authorization: `Bearer ${process.env.TELNYX_API_KEY}`,
+      Authorization: `Bearer ${this.apiKey}`,
       'Content-Type': 'application/json',
     }
   }

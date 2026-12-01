@@ -138,6 +138,9 @@ describe('voiceProviders', () => {
     mp.registerProfile({ id: 'kokoro', kind: 'tts', apiMode: 'openai-audio', auth: 'none', baseURL: 'http://tts.test:8002', defaultModel: 'kokoro' })
     const vp: any = c.feature('voiceProviders' as any)
     Object.defineProperty(vp, 'modelProviders', { get: () => mp })
+    // Not ~/.luca/store/voice.json: a choice saved on this machine would change the defaults.
+    const store = c.store(`voice-test-${c.utils.uuid()}`, { scope: 'tmp', initial: {} })
+    Object.defineProperty(vp, 'preferencesStore', { get: () => store })
     return vp
   }
 
