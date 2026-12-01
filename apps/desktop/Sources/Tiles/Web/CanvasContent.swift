@@ -48,6 +48,10 @@ final class CanvasContent: WorkbenchContent {
 
     @Published private(set) var url: URL?
     @Published private(set) var ruleList: WKContentRuleList?
+    /// The host's extra patterns for this page, for frame navigations too.
+    @Published private(set) var allowPatterns: [String] = []
+    /// The extra hosts, shown in the header.
+    @Published private(set) var allowDomains: [String] = []
     @Published private(set) var reloadTick = 0
     @Published private(set) var problem: String?
     let web: WebTileHost
@@ -83,18 +87,21 @@ final class CanvasContent: WorkbenchContent {
 
     private func load(_ client: WorkbenchClient) async {
         do {
-            let rules = try await CanvasLockdown.ruleList()
             let view: WorkbenchCanvas
             do {
                 view = try await client.canvas(canvasId)
             } catch WorkbenchError.http(404, _) {
                 view = try await client.createCanvas(id: canvasId, title: canvasId)
             }
+            let patterns = view.allowPatterns ?? []
+            let rules = try await CanvasLockdown.ruleList(extra: patterns)
             guard !Task.isCancelled, client === host else { return }
             guard let key = view.key, let page = Self.pageURL(base: client.baseURL, id: view.id, key: key) else {
                 problem = "The host gave no key for this canvas"
                 return
             }
+            allowPatterns = patterns
+            allowDomains = view.allowDomains ?? []
             ruleList = rules
             title = view.title
             problem = nil
@@ -128,7 +135,17 @@ final class CanvasContent: WorkbenchContent {
     override func perform(_ action: String) -> Bool {
         switch action {
         case "lucaCanvas.keys": web.takeKeys()
-        case "lucaCanvas.reload": reloadTick += 1
+        case "lucaCanvas.reload":
+            // The host may allow other hosts now: read the canvas and its rules again.
+            if let client = host {
+                loading?.cancel()
+                loading = Task { [weak self] in
+                    await self?.load(client)
+                    self?.reloadTick += 1
+                }
+            } else {
+                reloadTick += 1
+            }
         case "lucaCanvas.restart": restartHost()
         default: return false
         }
@@ -145,7 +162,7 @@ struct CanvasTileView: View {
         VStack(spacing: 0) {
             header
             if let url = model.url, let rules = model.ruleList {
-                HostedWebView(url: url, reloadTick: model.reloadTick, host: model.web, ruleList: rules, frameRule: CanvasLockdown.allows)
+                HostedWebView(url: url, reloadTick: model.reloadTick, host: model.web, ruleList: rules, frameRule: { [extra = model.allowPatterns] in CanvasLockdown.allows($0, extra: extra) })
             } else {
                 waiting
             }
@@ -165,7 +182,7 @@ struct CanvasTileView: View {
                 .foregroundStyle(p.textMuted.color)
                 .lineLimit(1)
             Spacer(minLength: KitTokens.Space.s4)
-            Text("localhost · tailscale · unpkg")
+            Text((["localhost", "tailscale", "unpkg"] + model.allowDomains).joined(separator: " · "))
                 .font(WorkbenchStyle.code(KitTokens.TypeScale.xs))
                 .foregroundStyle(p.textMuted.color)
                 .lineLimit(1)

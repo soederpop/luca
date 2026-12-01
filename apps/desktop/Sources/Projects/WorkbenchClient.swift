@@ -186,6 +186,10 @@ struct WorkbenchCanvas: Decodable, Equatable {
     let open: Bool
     let evals: Int
     let url: String
+    /// Extra HTTPS hosts the project allowed this page, for display.
+    let allowDomains: [String]?
+    /// The same as url-filter patterns, added to the tile's lockdown as sent.
+    let allowPatterns: [String]?
 
     /// The page key, from `url`.
     var key: String? { URLComponents(string: url)?.queryItems?.first(where: { $0.name == "key" })?.value }

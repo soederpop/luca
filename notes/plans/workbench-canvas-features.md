@@ -1,6 +1,6 @@
 # Workbench canvases as features
 
-Status: planned 2026-11-30, not started.
+Status: done 2026-11-30 (`12f6b3f`). Per-assistant `config.canvas.allowDomains` built on it the same day.
 
 ## Why
 

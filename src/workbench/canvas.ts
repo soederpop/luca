@@ -63,23 +63,66 @@ const LOOPBACK = ['http://127.0.0.1:*', 'ws://127.0.0.1:*', 'http://localhost:*'
 const TAILNET = ['http://*.ts.net:*', 'https://*.ts.net', 'ws://*.ts.net:*', 'wss://*.ts.net']
 const UNPKG = 'https://unpkg.com'
 
+// A host name, optionally `*.` for its subdomains. No scheme, port, path, IP or bare `*`.
+const DOMAIN_PATTERN = /^(\*\.)?(?=[a-z0-9-]{1,63}\.)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/
+const MAX_ALLOW_DOMAINS = 50
+
+/**
+ * The domains an assistant's config lets its canvases reach
+ * (`config.canvas.allowDomains`), checked. Each is a host name like
+ * `api.example.com`, or `*.example.com` for its subdomains (not the name
+ * itself). Anything else is rejected and named: a scheme, port or path, an
+ * IP address, `localhost`, or a bare `*`. Always HTTPS. Pure.
+ */
+export function canvasAllowDomains(raw: unknown): { domains: string[]; rejected: string[] } {
+	const list = Array.isArray(raw) ? raw : raw == null ? [] : [raw]
+	const domains: string[] = []
+	const rejected: string[] = []
+	for (const item of list) {
+		const d = typeof item === 'string' ? item.trim().toLowerCase().replace(/\.$/, '') : ''
+		if (d && DOMAIN_PATTERN.test(d) && !/\.localhost$/.test(d)) { if (!domains.includes(d)) domains.push(d) }
+		else rejected.push(typeof item === 'string' ? item : JSON.stringify(item))
+	}
+	return { domains: domains.slice(0, MAX_ALLOW_DOMAINS), rejected: rejected.concat(domains.slice(MAX_ALLOW_DOMAINS)) }
+}
+
+/** CSP sources for allowed domains: `https://api.example.com`. Pure. */
+export function canvasDomainSources(domains: string[]): string[] {
+	return domains.map((d) => `https://${d}`)
+}
+
+/**
+ * WebKit content-rule `url-filter` patterns for allowed domains, the ones
+ * Luca Desktop adds to a tile's lockdown as they are. `*.example.com`
+ * matches its subdomains only, as in CSP. Pure.
+ */
+export function canvasDomainPatterns(domains: string[]): string[] {
+	return domains.map((d) => {
+		const wild = d.startsWith('*.')
+		const name = (wild ? d.slice(2) : d).replace(/[.\-]/g, (ch) => (ch === '.' ? '\\.' : ch))
+		return wild ? `^https://[^/:]*\\.${name}[:/]` : `^https://${name}[:/]`
+	})
+}
+
 /**
  * The Content-Security-Policy of a canvas page. `scriptHashes` lets one
- * inline script run: the page's import map, which can't be a file. Pure.
+ * inline script run: the page's import map, which can't be a file.
+ * `allowDomains` are the extra HTTPS hosts the project allowed. Pure.
  */
-export function canvasCsp(scriptHashes: string[] = []): string {
+export function canvasCsp(scriptHashes: string[] = [], allowDomains: string[] = []): string {
 	const local = [...LOOPBACK, ...TAILNET].join(' ')
 	const hashes = scriptHashes.length ? ' ' + scriptHashes.join(' ') : ''
+	const extra = allowDomains.length ? ' ' + canvasDomainSources(allowDomains).join(' ') : ''
 	return [
 		`default-src 'none'`,
-		`script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' ${UNPKG}${hashes}`,
-		`style-src 'self' 'unsafe-inline' ${UNPKG}`,
-		`img-src 'self' data: blob: ${UNPKG} ${local}`,
-		`media-src 'self' data: blob: ${UNPKG} ${local}`,
-		`font-src 'self' data: ${UNPKG}`,
-		`connect-src 'self' ${UNPKG} ${local}`,
+		`script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' ${UNPKG}${extra}${hashes}`,
+		`style-src 'self' 'unsafe-inline' ${UNPKG}${extra}`,
+		`img-src 'self' data: blob: ${UNPKG} ${local}${extra}`,
+		`media-src 'self' data: blob: ${UNPKG} ${local}${extra}`,
+		`font-src 'self' data: ${UNPKG}${extra}`,
+		`connect-src 'self' ${UNPKG} ${local}${extra}`,
 		`worker-src 'self' blob:`,
-		`frame-src 'self' blob: data: ${local}`,
+		`frame-src 'self' blob: data: ${local}${extra}`,
 		`object-src 'none'`,
 		`base-uri 'none'`,
 		`form-action 'none'`,
@@ -175,6 +218,10 @@ export type CanvasRecord = {
 	replaying: boolean
 	/** The page said hello and its replay is done: evals may go. */
 	ready: boolean
+	/** Extra HTTPS hosts this page may reach, from the config of the assistant whose chat opened it. */
+	allowDomains: string[]
+	/** The conversation that opened the canvas. Its assistant's config sets `allowDomains`. */
+	openedBy?: string
 }
 
 export type CanvasView = {
@@ -191,6 +238,10 @@ export type CanvasView = {
 	createdAt: string
 	/** The page, with its key. Open it in Luca Desktop or a browser. */
 	url: string
+	/** Extra HTTPS hosts the page may reach (`*.x.com` = subdomains of x.com). */
+	allowDomains: string[]
+	/** The same, as WebKit url-filter patterns: Luca Desktop adds these to the tile's lockdown as they are. */
+	allowPatterns: string[]
 }
 
 /** `My Chart!` -> `my-chart`. Pure. */
@@ -571,6 +622,7 @@ export const DesktopCanvasStateSchema = FeatureStateSchema.extend({
 	evals: z.number().default(0).describe('How many saved code runs the page replays when it loads'),
 	createdAt: z.string().default('').describe('When the canvas was made, ISO time'),
 	chats: z.array(z.string()).default([]).describe('Conversations that used this canvas'),
+	allowDomains: z.array(z.string()).default([]).describe('Extra HTTPS hosts the page may reach, from config.canvas.allowDomains of the assistant whose chat opened it'),
 }).describe('One canvas tile')
 export type DesktopCanvasState = z.infer<typeof DesktopCanvasStateSchema>
 
@@ -645,6 +697,7 @@ export class DesktopCanvas extends Feature<DesktopCanvasState, DesktopCanvasOpti
 			evals: c.log.length,
 			createdAt: c.createdAt,
 			chats: [...c.chats],
+			allowDomains: [...c.allowDomains],
 		})
 	}
 }
@@ -814,7 +867,7 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 				try {
 					const saved = fs.readJson(this.container.paths.resolve(this.storeDir, file))
 					if (!saved?.id || !ID_PATTERN.test(saved.id)) continue
-					this.adopt(this.fresh(saved.id, String(saved.title || saved.id), saved.key, saved.createdAt, Array.isArray(saved.log) ? saved.log.map(String) : []))
+					this.adopt(this.fresh(saved.id, String(saved.title || saved.id), saved.key, saved.createdAt, Array.isArray(saved.log) ? saved.log.map(String) : [], { domains: saved.allowDomains, openedBy: typeof saved.openedBy === 'string' ? saved.openedBy : undefined }))
 				} catch {}
 			}
 		} catch {}
@@ -840,13 +893,13 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 		try {
 			const fs = this.container.feature('fs')
 			fs.ensureFolder(this.storeDir)
-			fs.writeJson(this.container.paths.resolve(this.storeDir, `${c.id}.json`), { id: c.id, title: c.title, key: c.key, createdAt: c.createdAt, log: c.log })
+			fs.writeJson(this.container.paths.resolve(this.storeDir, `${c.id}.json`), { id: c.id, title: c.title, key: c.key, createdAt: c.createdAt, log: c.log, allowDomains: c.allowDomains, openedBy: c.openedBy })
 		} catch (err: any) {
 			console.error(`[workbench] could not save canvas ${c.id}: ${err?.message}`)
 		}
 	}
 
-	private fresh(id: string, title: string, key?: string, createdAt?: string, log: string[] = []): CanvasRecord {
+	private fresh(id: string, title: string, key?: string, createdAt?: string, log: string[] = [], allow: { domains?: string[]; openedBy?: string } = {}): CanvasRecord {
 		return {
 			id,
 			title,
@@ -860,6 +913,8 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 			pending: new Map(),
 			replaying: false,
 			ready: false,
+			allowDomains: canvasAllowDomains(allow.domains).domains,
+			...(allow.openedBy ? { openedBy: allow.openedBy } : {}),
 		}
 	}
 
@@ -877,6 +932,8 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 			evals: c.log.length,
 			createdAt: c.createdAt,
 			url: `http://127.0.0.1:${this.port()}/canvas/${c.id}/?key=${c.key}`,
+			allowDomains: [...c.allowDomains],
+			allowPatterns: canvasDomainPatterns(c.allowDomains),
 		}
 	}
 
@@ -910,7 +967,7 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 		let c = this.record(id)
 		const created = !c
 		if (!c) {
-			c = this.fresh(id, title)
+			c = this.fresh(id, title, undefined, undefined, [], input.chat ? { domains: this.chatDomains.get(input.chat), openedBy: input.chat } : {})
 			this.adopt(c)
 			this.save(c)
 		}
@@ -1068,7 +1125,7 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 		const file = seg.slice(2).join('/')
 		if (file === '' || file === 'index.html') {
 			const map = importMapScript(canvasImportMap({ key: c.key, vendorBase: this.vendorBase() }))
-			send(200, 'text/html; charset=utf-8', canvasHtml(c.id, c.title, c.key, map.text), { 'content-security-policy': canvasCsp([map.hash]) })
+			send(200, 'text/html; charset=utf-8', canvasHtml(c.id, c.title, c.key, map.text), { 'content-security-policy': canvasCsp([map.hash], c.allowDomains) })
 		}
 		else if (file === 'boot.js') send(200, 'text/javascript; charset=utf-8', canvasBoot(c.id))
 		else if (file === 'canvas.css') send(200, 'text/css; charset=utf-8', CANVAS_CSS)
@@ -1374,7 +1431,7 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 			createCanvas: z.object({
 				title: z.string().optional().describe('A short title for the canvas tile, like "Sales chart"'),
 				id: z.string().optional().describe('Reopen the canvas with this id instead of making a new one'),
-			}).describe('Make a canvas: a blank web page in a Luca Desktop tile that you draw on with canvasEval. It opens beside the chat. The page has the Luca web runtime (`container`), a full-size <canvas> (`canvas`, `ctx`), can load packages from unpkg, and has React (JSX works in canvasEval; mount(<App />) renders it with luca/react hooks) and Excalidraw (await excalidraw(target, mermaidOrSkeletons) for an editable whiteboard). Its ground and text follow the app theme. Returns its id, `components` (the project React components, import them as `@project/<name>`), `stage` (width and height in CSS px, scheme, theme name) and `tokens` (every --al-* theme value). Use var(--al-*) in CSS so a theme change restyles the page; use the hex values only where a library needs a real color.'),
+			}).describe('Make a canvas: a blank web page in a Luca Desktop tile that you draw on with canvasEval. It opens beside the chat. The page has the Luca web runtime (`container`), a full-size <canvas> (`canvas`, `ctx`), can load packages from unpkg, and has React (JSX works in canvasEval; mount(<App />) renders it with luca/react hooks) and Excalidraw (await excalidraw(target, mermaidOrSkeletons) for an editable whiteboard). Its ground and text follow the app theme. Returns its id, `components` (the project React components, import them as `@project/<name>`), `stage` (width and height in CSS px, scheme, theme name) and `tokens` (every --al-* theme value). Use var(--al-*) in CSS so a theme change restyles the page; use the hex values only where a library needs a real color. `canvas.allowDomains` lists the HTTPS hosts beyond localhost, Tailscale and unpkg the page may load from or call; anything else is blocked. Only a person can add one, in your config (config.canvas.allowDomains): tell them which host you need.'),
 			canvasEval: z.object({
 				id: z.string().describe('The canvas id from createCanvas'),
 				code: z.string().describe('JavaScript, TypeScript or TSX to run in the page. `import` works: react, react-dom/client, luca/react (useContainer, useFeature, useStateValue, useEvent and more), luca, and @project/<Name> for a file in the project\'s components/ folder. mount(<App />) renders React on the stage inside the container provider; mount again to re-render. await excalidraw(target?, scene) makes an editable whiteboard from Mermaid source or element skeletons and resolves to its API: keep it on window. A single expression gives back its value; otherwise use `return`. Top-level await works. Globals: container (Luca web container), stage (the full-page div), canvas and ctx (the default 2d context, made on first use), unpkg(pkg) to import an ES module from unpkg, unpkg(pkg, globalName) for a UMD script, loadStylesheet(href), workbench.get(path) to read the host, mapTiles() for street map tiles ({ url, attribution, maxZoom } for a Leaflet tile layer; public tile servers do not load), emit(name, data) to send events back, theme.get("accent") for one token value, palette(n) for n chart colors from the theme. Local variables do not live past one call: keep what you need on window.'),
@@ -1429,12 +1486,37 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 		}
 	}
 
+	/** Domains each chat's assistant allows, from `config.canvas.allowDomains`. In memory; a tile saves its own copy. */
+	private chatDomains = new Map<string, string[]>()
+
+	/**
+	 * Take a chat's allowed domains from its assistant's config: a person
+	 * sets them (CORE.md frontmatter, `assistants/options.yml`, or `config`
+	 * passed to `create()`), never the model. Canvases that chat opened
+	 * follow a change on the next page load.
+	 */
+	private readAllowDomains(assistant: any, chat: string) {
+		let raw: unknown
+		try { raw = assistant?.config?.canvas?.allowDomains } catch {}
+		const { domains, rejected } = canvasAllowDomains(raw)
+		if (rejected.length) console.error(`[workbench] ${assistant?.name ?? 'assistant'}: config.canvas.allowDomains ignores ${rejected.join(', ')} (use host names like api.example.com or *.example.com)`)
+		this.chatDomains.set(chat, domains)
+		this.load()
+		for (const c of this.records()) {
+			if (c.openedBy !== chat || c.allowDomains.join(' ') === domains.join(' ')) continue
+			c.allowDomains = domains
+			this.save(c)
+			this.touch(c)
+		}
+	}
+
 	/**
 	 * Put the canvas note before each user message of this chat, when one of
 	 * its canvases changed size or theme since the model last heard. Runs as a
 	 * beforeAsk interceptor, so it reaches every assistant, coding agents too.
 	 */
 	private noteTurns(assistant: any, chat: string) {
+		this.readAllowDomains(assistant, chat)
 		if (typeof assistant?.intercept !== 'function') return
 		assistant.intercept('beforeAsk', async (ctx: { question: string | any[] }, next: () => Promise<void>) => {
 			if (typeof ctx.question === 'string') {

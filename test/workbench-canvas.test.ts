@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { canvasCsp, canvasSlug, canvasHtml, canvasNote, stripCanvasNote, parseCanvasTheme, CanvasHost, DesktopCanvas, CANVAS_READ_ROUTES } from '../src/workbench/canvas'
+import { canvasCsp, canvasSlug, canvasHtml, canvasNote, stripCanvasNote, parseCanvasTheme, canvasAllowDomains, canvasDomainPatterns, CanvasHost, DesktopCanvas, CANVAS_READ_ROUTES } from '../src/workbench/canvas'
 import { messagesView } from '../src/workbench/chat'
 import { MapTiles, parseTilePath, tileUrl, tileSourcesForPage, TILE_SOURCES } from '../src/workbench/map-tiles'
 import { NodeContainer } from '../src/node/container'
@@ -246,6 +246,80 @@ describe('canvas theme and stage', () => {
 		page.say({ type: 'size', width: 900, height: 540 })
 		const parts = [{ type: 'text', text: 'look' }]
 		expect(await run(parts)).toBe(parts)
+	})
+})
+
+describe('canvas allowDomains', () => {
+	it('takes host names and rejects anything that could widen the lockdown', () => {
+		const { domains, rejected } = canvasAllowDomains([
+			'api.example.com', 'API.Example.com', '*.mapbox.com', ' tiles.stadia.io. ',
+			'*', '*.com', 'https://evil.com', 'evil.com/path', 'evil.com:8443', '127.0.0.1', '10.0.0.1', 'localhost', 'a.localhost', 42,
+		])
+		expect(domains).toEqual(['api.example.com', '*.mapbox.com', 'tiles.stadia.io'])
+		expect(rejected).toEqual(['*', '*.com', 'https://evil.com', 'evil.com/path', 'evil.com:8443', '127.0.0.1', '10.0.0.1', 'localhost', 'a.localhost', '42'])
+		expect(canvasAllowDomains(undefined)).toEqual({ domains: [], rejected: [] })
+		expect(canvasAllowDomains('one.example.com').domains).toEqual(['one.example.com'])
+	})
+
+	it('adds them to the page CSP as HTTPS only, and nothing when there are none', () => {
+		expect(canvasCsp()).not.toContain('example.com')
+		const csp = canvasCsp(['sha256-x'], ['api.example.com', '*.mapbox.com'])
+		const connect = csp.split('; ').find((d) => d.startsWith('connect-src'))!
+		expect(connect).toContain('https://api.example.com https://*.mapbox.com')
+		expect(csp.split('; ').find((d) => d.startsWith('script-src'))).toContain('https://*.mapbox.com')
+		expect(csp).not.toContain('http://api.example.com')
+		expect(csp).toContain(`default-src 'none'`)
+	})
+
+	it('gives Luca Desktop url-filter patterns that match the host and nothing near it', () => {
+		// The same strings as CanvasTests.hostPatterns in apps/desktop: the two sides must not drift.
+		expect(canvasDomainPatterns(['api.example.com', '*.mapbox.com'])).toEqual(['^https://api\\.example\\.com[:/]', '^https://[^/:]*\\.mapbox\\.com[:/]'])
+		const [exact, wild] = canvasDomainPatterns(['api.example.com', '*.mapbox.com']).map((p) => new RegExp(p))
+		expect(exact!.test('https://api.example.com/v1')).toBe(true)
+		expect(exact!.test('https://api.example.com:8443/')).toBe(true)
+		expect(exact!.test('http://api.example.com/')).toBe(false)
+		expect(exact!.test('https://api.example.com.evil.net/')).toBe(false)
+		expect(exact!.test('https://apixexample.com/')).toBe(false)
+		expect(wild!.test('https://a.tiles.mapbox.com/x.png')).toBe(true)
+		expect(wild!.test('https://mapbox.com/')).toBe(false)
+		expect(wild!.test('https://evilmapbox.com/')).toBe(false)
+		expect(wild!.test('https://mapbox.com.evil.net/')).toBe(false)
+	})
+
+	it('takes a chat assistant config and gives it to the canvases that chat opens', async () => {
+		const host = hostInTemp()
+		const bundle = host.toTools({ chat: 'conv1' })
+		const assistant: any = { name: 'maps', config: { canvas: { allowDomains: ['*.mapbox.com', 'https://nope.com'] } }, intercept: () => {} }
+		const errors: string[] = []
+		const original = console.error
+		console.error = (...a: any[]) => { errors.push(a.join(' ')) }
+		try { bundle.setup!(assistant) } finally { console.error = original }
+		expect(errors.join('\n')).toContain('https://nope.com')
+
+		host.create({ id: 'map', title: 'Map', open: false, chat: 'conv1' })
+		host.create({ id: 'plain', title: 'Plain', open: false })
+		const view = host.get('map')!
+		expect(view.allowDomains).toEqual(['*.mapbox.com'])
+		expect(view.allowPatterns).toHaveLength(1)
+		expect(host.canvas('map')!.state.get('allowDomains')).toEqual(['*.mapbox.com'])
+		expect(host.get('plain')!.allowDomains).toEqual([])
+
+		// a person edits the config: the chat's own canvas follows, others keep theirs
+		assistant.config.canvas.allowDomains = []
+		host.toTools({ chat: 'conv1' }).setup!(assistant)
+		expect(host.get('map')!.allowDomains).toEqual([])
+	})
+
+	it('serves the page with the allowed domains in its CSP', async () => {
+		const host = hostInTemp()
+		host.toTools({ chat: 'c' }).setup!({ config: { canvas: { allowDomains: ['api.example.com'] } } })
+		const made = host.create({ id: 'p', title: 'P', open: false, chat: 'c' }).body.canvas
+		const key = new URL(made.url).searchParams.get('key')!
+		let headers: Record<string, string> = {}
+		const res: any = { writeHead: (_s: number, h: Record<string, string>) => { headers = h }, end: () => {} }
+		host.servePage({ method: 'GET', headers: {} } as any, res, new URL(`http://x/canvas/p/?key=${key}`))
+		expect(headers['content-security-policy']).toContain('connect-src')
+		expect(headers['content-security-policy']).toContain('https://api.example.com')
 	})
 })
 

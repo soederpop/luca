@@ -125,6 +125,7 @@ The page is locked down. The host's CSP header and Luca Desktop's content rules 
 - **Network**: its own host, `127.0.0.1` and `localhost` on any port, Tailscale by MagicDNS name (`*.ts.net`), and unpkg.
 - **Tailscale by IP (`100.x.y.z`) does not work** from code: the CSP can only match names. Use the machine's `*.ts.net` name.
 - Packages that fetch from their own CDN (fonts from Google, a map library's default tile server) do not load. Pick packages that bundle their assets, or serve the assets yourself (below).
+- **A project can allow more HTTPS hosts.** `createCanvas` returns `canvas.allowDomains`: the hosts this canvas may load from or call, beyond the ones above (`*.x.com` means its subdomains). Only a person can add one, in your config: `config.canvas.allowDomains` in your CORE.md frontmatter or the project's `assistants/options.yml`. If you need a host that is not there, say which one and why, and let them decide. Never try to get around the lockdown.
 - **Map tiles are the exception: use `mapTiles()`.** The host fetches each tile and keeps it on disk. Never give a map library a public tile address (`tile.openstreetmap.org`, Mapbox, Carto): the map stays grey.
 
 ## Data: start a server, then a client in the page

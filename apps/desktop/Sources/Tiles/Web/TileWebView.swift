@@ -58,6 +58,7 @@ struct TileWebView: NSViewRepresentable {
         context.coordinator.onMessage = onMessage
         context.coordinator.origin = Self.origin(of: url)
         context.coordinator.frameRule = frameRule
+        context.coordinator.ruleList = ruleList
         context.coordinator.loadedURL = url
         context.coordinator.reloadTick = reloadTick
         webView.load(URLRequest(url: url))
@@ -68,6 +69,14 @@ struct TileWebView: NSViewRepresentable {
         let c = context.coordinator
         c.onMessage = onMessage
         c.origin = Self.origin(of: url)
+        c.frameRule = frameRule
+        // A canvas whose allowed hosts changed gets its new rules before the next load.
+        if c.ruleList !== ruleList {
+            let controller = webView.configuration.userContentController
+            controller.removeAllContentRuleLists()
+            if let ruleList { controller.add(ruleList) }
+            c.ruleList = ruleList
+        }
         if c.loadedURL != url {
             c.loadedURL = url
             webView.load(URLRequest(url: url))
@@ -110,6 +119,7 @@ struct TileWebView: NSViewRepresentable {
         var loadedURL: URL?
         var reloadTick = 0
         var frameRule: ((URL) -> Bool)?
+        var ruleList: WKContentRuleList?
         weak var host: WebTileHost?
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {

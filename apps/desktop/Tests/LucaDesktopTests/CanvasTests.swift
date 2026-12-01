@@ -58,6 +58,37 @@ final class CanvasTests: XCTestCase {
         XCTAssertEqual(list.identifier, CanvasLockdown.identifier)
     }
 
+    /// Patterns as the host sends them for `api.example.com` and `*.mapbox.com` (canvasDomainPatterns).
+    static let hostPatterns = [#"^https://api\.example\.com[:/]"#, #"^https://[^/:]*\.mapbox\.com[:/]"#]
+
+    func testExtraPatternsLetOnlyThoseHostsThrough() {
+        let extra = Self.hostPatterns
+        for text in ["https://api.example.com/v1", "https://a.tiles.mapbox.com/1/2/3.png", "http://127.0.0.1:1/x"] {
+            XCTAssertTrue(CanvasLockdown.allows(URL(string: text)!, extra: extra), text)
+        }
+        for text in ["http://api.example.com/", "https://api.example.com.evil.net/", "https://mapbox.com/", "https://example.com/"] {
+            XCTAssertFalse(CanvasLockdown.allows(URL(string: text)!, extra: extra), text)
+        }
+        // without them the same hosts stay blocked
+        XCTAssertFalse(CanvasLockdown.allows(URL(string: "https://api.example.com/v1")!))
+    }
+
+    func testOnlyHttpsPatternsFromTheHostAreTaken() {
+        XCTAssertEqual(CanvasLockdown.usable([".*", "^http://x\\.com[:/]", "^https://a|b", "^https://ok\\.com[:/]", "^https://ok\\.com[:/]"]), ["^https://ok\\.com[:/]"])
+        XCTAssertEqual(CanvasLockdown.identifier(extra: []), CanvasLockdown.identifier)
+        XCTAssertEqual(CanvasLockdown.identifier(extra: [".*"]), CanvasLockdown.identifier)
+        XCTAssertNotEqual(CanvasLockdown.identifier(extra: Self.hostPatterns), CanvasLockdown.identifier)
+        XCTAssertEqual(CanvasLockdown.identifier(extra: Self.hostPatterns), CanvasLockdown.identifier(extra: Self.hostPatterns))
+    }
+
+    @MainActor
+    func testExtraRulesCompileInWebKit() async throws {
+        let list = try await CanvasLockdown.ruleList(extra: Self.hostPatterns)
+        XCTAssertEqual(list.identifier, CanvasLockdown.identifier(extra: Self.hostPatterns))
+        let rules = try JSONSerialization.jsonObject(with: Data(CanvasLockdown.rulesJSON(extra: Self.hostPatterns).utf8)) as! [[String: Any]]
+        XCTAssertEqual(rules.count, CanvasLockdown.allowedPatterns.count + 3)
+    }
+
     func testSlugAndPageURL() {
         XCTAssertEqual(CanvasContent.slug("My Sales Chart!"), "my-sales-chart")
         XCTAssertEqual(CanvasContent.slug("  "), "")

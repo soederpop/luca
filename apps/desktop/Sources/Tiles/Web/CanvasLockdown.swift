@@ -8,6 +8,11 @@ import WebKit
 /// The host's CSP header says the same; this content rule list is the layer
 /// the page cannot touch. WebKit's `url-filter` has no `|`, so each host is
 /// its own rule.
+///
+/// A project can allow more HTTPS hosts for a canvas (an assistant's
+/// `config.canvas.allowDomains`). The host decides and sends them as
+/// ready-made patterns (`allowPatterns`); this side only adds them, and
+/// takes nothing but `^https://` patterns.
 enum CanvasLockdown {
     static let identifier = "luca-canvas-v1"
 
@@ -25,7 +30,19 @@ enum CanvasLockdown {
     ]
 
     /// Every allowed URL start, as a regular expression.
-    static var allowedPatterns: [String] {
+    static var allowedPatterns: [String] { allowedPatterns(extra: []) }
+
+    /// The host's patterns this side takes: HTTPS starts only, no `|`. Pure.
+    static func usable(_ extra: [String]) -> [String] {
+        var out: [String] = []
+        for pattern in extra where pattern.hasPrefix("^https://") && !pattern.contains("|") && !out.contains(pattern) {
+            out.append(pattern)
+        }
+        return out
+    }
+
+    /// The fixed starts plus a canvas's own allowed hosts. Pure.
+    static func allowedPatterns(extra: [String]) -> [String] {
         var out: [String] = []
         for host in hostPatterns {
             out.append("^https?://" + host)
@@ -35,13 +52,15 @@ enum CanvasLockdown {
         out.append("^data:")
         out.append("^blob:")
         out.append("^about:")
-        return out
+        return out + usable(extra)
     }
 
     /// The rule list: block everything, then let the allowed starts through.
-    static var rulesJSON: String {
+    static var rulesJSON: String { rulesJSON(extra: []) }
+
+    static func rulesJSON(extra: [String]) -> String {
         var rules: [[String: Any]] = [["trigger": ["url-filter": ".*"], "action": ["type": "block"]]]
-        for pattern in allowedPatterns {
+        for pattern in allowedPatterns(extra: extra) {
             rules.append(["trigger": ["url-filter": pattern], "action": ["type": "ignore-previous-rules"]])
         }
         let data = (try? JSONSerialization.data(withJSONObject: rules, options: [.sortedKeys])) ?? Data("[]".utf8)
@@ -49,32 +68,45 @@ enum CanvasLockdown {
     }
 
     /// The same check in Swift, for frame navigations. Pure.
-    static func allows(_ url: URL) -> Bool {
+    static func allows(_ url: URL) -> Bool { allows(url, extra: []) }
+
+    static func allows(_ url: URL, extra: [String]) -> Bool {
         let text = url.absoluteString
-        return allowedPatterns.contains { text.range(of: $0, options: .regularExpression) != nil }
+        return allowedPatterns(extra: extra).contains { text.range(of: $0, options: .regularExpression) != nil }
     }
 
-    @MainActor private static var compiled: WKContentRuleList?
-    @MainActor private static var compiling: Task<WKContentRuleList, Error>?
+    /// The rule list's id: the fixed one, or that plus a hash of the extra
+    /// patterns, so each set of hosts is its own compiled list. Pure.
+    static func identifier(extra: [String]) -> String {
+        let use = usable(extra)
+        guard !use.isEmpty else { return identifier }
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in use.joined(separator: "\n").utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
+        return "\(identifier)-\(String(hash, radix: 16))"
+    }
 
-    /// The compiled rule list, made once per run.
+    @MainActor private static var compiled: [String: WKContentRuleList] = [:]
+    @MainActor private static var compiling: [String: Task<WKContentRuleList, Error>] = [:]
+
+    /// The compiled rule list for a set of extra patterns, made once per run.
     @MainActor
-    static func ruleList() async throws -> WKContentRuleList {
-        if let compiled { return compiled }
-        if let compiling { return try await compiling.value }
-        let json = rulesJSON
+    static func ruleList(extra: [String] = []) async throws -> WKContentRuleList {
+        let id = identifier(extra: extra)
+        if let list = compiled[id] { return list }
+        if let task = compiling[id] { return try await task.value }
+        let json = rulesJSON(extra: extra)
         let task = Task { @MainActor () throws -> WKContentRuleList in
             guard let store = WKContentRuleListStore.default() else { throw CanvasError.noRuleStore }
             return try await withCheckedThrowingContinuation { (done: CheckedContinuation<WKContentRuleList, Error>) in
-                store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: json) { list, error in
+                store.compileContentRuleList(forIdentifier: id, encodedContentRuleList: json) { list, error in
                     if let list { done.resume(returning: list) } else { done.resume(throwing: error ?? CanvasError.noRuleStore) }
                 }
             }
         }
-        compiling = task
-        defer { compiling = nil }
+        compiling[id] = task
+        defer { compiling[id] = nil }
         let list = try await task.value
-        compiled = list
+        compiled[id] = list
         return list
     }
 }

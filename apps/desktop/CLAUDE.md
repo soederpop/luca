@@ -124,7 +124,7 @@ action `app.simple`.
 An assistant's canvas opens **grouped with the chat that asked**, on that
 chat's workspace, whatever workspace is in view (`Shell.showCanvas`). The
 host tags each `canvas-open` frame with the chat's `conversationId`: native
-assistants get `canvases.toTools({ chat })`, coding agents get
+assistants get `canvasHost.toTools({ chat })`, coding agents get
 `/mcp/canvas?chat=<id>`. The chat's space is split in two: canvas right of
 a wide chat, above a tall one. A frame with no chat (a guide) groups with
 the project's chat in focus, else one on this workspace.
@@ -1048,7 +1048,11 @@ shows. `Shell.zoomFocused` does it; all of it is
 A page an assistant draws on. The host owns all of it
 (`src/workbench/canvas.ts`, tests in `workbench-canvas.test.ts`);
 the tile only shows the page and takes screenshots. lucaArchitect's guide is
-`skills/drawing-on-canvas`.
+`skills/drawing-on-canvas`. The host side is two features, registered when
+the workbench loads: `canvasHost` (one per host: routes, links, MCP, saved
+code, the tools) and `desktopCanvas` (one per tile,
+`container.feature('desktopCanvas', { id })`, with observable state and
+`pageEvent`/`ready`/`closed` events).
 
 - **Host**: `GET /canvases`, `POST /canvases` `{id?, title?, open?}`,
   `GET /canvases/<id>` (`{id, title, open, width, height, evals, createdAt, url}`;
@@ -1068,6 +1072,20 @@ the tile only shows the page and takes screenshots. lucaArchitect's guide is
   `WKContentRuleList` that blocks every load but loopback, `*.ts.net`,
   `100.64.0.0/10`, unpkg and `data:`/`blob:`/`about:`. WebKit's url-filter
   has no `|`: one rule per host. Frames go through `CanvasLockdown.allows`.
+- **Allowed domains.** A canvas can reach more HTTPS hosts when the
+  assistant whose chat opened it has `config.canvas.allowDomains` (CORE.md
+  frontmatter, `assistants/options.yml`, or `config` passed to `create()`).
+  A person sets it; the model cannot. The host checks the names
+  (`canvasAllowDomains`: host names or `*.x.com` for subdomains; no scheme,
+  port, path, IP, localhost or bare `*`), keeps them on the canvas (saved),
+  adds them to the page's CSP, and sends them in `GET /canvases/<id>` as
+  `allowDomains` and as ready-made url-filter `allowPatterns`
+  (`canvasDomainPatterns`). The tile adds those patterns as sent
+  (`CanvasLockdown.ruleList(extra:)`, one compiled list per set, only
+  `^https://` patterns taken) and shows the hosts in its header. A config
+  change reaches a canvas on `r` (the tile reads the canvas again and swaps
+  its rules). `CanvasTests.hostPatterns` holds the strings the host makes;
+  `workbench-canvas.test.ts` checks the same ones.
 - **React** (`src/workbench/canvas-react.ts`, tests in
   `workbench-canvas-react.test.ts`): one React for the page, built by
   `scripts/build-canvas-vendor.ts` into `dist/canvas-vendor` (part of
@@ -1136,7 +1154,7 @@ it stays walled off from the host.
   `listRuns()` lists them. These are the same runs as `GET /runs/<id>`.
 - **Where**: native assistants get them with the canvas tools
   (`ChatSessions.extraTools`, `mergeTools`); coding agents get them on the
-  same `/mcp/canvas` server (`Canvases.moreTools`).
+  same `/mcp/canvas` server (`canvasHost.moreTools`).
 - **Tile rule**: a run opens as a tile only when the human asked to see it
   (`show: true`) or it does not exit by itself, a foreground server or a
   watcher (`longRunning: true`). Then the host sends `run-open` tagged with
