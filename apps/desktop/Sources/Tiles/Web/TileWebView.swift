@@ -12,10 +12,12 @@ struct HostedWebView: View {
     var ruleList: WKContentRuleList? = nil
     /// Which frame navigations go ahead. Nil lets any frame load.
     var frameRule: ((URL) -> Bool)? = nil
+    /// The page keeps running while its window is hidden (see `TileWebView`).
+    var runsWhileHidden = false
 
     var body: some View {
         GeometryReader { proxy in
-            TileWebView(url: url, reloadTick: reloadTick, messageHandler: messageHandler, host: host, onMessage: onMessage, ruleList: ruleList, frameRule: frameRule)
+            TileWebView(url: url, reloadTick: reloadTick, messageHandler: messageHandler, host: host, onMessage: onMessage, ruleList: ruleList, frameRule: frameRule, runsWhileHidden: runsWhileHidden)
                 .onAppear { host.resized(proxy.size) }
                 .onChange(of: proxy.size) { _, size in host.resized(size) }
         }
@@ -35,12 +37,18 @@ struct TileWebView: NSViewRepresentable {
     var onMessage: ([String: Any]) -> Void = { _ in }
     var ruleList: WKContentRuleList? = nil
     var frameRule: ((URL) -> Bool)? = nil
+    /// The page keeps running while its window is hidden: on another
+    /// workspace, or behind another app. WebKit otherwise suspends its
+    /// JavaScript a few seconds after it goes out of view, and a page that
+    /// answers a host (a canvas) goes silent. Read once, when the view is made.
+    var runsWhileHidden = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        config.preferences.inactiveSchedulingPolicy = Self.schedulingPolicy(runsWhileHidden: runsWhileHidden)
         let controller = WKUserContentController()
         if let messageHandler { controller.add(WeakMessageHandler(context.coordinator), name: messageHandler) }
         if let host {
@@ -100,6 +108,11 @@ struct TileWebView: NSViewRepresentable {
       document.head.appendChild(s)
     })();
     """
+
+    /// How WebKit schedules the page while it is out of view. Pure.
+    static func schedulingPolicy(runsWhileHidden: Bool) -> WKPreferences.InactiveSchedulingPolicy {
+        runsWhileHidden ? .none : .suspend
+    }
 
     static func origin(of url: URL) -> String {
         "\(url.scheme ?? "http")://\(url.host ?? ""):\(url.port ?? (url.scheme == "https" ? 443 : 80))"

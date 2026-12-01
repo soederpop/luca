@@ -1134,6 +1134,15 @@ code, the tools) and `desktopCanvas` (one per tile,
 - **Opening**: `ProjectHub` turns a `canvas-open` frame into
   `Shell.showCanvas`: beside the tile in focus, keyboard stays there. An
   address with no canvas on the host makes one, so a saved layout reopens.
+- **A canvas runs while hidden.** WebKit suspends a web view's JavaScript
+  about 8 s after its window goes out of view (another workspace, or
+  another app in front): `WKPreferences.inactiveSchedulingPolicy`, default
+  `.suspend`. A suspended canvas keeps its link but never answers, so
+  `canvasEval` says `no answer after Ns` and the model makes one canvas
+  after another. The canvas tile sets `.none` (`TileWebView.runsWhileHidden`).
+  Page tiles keep the default. A check for it must leave the app alone
+  while it waits: opening a tile, a focus change or a snapshot wakes the
+  page for a moment.
 - **Snapshot**: the tile answers `canvas-snapshot` with
   `WKWebView.takeSnapshot` (at most 1200 pt wide). Off screen it answers an
   error and the host asks the page, which can copy only its `<canvas>`

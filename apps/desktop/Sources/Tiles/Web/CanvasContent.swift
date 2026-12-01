@@ -9,7 +9,9 @@ import WebKit
 /// code, the link that evals in it. The tile only shows the page, locked down
 /// by `CanvasLockdown`, and answers the host's `canvas-snapshot` frames with
 /// a screenshot of the web view. An address with no canvas on the host makes
-/// one, so a saved layout opens again after the host forgot it.
+/// one, so a saved layout opens again after the host forgot it. The page
+/// keeps running while the tile is out of view: its assistant draws on it
+/// from a chat on another workspace, or while another app is in front.
 @MainActor
 final class CanvasContent: WorkbenchContent {
     static let kind = TileKind(id: "luca-canvas", label: "Canvas", glyph: "paintbrush.pointed") { uri, _ in
@@ -162,7 +164,7 @@ struct CanvasTileView: View {
         VStack(spacing: 0) {
             header
             if let url = model.url, let rules = model.ruleList {
-                HostedWebView(url: url, reloadTick: model.reloadTick, host: model.web, ruleList: rules, frameRule: { [extra = model.allowPatterns] in CanvasLockdown.allows($0, extra: extra) })
+                HostedWebView(url: url, reloadTick: model.reloadTick, host: model.web, ruleList: rules, frameRule: { [extra = model.allowPatterns] in CanvasLockdown.allows($0, extra: extra) }, runsWhileHidden: true)
             } else {
                 waiting
             }

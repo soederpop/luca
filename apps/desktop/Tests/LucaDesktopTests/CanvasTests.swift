@@ -3,6 +3,15 @@ import WebKit
 @testable import LucaDesktop
 
 final class CanvasTests: XCTestCase {
+    /// A canvas answers its host while its tile is out of view. With WebKit's
+    /// default (.suspend) the page stops running a few seconds after its
+    /// window is hidden, the model's canvasEval times out, and it makes
+    /// another canvas.
+    func testCanvasPageKeepsRunningWhileHidden() {
+        XCTAssertEqual(TileWebView.schedulingPolicy(runsWhileHidden: true), .none)
+        XCTAssertEqual(TileWebView.schedulingPolicy(runsWhileHidden: false), .suspend)
+    }
+
     func testLockdownLetsLocalTailnetAndUnpkgThrough() {
         let allowed = [
             "http://127.0.0.1:49500/canvas/demo/?key=x",
