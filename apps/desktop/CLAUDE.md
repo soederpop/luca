@@ -1019,6 +1019,63 @@ A scripted chat with no model (`src/workbench/guide.ts`, tests in
   handoff to lucaArchitect).
 - `LUCA_GUIDE_DELAY_MS` is the pause per streamed word (14; tests use 0).
 
+## Manuals
+
+An instruction booklet for something a person builds with Luca
+(`src/workbench/manual.ts`, the page in `manual-page.ts`, tests in
+`workbench-manual.test.ts`). Authoring: `docs/writing-manuals.md`. The
+first one is `assistants/lucaArchitect/manuals/todo-api.md`.
+
+- **A manual is one markdown file**, read with contentbase's `parse`:
+  frontmatter, a `## Pieces` table (name, kind, `col,row` slot, width), then
+  one `## Step N: title` section per page with its caption, `Adds:`,
+  `Connects:`, `### Prompt` and `### Done when`. Folders are searched as
+  for guides, with `manuals` for `guides` (`LUCA_WORKBENCH_MANUALS` adds
+  some). A file that breaks a rule is listed under `errors`, never half
+  loaded.
+- **Two features**, registered when the workbench loads: `manuals` (one per
+  host: the files, the assistants, the canvas events) and `manualSession`
+  (one per conversation, `manuals.session(manualId, conversationId)`: the
+  place, the tools, the booklet's canvas).
+- **To the app it is the assistant `manual:<id>`**, a factory registered on
+  `assistantsManager`. So `:chat manual:<id>`, the picker, and
+  `luca://<project>/chat/new?assistant=manual:<id>` open it, and the chat
+  tile needs nothing new. `GET /assistants` lists it with a description
+  (`manuals.decorate`). No Swift code knows about manuals.
+- **The follower does not build.** Its only tools are `manualStatus`,
+  `buildStep`, `goToStep` and `turnToPage` (`ChatSessions.sessionTools`; a
+  coding agent gets them over `/mcp/chat/<token>`). The booklet with the
+  place marked is the system prompt extension `manual`, rewritten on every
+  change. `buildStep` sends the step's prompt (`stepPrompt`) to one
+  `lucaArchitect` instance per conversation, whose own saved conversation
+  is `manual-<id>-<conversationId>`: the raw build is readable there. The
+  architect ends with `RESULT: built` or `RESULT: blocked: <why>`
+  (`readReport`); blocked or a thrown error leaves the step current and
+  `failed`, a stop leaves it `pending`. `POST /chat/stop` aborts the
+  architect too.
+- **Two kinds of state.** The place (current step, each step's status, the
+  reports) is the session's observable state, saved in the history
+  diskCache as `workbench-manual:<manual>:<conversation>`. The page the
+  reader looks at lives in the page; the page reports it
+  (`emit('manual', {viewing})`) and the host only moves it for `turnToPage`
+  and `goToStep` (the `turn` counter). A reader who paged ahead stays there
+  while a step builds; "Go to current step" brings them back.
+- **The picture** is one Excalidraw scene (view mode, its UI hidden) on the
+  canvas `m-<id>-<hash of the conversation>`, made once with every piece at
+  its slot. A page is a set of offsets: a piece not placed yet sits in the
+  tray, and a page turn moves bricks between tray and slot with
+  `updateScene` per frame, then fades the arrows in. Excalidraw gives
+  skeletons new ids, so each one carries its name in `customData.m`. The
+  zoom is set once for tray and model together, so no page jumps. On a
+  board narrower than 3:2 the tray lies over the model.
+- **The build button** is `emit('manual', {build: true})`; `manuals` emits
+  `buildRequested` and the host sends its `text` to the chat as the
+  person's message. Drawn with `keep: false`, redrawn on `pageReady`.
+- Routes: `GET /manuals` (`manuals`, `errors`, `folders`),
+  `GET /manuals/<id>?conversationId=` (the manual, and `place`).
+- Not built: a manuals tile or `:manual` verb, a theme switch on an open
+  booklet (reload it with `r`), and undo of a built step's files.
+
 ## Zoom
 
 `Cmd-=`, `Cmd--` and `Cmd-0` (`tile.zoom.in|out|reset`, scope `global`, so

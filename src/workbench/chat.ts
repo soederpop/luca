@@ -433,6 +433,12 @@ export class ChatSessions {
 	editor?: { brief(name: string, self: boolean): Promise<string>; tools(name: string): ToolBundle }
 	/** The inspector: a chat about a helper gets its brief (docs, source, how to work). */
 	helperBrief?: (registry: string, id: string) => Promise<string>
+	/**
+	 * Host tools one assistant's chats get, beyond the canvas tools every chat
+	 * has (a manual's assistant gets its step tools). A coding agent reaches
+	 * them over its MCP route. The bundle's `setup` runs on the instance either way.
+	 */
+	sessionTools?: (assistant: string, conversationId: string) => ToolBundle | null
 	/** Computer use (cua-driver): the machine switch and each chat's connection. */
 	computer?: ComputerUse
 	readonly extensionsIndex: ChatExtensions
@@ -600,9 +606,13 @@ export class ChatSessions {
 			if (this.extraTools) {
 				try { instance.use(this.extraTools(conversationId)) } catch (err: any) { console.error(`[workbench] could not give ${name} the host's tools: ${err?.message}`) }
 			}
+			let own: ToolBundle | null = null
+			try { own = this.sessionTools?.(name, conversationId) ?? null } catch (err: any) { console.error(`[workbench] could not make ${name}'s own host tools: ${err?.message}`) }
 			const support = mergeBundles(
 				linked ? this.extensionsIndex.supportTools(linked, this.supportHost()) : null,
 				building ? this.editor!.tools(building.assistant) : null,
+				// Without its setup: that runs once below, for a coding agent too.
+				own ? { schemas: own.schemas, handlers: own.handlers } : null,
 			)
 			const agent = this.isAgent(instance)
 			const token = String(this.container.utils.uuid()).replace(/-/g, '')
@@ -611,6 +621,9 @@ export class ChatSessions {
 			const agentComputer = agent && store.computerUse && this.computer && !computerBlocked ? this.computer.agentServers() : {}
 			this.giveAgentServers(instance, agent ? token : null, conversationId, agentComputer)
 			if (support && !agent) instance.use(support)
+			if (own?.setup) {
+				try { own.setup(instance) } catch (err: any) { console.error(`[workbench] could not set ${name}'s own host tools up: ${err?.message}`) }
+			}
 			if (linked) instance.addSystemPromptExtension('workbenchTechSupport', ChatExtensions.brief(linked))
 			if (building) {
 				try { instance.addSystemPromptExtension('workbenchAssistantEditor', await this.editor!.brief(building.assistant, building.assistant === name)) }
