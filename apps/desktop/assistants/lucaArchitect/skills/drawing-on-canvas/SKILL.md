@@ -108,7 +108,7 @@ The page loads the Luca Desktop kit. Its ground, text and font already follow th
 
 - **Every tool answer has `stage`**: `{ width, height, scheme, theme }`, the stage in CSS px and the theme's name. Lay out from it.
 - **`tokens` comes with the first answer after you get a new theme**: every `--al-*` value (`--al-ground`, `--al-surface`, `--al-text`, `--al-text-muted`, `--al-accent`, `--al-good`, `--al-warn`, `--al-bad`, `--al-hue-1` to `--al-hue-8`, the type scale `--al-text-xs` to `--al-text-3xl`, `--al-font-sans`, `--al-font-mono`).
-- **A user message can start with `<canvas-update>`.** The host puts it there when your canvas changed size or theme since your last turn. It is not the person's words. Redraw what depends on it before you answer, and do not mention the note.
+- **A user message can hold a `<canvas-update>` block.** It may come after a recalled-memories block. The host puts it there when your canvas changed size or theme since your last turn. It is not the person's words. Redraw what depends on it before you answer, and do not mention the note.
 
 Two rules:
 

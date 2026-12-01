@@ -129,12 +129,17 @@ export function canvasNote(lines: string[]): string | null {
 	return [CANVAS_NOTE_OPEN, ...lines, CANVAS_NOTE_CLOSE].join('\n')
 }
 
-/** A user message without the canvas note the host put before it. Pure. */
+// A note on its own lines, as canvasNote() writes it, with the blank line after it.
+const CANVAS_NOTE_BLOCK = new RegExp(`(^|\\n)${CANVAS_NOTE_OPEN}\\n[\\s\\S]*?\\n${CANVAS_NOTE_CLOSE}(?:\\n\\s*|$)`, 'g')
+
+/**
+ * A user message without the canvas note the host put in it. The note is
+ * not always first: other beforeAsk interceptors (memory's recalled-memories
+ * block) can put text in front of it. Pure.
+ */
 export function stripCanvasNote(text: string): string {
-	if (typeof text !== 'string' || !text.startsWith(CANVAS_NOTE_OPEN)) return text
-	const end = text.indexOf(CANVAS_NOTE_CLOSE)
-	if (end < 0) return text
-	return text.slice(end + CANVAS_NOTE_CLOSE.length).replace(/^\s+/, '')
+	if (typeof text !== 'string' || !text.includes(CANVAS_NOTE_OPEN)) return text
+	return text.replace(CANVAS_NOTE_BLOCK, '$1')
 }
 
 type Pending = { resolve: (value: any) => void; timer: ReturnType<typeof setTimeout> }

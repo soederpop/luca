@@ -132,6 +132,21 @@ describe('canvas theme and stage', () => {
 		expect(messagesView([{ role: 'user', content: `${note}\n\nmake it blue` }])[0]!.text).toBe('make it blue')
 	})
 
+	it('strips the canvas note when another block comes before it', () => {
+		const note = canvasNote(['Canvas "a" (id a) is now 10×10 CSS px.'])!
+		const recalled = '<recalled-memories>\n- [1] facts: likes blue\n</recalled-memories>'
+		// memory's beforeAsk interceptor prepends its block in front of the note
+		expect(stripCanvasNote(`${recalled}\n\n${note}\n\nmake it blue`)).toBe(`${recalled}\n\nmake it blue`)
+		expect(messagesView([{ role: 'user', content: `${recalled}\n\n${note}\n\nhi` }])[0]!.text).toBe(`${recalled}\n\nhi`)
+		// a note with nothing after it
+		expect(stripCanvasNote(note)).toBe('')
+	})
+
+	it('leaves a user message that only mentions the tag alone', () => {
+		const text = 'what does <canvas-update> mean?'
+		expect(stripCanvasNote(text)).toBe(text)
+	})
+
 	it('tells a chat what changed since it last heard, once', async () => {
 		const files = new Map<string, any>()
 		const fake: any = {
