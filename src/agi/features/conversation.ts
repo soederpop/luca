@@ -79,6 +79,8 @@ export const ConversationOptionsSchema = FeatureOptionsSchema.extend({
 	/** Maximum provider/tool turns before the generic (non-OpenAI) transport loop aborts. */
 	/** Optional ceiling on tool-calling turns per ask(), for every provider loop. Default 0 = no cap; the caller owns the budget. Any value <= 0 disables the ceiling. When set and the model still wants tools at the ceiling, the turn fails with ToolLoopLimitError instead of spinning. */
 	maxToolTurns: z.number().optional().describe('Ceiling on tool-calling turns per ask(). Default 0 = unlimited; any value <= 0 disables the cap. Hitting a positive ceiling fails the turn with ToolLoopLimitError'),
+	/** Largest tool result, in characters, that enters the message history. A longer result is cut to this length and ends with a notice that tells the model the full size. Default 100000; any value <= 0 disables the cap. */
+	maxToolResultChars: z.number().optional().describe('Largest tool result, in characters, that enters the message history. A longer result is cut and ends with a notice that gives the full size. Default 100000; any value <= 0 disables the cap'),
 	/** Tags for categorizing and searching this conversation */
 	tags: z.array(z.string()).optional().describe('Tags for categorizing and searching this conversation'),
 	/** Arbitrary metadata to attach to this conversation */
@@ -239,6 +241,7 @@ export const ConversationEventsSchema = FeatureEventsSchema.extend({
 	toolResult: z.tuple([z.string().describe('Tool name'), z.string().describe('Serialized result'), z.string().optional().describe('Tool call id from the provider')]).describe('Fired after a tool handler returns successfully'),
 	toolError: z.tuple([z.string().describe('Tool name'), z.any().describe('Error object or message'), z.string().optional().describe('Tool call id from the provider')]).describe('Fired when a tool handler throws or the tool is unknown'),
 	toolCallsEnd: z.tuple([]).describe('Fired after all tool calls in a turn have been executed'),
+	toolResultTruncated: z.tuple([z.string().describe('Tool name'), z.number().describe('Full result length in characters'), z.number().describe('The maxToolResultChars limit that applied')]).describe('Fired when a tool result is longer than maxToolResultChars and is cut before it enters the history'),
 	toolImages: z.tuple([z.string().describe('Tool name'), z.number().describe('Number of image parts queued')]).describe('Fired when a tool result carries images that will be injected as a user message before the next model turn'),
 	steerQueued: z.tuple([z.any().describe('The steer content (string or ContentPart[])')]).describe('Fired when steer() accepts content for injection into the in-flight turn'),
 	steered: z.tuple([z.any().describe('The steer content (string or ContentPart[])')]).describe('Fired when a queued steer is injected into history as a user message — between tool calls, or as a follow-up turn when the model stopped calling tools first'),
@@ -1414,6 +1417,29 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 		return limit > 0 ? limit : 0
 	}
 
+	/**
+	 * The largest tool result, in characters, that enters the message history.
+	 * Default 100000 (about 25k tokens). 0 means no cap.
+	 */
+	get maxToolResultChars(): number {
+		const limit = this.options.maxToolResultChars ?? DEFAULT_MAX_TOOL_RESULT_CHARS
+		return limit > 0 ? limit : 0
+	}
+
+	/**
+	 * Cut a serialized tool result to maxToolResultChars. One oversized result
+	 * (a grep that hits megabyte-long JSONL lines, a cat of a log) would
+	 * otherwise fill the context window and stay in saved history. The notice
+	 * tells the model the result is partial, so it can narrow the call.
+	 */
+	private capToolResult(toolName: string, result: string): string {
+		const max = this.maxToolResultChars
+		// JSON.stringify(undefined) is undefined: a tool that returns nothing has nothing to cut
+		if (!max || typeof result !== 'string' || result.length <= max) return result
+		this.emit('toolResultTruncated', toolName, result.length, max)
+		return `${result.slice(0, max)}\n\n[${toolName} result truncated: showing the first ${max} of ${result.length} characters. Narrow the call (a tighter pattern, a smaller path, a line range) to see the rest.]`
+	}
+
 	/** Returns the first system/developer text message to use as Responses instructions. */
 	private get responsesInstructions(): string | undefined {
 		for (const message of this.messages) {
@@ -2088,14 +2114,17 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	 * extension). A path that can't be read is skipped, with the failure noted
 	 * in the serialized result so the model knows the image is missing.
 	 *
+	 * A result longer than `maxToolResultChars` is cut to that length and ends
+	 * with a notice that gives the full size.
+	 *
 	 * @param toolName - The tool whose output is being serialized
 	 * @param output - The raw return value from the tool handler
 	 * @returns The string to place in the tool-role message
 	 */
 	serializeToolResult(toolName: string, output: any): string {
-		if (typeof output === 'string') return output
+		if (typeof output === 'string') return this.capToolResult(toolName, output)
 		if (!output || typeof output !== 'object' || Array.isArray(output) || !Array.isArray(output.images)) {
-			return JSON.stringify(output)
+			return this.capToolResult(toolName, JSON.stringify(output))
 		}
 
 		const { images, ...rest } = output as { images: any[] }
@@ -2116,11 +2145,11 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 			this.emit('toolImages', toolName, parts.length)
 		}
 
-		return JSON.stringify({
+		return this.capToolResult(toolName, JSON.stringify({
 			...rest,
 			...(parts.length ? { images: `[${parts.length} image(s) attached — they follow in the next user message]` } : {}),
 			...(failures.length ? { imageErrors: failures } : {}),
-		})
+		}))
 	}
 
 	/** Inline a file path as a base64 data URL; pass data:/http(s) URLs through untouched. */
@@ -2770,3 +2799,6 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 }
 
 export default Conversation
+/** Default for maxToolResultChars: about 25k tokens, far above a normal tool result. */
+const DEFAULT_MAX_TOOL_RESULT_CHARS = 100_000
+

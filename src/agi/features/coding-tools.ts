@@ -46,7 +46,8 @@ export class CodingTools extends Feature {
 				args: z.string().describe(
 					'Arguments to pass to rg, exactly as you would on the command line. ' +
 					'Examples: "TODO --type ts", "-n "function handleAuth" src/", ' +
-					'"import.*lodash -g "*.ts" --count", "-C 3 "class User" src/models/"'
+					'"import.*lodash -g "*.ts" --count", "-C 3 "class User" src/models/". ' +
+					'Lines longer than 500 characters are cut to a preview unless you pass --max-columns.'
 				),
 				cwd: z.string().optional().describe('Working directory. Defaults to project root.'),
 			}).describe('ripgrep — fast content search across files. Supports regex, file type filtering, context lines. Use this as your primary search tool for finding code.'),
@@ -123,8 +124,17 @@ export class CodingTools extends Feature {
 		return result.stdout || '(no output)'
 	}
 
+	/**
+	 * Run ripgrep. Unless the caller sets its own column limit, lines longer
+	 * than 500 characters are cut to a preview: one line of a JSONL or minified
+	 * file can be megabytes.
+	 * @param args - Raw rg arguments and an optional working directory
+	 * @returns rg stdout, or stdout, stderr and the exit code on failure
+	 */
 	async rg(args: { args: string; cwd?: string }): Promise<string> {
-		return this._exec('rg', args.args, args.cwd)
+		const hasColumnLimit = /(^|\s)(-M\s*\d|--max-columns(=|\s))/.test(args.args)
+		const flags = hasColumnLimit ? args.args : `--max-columns=500 --max-columns-preview ${args.args}`
+		return this._exec('rg', flags, args.cwd)
 	}
 
 	async ls(args: { args?: string; cwd?: string }): Promise<string> {

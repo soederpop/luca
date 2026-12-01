@@ -119,6 +119,7 @@ export const AssistantOptionsSchema = FeatureOptionsSchema.extend({
 
 	maxTokens: z.number().optional().describe('Maximum number of output tokens per completion'),
 	maxToolTurns: z.number().optional().describe('Ceiling on tool-calling turns per ask(). Default 0 = unlimited; any value <= 0 disables the cap. Set a positive value to fail runaway turns with ToolLoopLimitError'),
+	maxToolResultChars: z.number().optional().describe('Largest tool result, in characters, that enters the conversation history. A longer result is cut and ends with a notice that gives the full size. Default 100000; any value <= 0 disables the cap'),
 
 	/** The model's total context window in tokens. Drives auto-compaction thresholds — set this to your model's real limit (e.g. 16384 for the default local llama-server) so history compacts before the request overflows. Inferred from the model name when omitted. */
 	contextWindow: z.number().optional().describe("The model's total context window in tokens. Drives auto-compaction; set to your model's real limit so history compacts before the request overflows. Inferred from the model name when omitted."),
@@ -571,6 +572,7 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 				} : {}),
 				...(this.effectiveOptions.maxTokens ? { maxTokens: this.effectiveOptions.maxTokens } : {}),
 				...(this.effectiveOptions.maxToolTurns != null ? { maxToolTurns: this.effectiveOptions.maxToolTurns } : {}),
+				...(this.effectiveOptions.maxToolResultChars != null ? { maxToolResultChars: this.effectiveOptions.maxToolResultChars } : {}),
 				...(this.effectiveOptions.contextWindow ? { contextWindow: this.effectiveOptions.contextWindow } : {}),
 				...(this.effectiveOptions.temperature != null ? { temperature: this.effectiveOptions.temperature } : {}),
 				...(this.effectiveOptions.topP != null ? { topP: this.effectiveOptions.topP } : {}),

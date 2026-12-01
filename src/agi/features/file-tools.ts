@@ -17,6 +17,18 @@ export const FileToolsOptionsSchema = FeatureOptionsSchema.extend({
 	forbid: z.array(z.union([z.string(), z.instanceof(RegExp)])).optional().describe('Patterns (strings or RegExps) that block access to any matching path.'),
 })
 
+/** Longest matched line searchFiles returns. A match is for locating text, not for reading the file. */
+const MAX_MATCH_LINE_CHARS = 500
+
+/**
+ * Cut a matched line to MAX_MATCH_LINE_CHARS. One line of a JSONL or minified
+ * file can be megabytes, and 50 of them would fill the context window.
+ */
+function clipLine(content: string): string {
+	if (content.length <= MAX_MATCH_LINE_CHARS) return content
+	return `${content.slice(0, MAX_MATCH_LINE_CHARS)} [... ${content.length - MAX_MATCH_LINE_CHARS} more characters on this line. Use readFile to see it.]`
+}
+
 /**
  * Curated file-system and code-search tools for AI assistants.
  *
@@ -78,7 +90,7 @@ export class FileTools extends Feature {
 			}).describe('List files and directories at a path. Returns arrays of file and directory names.'),
 		},
 		searchFiles: {
-			description: 'Search inside file contents for a pattern (like grep/ripgrep). Returns matching lines with file path and line number. Use this to find where code is defined, where a function is called, or any text pattern across the codebase.',
+			description: 'Search inside file contents for a pattern (like grep/ripgrep). Returns matching lines with file path and line number. Lines longer than 500 characters are cut. Use this to find where code is defined, where a function is called, or any text pattern across the codebase.',
 			schema: z.object({
 				pattern: z.string().describe('Search pattern — supports regex. Examples: "function handleAuth", "TODO|FIXME", "import.*from.*react"'),
 				path: z.string().optional().describe('Directory to search in (defaults to project root). Narrow this to avoid searching node_modules or irrelevant directories.'),
@@ -279,7 +291,7 @@ export class FileTools extends Feature {
 		return JSON.stringify(results.map(r => ({
 			file: r.file,
 			line: r.line,
-			content: r.content,
+			content: clipLine(r.content),
 		})))
 	}
 
