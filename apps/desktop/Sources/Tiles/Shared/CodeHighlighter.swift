@@ -7,7 +7,7 @@ import MarkdownEngine
 /// What a piece of code is, for coloring. The colors follow the source
 /// editor's (`editor/src/main.js`), so a block reads the same in every view.
 enum SyntaxRole: UInt8, Sendable {
-    case plain, keyword, string, number, comment, property, type, function, heading, muted, added, removed
+    case plain, keyword, string, number, comment, property, type, function, heading, muted, added, removed, strong, emphasis
 
     /// The role of a token inside these highlight.js scopes, outermost
     /// first. The innermost scope with a role wins; a dotted scope falls
@@ -27,17 +27,19 @@ enum SyntaxRole: UInt8, Sendable {
     private static let table: [String: SyntaxRole] = {
         let groups: [(SyntaxRole, [String])] = [
             (.keyword, ["keyword", "doctag", "template-tag", "selector-tag", "variable.language", "meta.keyword"]),
-            (.string, ["string", "regexp", "char.escape", "link"]),
+            (.string, ["string", "regexp", "char.escape", "code"]),
             (.number, ["number", "literal", "symbol", "bullet", "variable.constant"]),
             (.comment, ["comment", "quote"]),
-            (.property, ["attr", "attribute", "property", "selector-attr", "selector-class", "selector-id", "selector-pseudo", "variable", "template-variable"]),
+            (.property, ["attr", "attribute", "property", "selector-attr", "selector-class", "selector-id", "selector-pseudo", "variable", "template-variable", "link"]),
             (.type, ["type", "title.class", "built_in", "name", "tag"]),
             (.function, ["title", "title.function"]),
-            (.heading, ["section", "strong"]),
-            (.muted, ["meta", "operator", "punctuation", "code", "formula"]),
+            (.heading, ["section"]),
+            (.strong, ["strong"]),
+            (.emphasis, ["emphasis"]),
+            (.muted, ["meta", "operator", "punctuation", "formula"]),
             (.added, ["addition"]),
             (.removed, ["deletion"]),
-            (.plain, ["subst", "params", "emphasis", "identifier"]),
+            (.plain, ["subst", "params", "identifier"]),
         ]
         var out: [String: SyntaxRole] = [:]
         for (role, names) in groups { for name in names { out[name] = role } }
@@ -54,7 +56,9 @@ enum SyntaxRole: UInt8, Sendable {
         case .property: return p.syntax.property
         case .type: return p.syntax.type
         case .function: return p.syntax.function
-        case .heading: return p.text
+        case .heading: return p.syntax.function
+        case .strong: return p.text
+        case .emphasis: return p.textBody
         case .muted: return p.textMuted
         case .added: return p.good
         case .removed: return p.bad
@@ -173,16 +177,24 @@ final class CodeHighlighter: @unchecked Sendable {
     // highlight.js leaves most names and calls unscoped; in programming
     // languages the plain text is lexed for calls, members, operators and
     // punctuation. Data, markup and shell text is left as it is.
+    // Markdown gets two more passes, since assistants quote whole documents
+    // in a `markdown` fence: its frontmatter is colored as YAML, and a fenced
+    // block inside it takes its own language's colors.
     private static let tokenizeScript = #"""
     var __tilesCode = ["python", "javascript", "typescript", "swift", "go", "rust", "java", "kotlin",
       "c", "cpp", "csharp", "objectivec", "ruby", "php", "scala", "dart", "lua", "elixir"]
       .map(function (n) { return hljs.getLanguage(n); }).filter(Boolean);
+    // Fence names highlight.js lacks, read as the nearest grammar it has.
+    var __tilesAlias = { mdx: "markdown", dotenv: "ini", env: "ini", vue: "xml", svelte: "xml", astro: "xml", curl: "bash" };
+    var __tilesLanguage = function (name) {
+      name = String(name || "").toLowerCase();
+      if (__tilesAlias[name]) { name = __tilesAlias[name]; }
+      return hljs.getLanguage(name) ? name : null;
+    };
     var __tilesTokenize = function (code, language) {
-      if (!hljs.getLanguage(language)) { return null; }
-      var result = hljs.highlight(code, { language: language, ignoreIllegals: true });
-      var root = result._emitter && result._emitter.rootNode;
-      if (!root) { return null; }
-      var tokens = [], position = 0;
+      language = __tilesLanguage(language);
+      if (!language) { return null; }
+      var tokens = [];
       var isCode = function (n) { return __tilesCode.indexOf(hljs.getLanguage(n)) !== -1; };
       var isPlain = function (scopes) {
         for (var i = scopes.length - 1; i >= 0; i--) {
@@ -206,24 +218,72 @@ final class CodeHighlighter: @unchecked Sendable {
           tokens.push(at, m[0].length, scopes.concat([scope]).join(" "));
         }
       };
-      var walk = function (node, scopes, lexes) {
+      var textOf = function (node) {
+        var out = "";
         for (var i = 0; i < node.children.length; i++) {
-          var child = node.children[i];
-          if (typeof child === "string") {
-            if (child.length > 0) {
-              if (scopes.length > 0) { tokens.push(position, child.length, scopes.join(" ")); }
-              if (lexes && isPlain(scopes)) { lex(child, position, scopes); }
-            }
-            position += child.length;
-          } else if (child.scope && child.scope.indexOf("language:") === 0) {
-            walk(child, scopes, isCode(child.scope.slice(9)));
-          } else {
-            walk(child, child.scope ? scopes.concat([child.scope]) : scopes, lexes);
+          out += typeof node.children[i] === "string" ? node.children[i] : textOf(node.children[i]);
+        }
+        return out;
+      };
+      // A fenced block inside markdown: the fence lines are quiet and the body
+      // takes its own language's colors. False when `text` is not a fence.
+      var fence = /^(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)(\n?[ \t]*\1[`~]*[ \t]*)$/;
+      var fenced = function (text, start, depth) {
+        var m = fence.exec(text);
+        if (!m) { return false; }
+        var open = m[1].length + m[2].length + 1;
+        tokens.push(start, open, "meta");
+        tokens.push(start + open + m[3].length, m[4].length, "meta");
+        var inner = __tilesLanguage(m[2].trim().split(/\s+/)[0]);
+        if (inner && m[3].length > 0 && depth < 3) { run(m[3], inner, start + open, depth + 1); }
+        return true;
+      };
+      // Highlights `text`, which sits at `base` in `code`. Returns false when
+      // highlight.js built no tree for it.
+      var run = function (text, name, base, depth) {
+        var markdown = hljs.getLanguage(name) === hljs.getLanguage("markdown");
+        if (markdown) {
+          // highlight.js reads a frontmatter's last line as a heading. Cut the
+          // frontmatter off and color it as YAML.
+          var front = /^---[ \t]*\n([\s\S]*?\n)?---[ \t]*(\n|$)/.exec(text);
+          if (front) {
+            var body = front[1] || "";
+            tokens.push(base, 3, "meta");
+            tokens.push(base + front[0].length - front[2].length - 3, 3, "meta");
+            if (body) { run(body, "yaml", base + text.indexOf("\n") + 1, depth + 1); }
+            base += front[0].length;
+            text = text.slice(front[0].length);
           }
         }
+        var result = hljs.highlight(text, { language: name, ignoreIllegals: true });
+        var root = result._emitter && result._emitter.rootNode;
+        if (!root) { return false; }
+        var position = base;
+        var walk = function (node, scopes, lexes) {
+          for (var i = 0; i < node.children.length; i++) {
+            var child = node.children[i];
+            if (typeof child === "string") {
+              if (child.length > 0) {
+                if (scopes.length > 0) { tokens.push(position, child.length, scopes.join(" ")); }
+                if (lexes && isPlain(scopes)) { lex(child, position, scopes); }
+              }
+              position += child.length;
+            } else if (child.scope && child.scope.indexOf("language:") === 0) {
+              walk(child, scopes, isCode(child.scope.slice(9)));
+            } else if (markdown && child.scope === "code") {
+              var block = textOf(child);
+              if (!fenced(block, position, depth)) { tokens.push(position, block.length, scopes.concat(["code"]).join(" ")); }
+              position += block.length;
+            } else {
+              walk(child, child.scope ? scopes.concat([child.scope]) : scopes, lexes);
+            }
+          }
+        };
+        walk(root, [], isCode(result.language || name));
+        return position - base === text.length;
       };
-      walk(root, [], isCode(result.language || language));
-      return JSON.stringify({ length: position, tokens: tokens });
+      if (!run(code, language, 0, 0)) { return null; }
+      return JSON.stringify({ length: code.length, tokens: tokens });
     };
     """#
 }
@@ -242,8 +302,8 @@ struct TilesCodeSyntaxHighlighter: CodeSyntaxHighlighter {
         for run in runs {
             var piece = AttributedString(source.substring(with: run.range))
             piece.foregroundColor = run.role.kitColor(palette).color
-            if run.role == .comment { piece.inlinePresentationIntent = .emphasized }
-            if run.role == .heading { piece.inlinePresentationIntent = .stronglyEmphasized }
+            if run.role == .comment || run.role == .emphasis { piece.inlinePresentationIntent = .emphasized }
+            if run.role == .heading || run.role == .strong { piece.inlinePresentationIntent = .stronglyEmphasized }
             out.append(piece)
         }
         return Text(out)

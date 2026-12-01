@@ -287,6 +287,36 @@ final class DocsAndChatTests: XCTestCase {
         XCTAssertEqual(t.live?.reasoning, "r")
     }
 
+    func testTheMessageBoxHeightFollowsADragAndTheBoxCommand() {
+        let size: CGFloat = 16
+        let line = ChatMessageBox.lineHeight(textSize: size)
+        XCTAssertGreaterThan(line, size)
+        // A drag up makes the box taller, by the points dragged.
+        XCTAssertEqual(ChatMessageBox.height(start: 100, drag: -80, tile: 800, textSize: size), 180)
+        // Never more than its share of the tile: the transcript stays in view.
+        XCTAssertEqual(ChatMessageBox.height(start: 100, drag: -900, tile: 800, textSize: size), 480)
+        // Dragged down to under two lines, the box is automatic again.
+        XCTAssertEqual(ChatMessageBox.height(start: 100, drag: 90, tile: 800, textSize: size), 0)
+
+        // A kept height is cut for a small tile; 0 stays automatic.
+        XCTAssertEqual(ChatMessageBox.shown(height: 500, tile: 400), 240)
+        XCTAssertEqual(ChatMessageBox.shown(height: 500, tile: 0), 500)
+        XCTAssertEqual(ChatMessageBox.shown(height: 0, tile: 400), 0)
+
+        // The text scrolls after what fits, and never sooner than in the automatic box.
+        XCTAssertEqual(ChatMessageBox.maxLines(height: 0, textSize: size), ChatMessageBox.autoLines)
+        XCTAssertEqual(ChatMessageBox.maxLines(height: line * 3, textSize: size), ChatMessageBox.autoLines)
+        XCTAssertEqual(ChatMessageBox.maxLines(height: line * 24, textSize: size), 24)
+
+        // :box takes lines or auto.
+        XCTAssertEqual(ChatMessageBox.height(typed: "auto", textSize: size), 0)
+        XCTAssertEqual(ChatMessageBox.height(typed: "1", textSize: size), 0)
+        XCTAssertEqual(ChatMessageBox.height(typed: " 12 ", textSize: size), (line * 12).rounded(.up))
+        XCTAssertNil(ChatMessageBox.height(typed: "tall", textSize: size))
+        XCTAssertNil(ChatMessageBox.height(typed: "0", textSize: size))
+        XCTAssertNotNil(CommandCatalog.verbs(kind: "luca-chat").first { $0.verb.name == "box" })
+    }
+
     func testTheDocsAndChatKeysAreInTheDefaultKeymap() {
         let map = Keymap.merged(defaults: DefaultKeymap.file, user: nil)
         let byKind: [String: [String]] = [

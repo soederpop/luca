@@ -38,6 +38,32 @@ final class CodeHighlighterTests: XCTestCase {
         XCTAssertEqual(found.first { $0.0 == "3" }?.1, .number)
     }
 
+    /// Assistants quote whole documents in a `markdown` fence.
+    func testMarkdownColorsItsFrontmatterHeadingsAndInnerFences() throws {
+        let code = "---\ntitle: Hello\n---\n\n# Plan\n\nSome *soft* and **loud** with `fs` and a [link](https://x.dev).\n\n```ts\nconst n = 1\n```\n\n```\ntree\n```\n"
+        let found = try XCTUnwrap(roles(code, "markdown"))
+        XCTAssertEqual(found.map(\.0).joined(), code)
+        func role(_ text: String) -> SyntaxRole? { found.first { $0.0 == text }?.1 }
+        // The frontmatter is YAML, and its last line is no heading.
+        XCTAssertEqual(role("title:"), .property)
+        XCTAssertEqual(role("Hello"), .string)
+        XCTAssertEqual(role("# Plan"), .heading)
+        XCTAssertEqual(role("*soft*"), .emphasis)
+        XCTAssertEqual(role("**loud**"), .strong)
+        XCTAssertEqual(role("`fs`"), .string)
+        XCTAssertEqual(role("https://x.dev"), .property)
+        // A fence inside takes its own language; the fence lines are quiet.
+        XCTAssertEqual(role("const"), .keyword)
+        XCTAssertEqual(role("```ts\n"), .muted)
+        // One with no language stays plain.
+        XCTAssertEqual(role("tree"), .plain)
+    }
+
+    func testFenceNamesHighlightJsLacksUseTheNearestGrammar() throws {
+        XCTAssertEqual(try XCTUnwrap(roles("# Title\n", "mdx")).first?.1, .heading)
+        XCTAssertEqual(try XCTUnwrap(roles("KEY=1\n", "dotenv")).first?.1, .property)
+    }
+
     func testNoLanguageMeansNoGuess() {
         XCTAssertNil(roles("├── docs\n└── src\n", nil))
         XCTAssertNil(roles("anything", ""))

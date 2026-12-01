@@ -6,8 +6,10 @@ import AppKit
 /// device flags (Mod is left Option).
 ///
 /// Tokens are separated by `|`: a key in keymap syntax (`Mod-h`, `Space`,
-/// `G`, `?`), `type:<text>`, `wait:<seconds>`, `shot:<name>`, and `quit`,
-/// which quits the app the normal way (hosts stop, state saves).
+/// `G`, `?`), `type:<text>`, `wait:<seconds>`, `shot:<name>`,
+/// `drag:<x>,<y>,<dx>,<dy>` (a mouse drag in the focused tile's window, in
+/// points from its top left), and `quit`, which quits the app the normal
+/// way (hosts stop, state saves).
 /// Example: `LUCA_DESKTOP_DEBUG_KEYS='Space|Space|wait:1|type:registry|Enter'`.
 @MainActor
 enum DebugKeys {
@@ -27,6 +29,10 @@ enum DebugKeys {
                 }
                 if token.hasPrefix("shot:") {
                     snapshot(String(token.dropFirst(5)))
+                    continue
+                }
+                if token.hasPrefix("drag:") {
+                    await drag(String(token.dropFirst(5)))
                     continue
                 }
                 if token.hasPrefix("type:"), AppFocus.quiet, PaletteController.shared.isActive {
@@ -60,6 +66,35 @@ enum DebugKeys {
                 try? await Task.sleep(for: .milliseconds(200))
             }
         }
+    }
+
+    /// `drag:<x>,<y>,<dx>,<dy>`: press the left button at (x, y) in the
+    /// focused tile's window, move by (dx, dy) in ten steps, release. Points
+    /// from the window's top left. The window gets real mouse events, so a
+    /// SwiftUI gesture sees them. A quiet run's window is never key: there
+    /// the gesture's view needs `allowsWindowActivationEvents(true)`.
+    private static func drag(_ spec: String) async {
+        let n = spec.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard n.count == 4, let window = Shell.shared.focusedTile?.controller?.window else {
+            AppLogger.error("Debug keys: can't drag '\(spec)'")
+            return
+        }
+        func post(_ type: NSEvent.EventType, _ part: Double) {
+            let at = NSPoint(x: n[0] + n[2] * part, y: window.frame.height - (n[1] + n[3] * part))
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            ) else { return }
+            window.sendEvent(event)
+        }
+        post(.leftMouseDown, 0)
+        try? await Task.sleep(for: .milliseconds(60))
+        for step in 1...10 {
+            post(.leftMouseDragged, Double(step) / 10)
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        post(.leftMouseUp, 1)
+        try? await Task.sleep(for: .milliseconds(150))
     }
 
     /// `shot:<name>`: the app's visible windows, drawn where they are on the

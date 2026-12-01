@@ -473,6 +473,13 @@ final class WorkbenchChatContent: WorkbenchContent {
             case "off": voiceOff()
             default: Shell.shared.flash("Usage: voice [on|off]")
             }
+        case "box":
+            let size = KitTokens.TypeScale.md * ZoomSettings.shared.level(.chats)
+            guard let height = ChatMessageBox.height(typed: rest, textSize: size) else {
+                Shell.shared.flash("Usage: box <lines | auto>"); return true
+            }
+            Self.prefs.set(Double(height), forKey: ChatMessageBox.key)
+            Shell.shared.flash(height == 0 ? "The message box grows with the text" : "The message box is \(rest.trimmingCharacters(in: .whitespaces)) lines tall in every chat")
         case "computer-use", "computer":
             switch rest {
             case "": toggleComputerUse()
@@ -507,8 +514,17 @@ struct LucaChatView: View {
     @State private var anchorY: CGFloat?
     @State private var turnEndY: CGFloat?
     @State private var viewportHeight: CGFloat = 0
+    /// The message box's height, the same in every chat (`ChatMessageBox`).
+    /// 0 is automatic: the box grows with the text.
+    @AppStorage(ChatMessageBox.key, store: WorkbenchChatContent.prefs) private var boxHeight: Double = 0
+    @State private var tileHeight: CGFloat = 0
+    /// The message field's own height now, where a drag from automatic starts.
+    @State private var fieldHeight: CGFloat = 0
+    @State private var boxDragStart: CGFloat?
+    @State private var overBoxHandle = false
 
     private var p: KitPalette { Theme.palette }
+    private var messageTextSize: CGFloat { KitTokens.TypeScale.md * zoom.level(.chats) }
 
     private static let liveUserId = "live-user"
 
@@ -657,6 +673,7 @@ struct LucaChatView: View {
             input
         }
         .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tileHeight = $0 }
         .modifier(ToolHistorySide(model: model))
         .background(p.surface.color)
         .onChange(of: model.inputTick) { _, _ in inputFocused = true }
@@ -746,7 +763,36 @@ struct LucaChatView: View {
         }
         .padding(.horizontal, KitTokens.Space.s7)
         .padding(.vertical, KitTokens.Space.s6)
-        .overlay(alignment: .top) { Rectangle().fill(p.border.color).frame(height: 1) }
+        .overlay(alignment: .top) { boxHandle }
+    }
+
+    /// The rule over the message box. A drag sets the box's height; a
+    /// double click gives it back to the text.
+    private var boxHandle: some View {
+        let live = overBoxHandle || boxDragStart != nil
+        return Rectangle()
+            .fill(live ? p.accent.color.opacity(0.7) : p.border.color)
+            .frame(height: live ? 2 : 1)
+            .frame(maxWidth: .infinity)
+            .frame(height: 9)
+            .contentShape(Rectangle())
+            // The rule sits on the box's top edge; the hit area is 4 points each side of it.
+            .offset(y: -4)
+            .pointerStyle(.rowResize)
+            .onHover { overBoxHandle = $0 }
+            // Global space: the handle moves with the box it resizes.
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .onChanged { drag in
+                    let start = boxDragStart ?? max(ChatMessageBox.shown(height: boxHeight, tile: tileHeight), fieldHeight)
+                    boxDragStart = start
+                    boxHeight = ChatMessageBox.height(start: start, drag: drag.translation.height, tile: tileHeight, textSize: messageTextSize)
+                }
+                .onEnded { _ in boxDragStart = nil })
+            .onTapGesture(count: 2) { boxHeight = 0 }
+            // A drag that starts on a tile out of focus resizes at once,
+            // instead of only giving the tile the keyboard.
+            .allowsWindowActivationEvents(true)
+            .help("Drag to change the message box's height. Double-click and it grows with the text again.")
     }
 
     /// A message waiting for the reply to end. "send now" stops the reply so
@@ -798,19 +844,25 @@ struct LucaChatView: View {
     }
 
     private var composer: some View {
-        TextField(placeholder, text: $model.draft, axis: .vertical)
+        let box = ChatMessageBox.shown(height: boxHeight, tile: tileHeight)
+        return TextField(placeholder, text: $model.draft, axis: .vertical)
             .textFieldStyle(.plain)
-            .font(WorkbenchStyle.ui(KitTokens.TypeScale.md * zoom.level(.chats)))
+            .font(WorkbenchStyle.ui(messageTextSize))
             .foregroundStyle(p.text.color)
-            .lineLimit(1...10)
+            .lineLimit(1...ChatMessageBox.maxLines(height: box, textSize: messageTextSize))
             // A vertical TextField only wraps when its width is pinned; without
             // this it grows sideways when the tile is narrow (a canvas beside it).
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .focused($inputFocused)
             .onSubmit { model.submit() }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldHeight = $0 }
             .keyBadge("lucaChat.input")
             .hintTarget("lucaChat.input", in: model.hints) { _ = model.perform("lucaChat.input") }
+            // A height the user set: the field stays at the top, and a click
+            // in the room under it still gives it the keyboard.
+            .frame(minHeight: box > 0 ? box : nil, alignment: .topLeading)
+            .background { Color.clear.contentShape(Rectangle()).onTapGesture { inputFocused = true } }
             .padding(.horizontal, KitTokens.Space.s6)
             .padding(.vertical, KitTokens.Space.s5)
             .background(RoundedRectangle(cornerRadius: KitTokens.Radius.lg).fill(p.inset.color))

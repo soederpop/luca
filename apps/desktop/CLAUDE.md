@@ -555,6 +555,13 @@ path outside the receiving project (or the plugins folder, for a link).
   file in Downloads), `, X` clear, `, D` delete. A chip in a strong tint is
   this chat's own choice. Thinking is streamed only: the host never saves
   it, so a reopened chat has none for old turns.
+- **The message box** grows with the text up to 10 lines. A drag of the
+  rule over it sets a height it keeps (never more than 60% of the tile); a
+  double click on the rule, or a drag down to under two lines, makes it
+  automatic again. `:box <lines | auto>` does the same from the command
+  line. One height for every chat, in the app's defaults (`ChatMessageBox`,
+  pure, `WorkbenchChatMessageBox.swift`). `Shift-Return` adds a line (the
+  shell inserts it: SwiftUI's field would send).
 - Not there yet (the host has no such thing): access mode, project mode,
   presets, skills, handoff, questions, the send queue, attachments, save
   to docs.
@@ -1252,6 +1259,11 @@ desktop sdk` writes the files; `luca/web/desktop` exports them.
   (`Tiles/Doc/MarkdownTheme.swift`): the kit theme plus code colors from
   `CodeHighlighter` (highlight.js in JavaScriptCore, `Resources/highlight.min.js`,
   pinned). Roles and colors match the source editor's; change them together.
+  A fence with no language stays plain: it is most often a tree or a
+  diagram. A `markdown` fence gets more than highlight.js gives: its
+  frontmatter is colored as YAML and a fenced block inside it in its own
+  language (the tokenizer script in `CodeHighlighter`). `mdx`, `dotenv`,
+  `env`, `vue`, `svelte`, `astro` and `curl` use the nearest grammar.
 - The source editor page is `Resources/source-editor.html`, a prebuilt
   single file kept here. `build-app.sh` copies it and highlight.js into `Contents/Resources`.
   `:set vim` / `:set novim` is kept in the app's defaults.
@@ -1354,7 +1366,10 @@ real key path through `ConsoleTextView.keyDown` is only checked by hand.
 posts those keys through the real router after launch
 (`Sources/App/DebugKeys.swift`). Tokens: a key (`Space`, `:`, `Mod-h`),
 `type:<text>`, `do:<action id>`, `wait:<s>`, `shot:<name>` (the app's windows as one picture
-in `<LUCA_DESKTOP_HOME>/shots/`; a web view comes out blank) and `quit`
+in `<LUCA_DESKTOP_HOME>/shots/`; a web view comes out blank),
+`drag:<x>,<y>,<dx>,<dy>` (a mouse drag in the focused tile's window, in
+points from its top left; a quiet run's window is never key, so the
+gesture's view needs `allowsWindowActivationEvents(true)`) and `quit`
 (the normal way: state saves, hosts stop). `LUCA_DESKTOP_HOME` keeps the
 run out of `~/.luca/desktop/`, which the installed app uses. Add
 `LUCA_DESKTOP_NO_ACTIVATE=1` when someone is at the Mac (the app never
