@@ -92,6 +92,17 @@ describe('manual files', () => {
 		expect(readFileSync(SHIPPED, 'utf8')).not.toMatch(/lego|safety through constraints/i)
 	})
 
+	it('reads the e-mail classifier manual: two of its steps ask the person first', async () => {
+		const file = join(LUCA_ROOT, 'apps/desktop/assistants/lucaArchitect/manuals/email-classifier.md')
+		const m = await parseManual('email-classifier', readFileSync(file, 'utf8'))
+		expect(m.pieces.length).toBe(7)
+		expect(m.steps.map((s) => !!s.ask)).toEqual([true, true, false, false, false])
+		expect(m.steps[0]!.ask).toContain('Which buckets do you want')
+		expect(manualPages(m)[1]!.ask).toBe(m.steps[0]!.ask)
+		expect(manualConnections(m).map((c) => [c.from, c.to, c.step])).toEqual([['bucket-docs', 'mail-sorter', 3], ['examples', 'check-command', 4]])
+		expect(readFileSync(file, 'utf8')).not.toMatch(/lego|safety through constraints/i)
+	})
+
 	it('lists every problem of a manual that does not hold together', async () => {
 		const broken = TINY.replace('| side | client | 6,0 | 2 |', '| side | client | 1,1 | 2 |').replace('- Adds: base', '- Adds: base, ghost').replace('- Connects: side -> base (HTTP)', '- Connects: nobody -> base')
 		let message = ''
@@ -178,6 +189,7 @@ describe('manual files', () => {
 		expect(code).toContain('window.manual')
 		expect(code).toContain("emit('manual', { build: true })")
 		expect(code).toContain('Go to current step')
+		expect(code).toContain('You decide first:')
 		expect(code).not.toMatch(/lego/i)
 	})
 })
@@ -301,6 +313,53 @@ describe('following a manual', () => {
 		expect(session.state.get('statuses')).toEqual(['pending', 'pending'])
 		expect(session.state.get('viewing')).toBe(1)
 		expect(session.state.get('finished')).toBe(false)
+	})
+
+	it('a step that asks first builds only with the person\'s answer, and later steps get it too', async () => {
+		const { dir, container } = project()
+		writeFileSync(join(dir, 'manuals', 'asking.md'), TINY.replace('### Prompt\n\nMake the base.', '### You decide\n\nWhich color is the base? If unsure: **red**.\n\n### Prompt\n\nMake the base.'))
+		const manuals = container.feature('manuals') as Manuals
+		await manuals.refresh()
+		expect(manuals.find('asking')!.steps[0]!.ask).toBe('Which color is the base? If unsure: **red**.')
+		const architect = fakeArchitect(container, [])
+		const session = manuals.session('asking', 'conv-ask')
+		const follower: any = container.feature('assistantsManager').create('manual:asking', { cached: false })
+		follower.use(manuals.toolsFor('manual:asking', 'conv-ask')!)
+		await session.ready()
+		await new Promise((r) => setTimeout(r, 20))
+		expect(follower.systemPromptExtensions.manual).toContain('Ask first (pass the answer to buildStep as `answer`): Which color is the base?')
+
+		// No answer: nothing is built, nothing fails.
+		const refused: any = await session.buildStep({})
+		expect(refused).toMatchObject({ ok: false, needsAnswer: true, ask: 'Which color is the base? If unsure: **red**.' })
+		expect(architect.asked.length).toBe(0)
+		expect(session.state.get('statuses')).toEqual(['pending', 'pending'])
+
+		const built: any = await session.buildStep({ answer: 'Blue, please.' })
+		expect(built.ok).toBe(true)
+		expect(architect.asked[0]).toContain('The person following the manual decided this, for this step. Use it as given:\n\nBlue, please.')
+		expect(follower.systemPromptExtensions.manual).toContain('The person decided: Blue, please.')
+		expect((await session.manualStatus() as any).list[0]).toMatchObject({ ask: 'Which color is the base? If unsure: **red**.', answer: 'Blue, please.' })
+
+		// The next step does not ask, and still hears what was decided.
+		await session.buildStep({})
+		expect(architect.asked[1]).toContain('What the person decided in earlier steps:\n\nStep 1 (Lay the base): Blue, please.')
+
+		// A step built again keeps the answer; a new one replaces it. It is saved with the place.
+		await session.goToStep({ step: 1 })
+		await session.buildStep({})
+		expect(architect.asked[2]).toContain('Blue, please.')
+		await session.goToStep({ step: 1 })
+		await session.buildStep({ answer: 'Green.' })
+		expect(architect.asked[3]).toContain('Green.')
+		expect(architect.asked[3]).not.toContain('Blue, please.')
+		await session.saved()
+		const again: any = new AGIContainer({ cwd: dir })
+		const manualsAgain = again.feature('manuals') as Manuals
+		await manualsAgain.refresh()
+		const back = manualsAgain.session('asking', 'conv-ask')
+		await back.ready()
+		expect(back.state.get('answers')).toEqual(['Green.', ''])
 	})
 
 	it('saves the place with the conversation and reads it again', async () => {

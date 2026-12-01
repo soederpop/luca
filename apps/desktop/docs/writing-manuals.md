@@ -47,6 +47,11 @@ One or two sentences under the picture.
 - Adds: express server, todos endpoint
 - Connects: rest client -> express server (HTTP)
 
+### You decide
+
+Only for a step that needs a choice from the reader first. What to ask,
+and a suggestion they can take.
+
 ### Prompt
 
 What lucaArchitect is asked to build. Markdown, as long as it needs.
@@ -65,6 +70,12 @@ One sentence: how to know the step worked.
   caption. `Adds:` names the pieces the step puts on the model, by their
   name in the table. `Connects:` draws an arrow between two pieces that are
   on the model by then: `a -> b (label)`, more than one with `;`.
+- **You decide.** A step with a `### You decide` section does not build
+  until the reader has answered. The assistant asks it in the chat and
+  passes the answer on; the architect gets it with this step and with every
+  later one. Use it for what only the reader knows: names, categories,
+  examples. Always give a suggestion, so "you pick" is an answer. Keep it
+  to the steps that need it: a manual that asks on every page is a form.
 - **Every piece is added by exactly one step.** A manual that breaks a rule
   does not load; `GET /manuals` lists it under `errors` with every problem.
 - `architect:` in the frontmatter names another assistant to build the

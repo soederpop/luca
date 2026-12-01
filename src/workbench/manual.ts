@@ -66,6 +66,7 @@ const stepSchema = z.object({
 	caption: z.string().default('').describe('Shown under the picture'),
 	adds: z.array(z.string()).default([]).describe('Ids of the pieces this step puts on the model'),
 	connects: z.array(connectionSchema).default([]).describe('Arrows this step draws between placed pieces'),
+	ask: z.string().default('').describe('What the person decides before this step builds: the follower asks it and passes the answer on'),
 	prompt: z.string().min(1).describe('What the architect is asked to build'),
 	done: z.string().default('').describe('How to know the step worked'),
 })
@@ -115,8 +116,9 @@ export function parseConnections(text: string): Array<{ from: string; to: string
  * - `## Pieces`: a table with the columns Piece, Kind, Slot (`col,row`),
  *   Width (cells, default 2) and What it does
  * - `## Step 1: A title` per page: paragraphs are the caption, a list holds
- *   `Adds: a, b` and `Connects: a -> b (label)`, `### Prompt` is what the
- *   architect is asked, `### Done when` is the check
+ *   `Adds: a, b` and `Connects: a -> b (label)`, `### You decide` is what
+ *   the person is asked first, `### Prompt` is what the architect is
+ *   asked, `### Done when` is the check
  *
  * Throws with every problem listed.
  */
@@ -163,7 +165,7 @@ export async function parseManual(id: string, markdown: string): Promise<Manual>
 		const body = under(index)
 		const firstSub = body.findIndex((n) => n.type === 'heading' && n.depth === 3)
 		const lead = firstSub < 0 ? body : body.slice(0, firstSub)
-		const step: any = { title: m[1]!.trim() || `Step ${steps.length + 1}`, caption: '', adds: [], connects: [], prompt: '', done: '' }
+		const step: any = { title: m[1]!.trim() || `Step ${steps.length + 1}`, caption: '', adds: [], connects: [], ask: '', prompt: '', done: '' }
 		// Captions keep their inline code marks: the page draws them.
 		step.caption = lead.filter((n) => n.type === 'paragraph').map((n) => { const p = n.position; return p ? doc.content.slice(p.start.offset, p.end.offset).replace(/\s+/g, ' ').trim() : text(n) }).join('\n\n')
 		for (const list of lead.filter((n) => n.type === 'list')) {
@@ -185,6 +187,7 @@ export async function parseManual(id: string, markdown: string): Promise<Manual>
 			const name = text(sub.n).toLowerCase()
 			if (name === 'prompt' || name === 'build') step.prompt = source
 			else if (name.startsWith('done')) step.done = source
+			else if (name === 'you decide' || name === 'ask' || name === 'your part') step.ask = source
 		}
 		steps.push(step)
 	}
@@ -259,6 +262,8 @@ export type ManualPage = {
 	/** Indexes into `manualConnections()` of the arrows this page shows. */
 	arrows: number[]
 	done: string
+	/** What the person decides before this step builds. Empty for most steps. */
+	ask: string
 }
 
 /** Every arrow of a manual, in step order, with the step that draws it. Pure. */
@@ -268,7 +273,7 @@ export function manualConnections(manual: Manual): Array<{ from: string; to: str
 
 /** The pages of the booklet: the box, then one page per step. Pure. */
 export function manualPages(manual: Manual): ManualPage[] {
-	const pages: ManualPage[] = [{ number: 0, title: manual.title, caption: manual.description, placed: [], added: [], arrows: [], done: '' }]
+	const pages: ManualPage[] = [{ number: 0, title: manual.title, caption: manual.description, placed: [], added: [], arrows: [], done: '', ask: '' }]
 	const all = manualConnections(manual)
 	const placed: string[] = []
 	for (const [i, step] of manual.steps.entries()) {
@@ -281,6 +286,7 @@ export function manualPages(manual: Manual): ManualPage[] {
 			added: [...step.adds],
 			arrows: all.map((c, k) => (c.step <= i + 1 ? k : -1)).filter((k) => k >= 0),
 			done: step.done,
+			ask: step.ask,
 		})
 	}
 	return pages
@@ -327,6 +333,7 @@ export function followerPrompt(manual: Pick<Manual, 'title' | 'architect'>): str
 		'- **One step at a time.** `buildStep` builds the step the manual is on and returns a report. Call it when the person asks to build, start, go on, or says yes. Do not build two steps in one turn unless they ask for the rest in one go.',
 		'- **Say where you are.** Before you build, one short line: "Step 2 of 5: Add the status endpoint." After, say what was made, how it was checked, and what the next step is. Then stop and let them decide.',
 		'- **A step that fails is not a dead end.** Say what went wrong in plain words. Offer to try again, and pass what the person tells you as `note` to `buildStep`.',
+		'- **Some steps need the person to decide something first.** The booklet marks them "ask first". Ask what it says, in your own short words, one question at a time, and offer the suggestion the manual gives. Pass what they decide to `buildStep` as `answer`, complete and in their words. If they say "you pick", pass the manual\'s suggestion. Never make up their decision without telling them.',
 		'- **Their own wishes go in `note`.** A port, a name, a different folder: `buildStep({ note })` gives it to the builder with the step.',
 		'- **Questions about the manual** you answer from the booklet below. `turnToPage` shows a page while you explain it. `manualStatus` gives the reports of the steps already built.',
 		'- **To build a step again or skip back**, `goToStep` moves the place.',
@@ -337,7 +344,7 @@ export function followerPrompt(manual: Pick<Manual, 'title' | 'architect'>): str
 }
 
 /** The booklet as the follower reads it, with the place marked. Pure. */
-export function manualBrief(manual: Manual, progress: ManualProgress): string {
+export function manualBrief(manual: Manual, progress: ManualProgress, answers: string[] = []): string {
 	const n = manual.steps.length
 	const lines = [`## The manual: ${manual.title}`, '']
 	if (manual.description) lines.push(manual.description, '')
@@ -354,6 +361,7 @@ export function manualBrief(manual: Manual, progress: ManualProgress): string {
 		if (step.caption) lines.push(`   ${step.caption.replace(/\s+/g, ' ')}`)
 		if (step.adds.length) lines.push(`   Adds: ${step.adds.map(label).join(', ')}`)
 		if (step.done) lines.push(`   Done when: ${step.done.replace(/\s+/g, ' ')}`)
+		if (step.ask) lines.push(answers[i] ? `   The person decided: ${answers[i]!.replace(/\s+/g, ' ')}` : `   Ask first (pass the answer to buildStep as \`answer\`): ${step.ask.replace(/\s+/g, ' ')}`)
 	}
 	const reader = progress.viewing === 0 ? 'the first page (the box)' : `the page of step ${progress.viewing}`
 	lines.push('', `The person is looking at ${reader}.`)
@@ -364,7 +372,7 @@ export const RESULT_BUILT = 'RESULT: built'
 export const RESULT_BLOCKED = 'RESULT: blocked'
 
 /** What the architect is asked for one step. Pure. */
-export function stepPrompt(manual: Manual, number: number, note = ''): string {
+export function stepPrompt(manual: Manual, number: number, note = '', answers: string[] = []): string {
 	const step = manual.steps[number - 1]!
 	const label = (id: string) => { const p = manual.pieces.find((x) => x.id === id); return p ? `${p.label} (${p.kind})${p.note ? `: ${p.note}` : ''}` : id }
 	const before = manual.steps.slice(0, number - 1).flatMap((s) => s.adds)
@@ -375,6 +383,9 @@ export function stepPrompt(manual: Manual, number: number, note = ''): string {
 	]
 	if (step.adds.length) lines.push('', 'Pieces this step puts in place:', ...step.adds.map((id) => `- ${label(id)}`))
 	if (before.length) lines.push('', `Earlier steps already put these in place: ${before.map((id) => manual.pieces.find((x) => x.id === id)?.label ?? id).join(', ')}. Build on them; do not make them again.`)
+	if (step.ask && answers[number - 1]?.trim()) lines.push('', 'The person following the manual decided this, for this step. Use it as given:', '', answers[number - 1]!.trim())
+	const earlier = manual.steps.slice(0, number - 1).map((s, i) => (s.ask && answers[i]?.trim() ? `Step ${i + 1} (${s.title}): ${answers[i]!.trim()}` : '')).filter(Boolean)
+	if (earlier.length) lines.push('', 'What the person decided in earlier steps:', '', ...earlier)
 	if (step.done) lines.push('', `Done when: ${step.done}`)
 	if (note.trim()) lines.push('', `The person following the manual adds: ${note.trim()}`)
 	lines.push(
@@ -441,6 +452,7 @@ export const ManualSessionStateSchema = FeatureStateSchema.extend({
 	activity: z.string().default('').describe('What the architect is doing right now, while a step builds'),
 	canvasId: z.string().nullable().default(null).describe('The canvas that shows the booklet'),
 	reports: z.array(z.string()).default([]).describe('The architect\'s last report for each step'),
+	answers: z.array(z.string()).default([]).describe('What the person decided for each step that asks. Empty for the others'),
 	turn: z.number().default(0).describe('Counts the page turns the host asked for'),
 }).describe('One conversation following one manual')
 export type ManualSessionState = z.infer<typeof ManualSessionStateSchema>
@@ -482,7 +494,7 @@ export class ManualSession extends Feature<ManualSessionState, ManualSessionOpti
 	static { Feature.register(this, 'manualSession') }
 
 	override get initialState(): ManualSessionState {
-		return { ...super.initialState, title: '', current: 1, finished: false, statuses: [], viewing: 0, activity: '', canvasId: null, reports: [], turn: 0 }
+		return { ...super.initialState, title: '', current: 1, finished: false, statuses: [], viewing: 0, activity: '', canvasId: null, reports: [], answers: [], turn: 0 }
 	}
 
 	static override tools = {
@@ -491,8 +503,9 @@ export class ManualSession extends Feature<ManualSessionState, ManualSessionOpti
 		},
 		buildStep: {
 			schema: z.object({
+				answer: z.string().optional().describe('For a step marked "ask first": what the person decided, complete and in their words. It is kept, and later steps get it too'),
 				note: z.string().optional().describe('What the person asked for on top of the step: a port, a name, what to do differently after a failure'),
-			}).describe('Build the step the manual is on. The step\'s instructions go to the builder assistant, which does the work in the project and reports. It can take minutes. On success the place moves to the next step. Returns the step, whether it was built, the report, and the next step.'),
+			}).describe('Build the step the manual is on. The step\'s instructions go to the builder assistant, which does the work in the project and reports. It can take minutes. A step that asks first is refused until you pass `answer`. On success the place moves to the next step. Returns the step, whether it was built, the report, and the next step.'),
 		},
 		goToStep: {
 			schema: z.object({
@@ -539,7 +552,8 @@ export class ManualSession extends Feature<ManualSessionState, ManualSessionOpti
 			try { if (await this.cache.has(this.storeKey)) saved = await this.cache.get(this.storeKey, true) } catch {}
 			const progress = saved ? fitProgress(saved, manual) : freshProgress(manual)
 			const reports = manual.steps.map((_, i) => (Array.isArray(saved?.reports) && typeof saved.reports[i] === 'string' ? saved.reports[i] : ''))
-			this.state.setState({ title: manual.title, ...progress, reports, activity: '' })
+			const answers = manual.steps.map((_, i) => (Array.isArray(saved?.answers) && typeof saved.answers[i] === 'string' ? saved.answers[i] : ''))
+			this.state.setState({ title: manual.title, ...progress, reports, answers, activity: '' })
 		})()
 		return this.loaded
 	}
@@ -550,7 +564,7 @@ export class ManualSession extends Feature<ManualSessionState, ManualSessionOpti
 	private save(): Promise<void> {
 		this.saving = this.saving.then(async () => {
 			const s = this.state.current
-			try { await this.cache.set(this.storeKey, { manual: this.manualId, current: s.current, finished: s.finished, statuses: s.statuses, viewing: s.viewing, reports: s.reports }) }
+			try { await this.cache.set(this.storeKey, { manual: this.manualId, current: s.current, finished: s.finished, statuses: s.statuses, viewing: s.viewing, reports: s.reports, answers: s.answers }) }
 			catch (err: any) { console.error(`[workbench] could not save the place in manual ${this.manualId}: ${err?.message}`) }
 		})
 		return this.saving
@@ -571,7 +585,7 @@ export class ManualSession extends Feature<ManualSessionState, ManualSessionOpti
 	private brief() {
 		const manual = this.manual
 		if (!manual || !this.follower) return
-		try { this.follower.addSystemPromptExtension(PROMPT_KEY, manualBrief(manual, this.progress)) } catch {}
+		try { this.follower.addSystemPromptExtension(PROMPT_KEY, manualBrief(manual, this.progress, this.state.get('answers') ?? [])) } catch {}
 	}
 
 	/**
@@ -635,7 +649,7 @@ export class ManualSession extends Feature<ManualSessionState, ManualSessionOpti
 			connections: manualConnections(manual),
 			pages: manualPages(manual),
 		}
-		const place = { ...this.progress, activity: s.activity, turn: s.turn, architect: manual.architect }
+		const place = { ...this.progress, activity: s.activity, turn: s.turn, architect: manual.architect, answers: manual.steps.map((_, i) => s.answers[i] ?? '') }
 		const shown = await canvases.eval(id, `return window.manual.show(${JSON.stringify(data)}, ${JSON.stringify(place)})`, { keep: false, timeoutMs: 20_000 })
 		if (!shown?.ok) console.error(`[workbench] manual ${this.manualId}: could not draw the page: ${shown?.error}`)
 	}
@@ -685,7 +699,7 @@ export class ManualSession extends Feature<ManualSessionState, ManualSessionOpti
 			finished: s.finished,
 			viewing: s.viewing,
 			activity: s.activity || undefined,
-			list: manual.steps.map((step, i) => ({ number: i + 1, title: step.title, status: s.statuses[i] ?? 'pending', ...(s.reports[i] ? { report: s.reports[i] } : {}) })),
+			list: manual.steps.map((step, i) => ({ number: i + 1, title: step.title, status: s.statuses[i] ?? 'pending', ...(step.ask ? { ask: step.ask, answer: s.answers[i] || null } : {}), ...(s.reports[i] ? { report: s.reports[i] } : {}) })),
 		}
 	}
 
@@ -743,7 +757,7 @@ export class ManualSession extends Feature<ManualSessionState, ManualSessionOpti
 	 * Build the step the manual is on: its prompt goes to the architect, and
 	 * the place moves on when the architect reports it built.
 	 */
-	async buildStep(args: { note?: string } = {}) {
+	async buildStep(args: { answer?: string; note?: string } = {}) {
 		await this.ready()
 		await this.library.refresh()
 		const manual = this.manual
@@ -754,6 +768,16 @@ export class ManualSession extends Feature<ManualSessionState, ManualSessionOpti
 		if (s.statuses.includes('building')) return { ok: false, error: 'a step is building already' }
 		const number = s.current
 		const step = manual.steps[number - 1]!
+		if (step.ask) {
+			const given = String(args?.answer ?? '').trim()
+			if (given) {
+				const answers = manual.steps.map((_, i) => this.state.get('answers')![i] ?? '')
+				answers[number - 1] = given.slice(0, 8000)
+				this.state.set('answers', answers)
+			}
+			// Nothing is built on a decision the person has not made.
+			if (!this.state.get('answers')![number - 1]) return { ok: false, needsAnswer: true, step: { number, of: total, title: step.title }, ask: step.ask, error: 'this step asks the person first. Ask them, then call buildStep with `answer`.' }
+		}
 		const mark = (status: StepStatus, more: Partial<ManualSessionState> = {}) => {
 			const statuses = [...this.state.get('statuses')!] as StepStatus[]
 			statuses[number - 1] = status
@@ -766,7 +790,7 @@ export class ManualSession extends Feature<ManualSessionState, ManualSessionOpti
 		let answer = ''
 		try {
 			const architect = await this.architect(manual)
-			answer = String(await architect.ask(stepPrompt(manual, number, args?.note ?? '')) ?? '')
+			answer = String(await architect.ask(stepPrompt(manual, number, args?.note ?? '', this.state.get('answers') ?? [])) ?? '')
 		} catch (err: any) {
 			const stopped = this.stopped || err?.name === 'ConversationAbortError'
 			const reason = stopped ? 'stopped before it finished' : String(err?.message ?? err).split('\n')[0]!.slice(0, 300)

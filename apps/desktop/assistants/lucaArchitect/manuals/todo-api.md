@@ -16,8 +16,8 @@ This manual builds a small API for a to-do list, and a command that uses it. It 
 | todos endpoint | endpoint | 0,1 | 2 | `GET /todos` lists the to-dos. `POST /todos` adds one. |
 | status endpoint | endpoint | 2,1 | 2 | `GET /status` says the server is up. |
 | rate limit | feature | 2,2 | 2 | Stops one caller from asking too often. It is one exported line on an endpoint. |
-| rest client | client | 6,0 | 2 | Calls an HTTP API and gives back the parsed JSON. |
-| todos command | command | 6,1 | 2 | `luca todos` in a terminal: list the to-dos, or add one. |
+| rest client | client | 5,0 | 2 | Calls an HTTP API and gives back the parsed JSON. |
+| todos command | command | 5,1 | 2 | `luca todos` in a terminal: list the to-dos, or add one. |
 
 ## Step 1: Put the server down and add the first endpoint
 

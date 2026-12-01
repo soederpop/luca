@@ -1073,6 +1073,11 @@ first one is `assistants/lucaArchitect/manuals/todo-api.md`.
   (`readReport`); blocked or a thrown error leaves the step current and
   `failed`, a stop leaves it `pending`. `POST /chat/stop` aborts the
   architect too.
+- **A step can ask the reader first** (`### You decide`, the step's
+  `ask`). `buildStep` answers `needsAnswer` and builds nothing until it
+  gets `answer`; the answer is kept in `answers`, saved with the place,
+  shown on the page, and added to that step's prompt and every later one.
+  `email-classifier.md` uses it for the buckets and the examples.
 - **Two kinds of state.** The place (current step, each step's status, the
   reports) is the session's observable state, saved in the history
   diskCache as `workbench-manual:<manual>:<conversation>`. The page the

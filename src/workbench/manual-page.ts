@@ -20,12 +20,14 @@
  */
 export const MANUAL_PAGE_JS = String.raw`
 if (!window.manual) {
-  const CELL_W = 110, CELL_H = 64, STUD_W = 26, STUD_H = 9, TRAY_GAP = 34
+  const CELL_W = 110, CELL_H = 78, STUD_W = 30, STUD_H = 11, TRAY_GAP = 22
+  // A plain system font: the hand-drawn one is hard to read at this size, and this one needs no load.
+  const FONT = 2
   // Excalidraw's own palette: it reads well on its light ground and through its dark-mode filter.
   const KIND = {
     feature: ['#1971c2', '#a5d8ff'], client: ['#0c8599', '#99e9f2'], server: ['#6741d9', '#d0bfff'],
     command: ['#2f9e44', '#b2f2bb'], endpoint: ['#e8590c', '#ffd8a8'], assistant: ['#f08c00', '#ffec99'],
-    selector: ['#c2255c', '#fcc2d7'], file: ['#495057', '#e9ecef'], other: ['#495057', '#e9ecef'],
+    selector: ['#c2255c', '#fcc2d7'], file: ['#846358', '#eaddd7'], other: ['#495057', '#e9ecef'],
   }
   const colors = (kind) => KIND[kind] || KIND.other
 
@@ -33,13 +35,13 @@ if (!window.manual) {
   css.id = 'manual-css'
   css.textContent = [
     '#canvas { display: none; }',
-    '#manual { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; padding: 18px 22px 16px; box-sizing: border-box; font: var(--al-text-sm, 14px)/1.45 var(--al-font-sans, -apple-system, sans-serif); color: var(--al-text, #1a1a1f); -webkit-font-smoothing: antialiased; }',
+    '#manual { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; box-sizing: border-box; font: var(--al-text-sm, 14px)/1.45 var(--al-font-sans, -apple-system, sans-serif); color: var(--al-text, #1a1a1f); -webkit-font-smoothing: antialiased; }',
     '.m-head { display: flex; align-items: center; gap: 16px; flex: none; }',
     '.m-num { flex: none; min-width: 58px; height: 58px; padding: 0 10px; box-sizing: border-box; border-radius: 12px; display: grid; place-items: center; font-size: 34px; font-weight: 750; line-height: 1; color: var(--al-accent-on, #fff); background: var(--al-accent, #3a7bd5); }',
     '.m-titles { flex: 1 1 auto; min-width: 0; }',
-    '.m-kicker { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 650; color: var(--al-text-muted, #7a7a86); }',
-    '.m-title { margin: 2px 0 0; font-size: 22px; font-weight: 650; line-height: 1.2; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-    '.m-badge { flex: none; font-size: 12px; font-weight: 650; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--al-border, #e2e2e6); color: var(--al-text-muted, #7a7a86); white-space: nowrap; }',
+    '.m-kicker { font-size: 12.5px; letter-spacing: .07em; text-transform: uppercase; font-weight: 650; color: var(--al-text-muted, #7a7a86); }',
+    '.m-title { margin: 2px 0 0; font-size: 24px; font-weight: 650; line-height: 1.2; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+    '.m-badge { flex: none; font-size: 14px; font-weight: 650; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--al-border, #e2e2e6); color: var(--al-text-muted, #7a7a86); white-space: nowrap; }',
     '.m-badge[data-tone=good] { color: var(--al-good, #2f9e44); border-color: var(--al-good, #2f9e44); }',
     '.m-badge[data-tone=here] { color: var(--al-accent, #3a7bd5); border-color: var(--al-accent, #3a7bd5); }',
     '.m-badge[data-tone=busy] { color: var(--al-info, #3a7bd5); border-color: var(--al-info, #3a7bd5); animation: m-pulse 1.4s ease-in-out infinite; }',
@@ -50,25 +52,28 @@ if (!window.manual) {
     '.m-draw { position: absolute; inset: 0; }',
     '.m-draw.m-wait { visibility: hidden; }',
     '.m-draw .layer-ui__wrapper, .m-draw .App-menu, .m-draw .App-bottom-bar, .m-draw .disable-zen-mode { display: none !important; }',
-    '.m-text { flex: none; min-height: 44px; }',
-    '.m-caption { color: var(--al-text-body, #3a3a44); font-size: 15px; max-width: 760px; }',
-    '.m-caption code, .m-done code { font: 13px var(--al-font-mono, ui-monospace, Menlo, monospace); background: var(--al-inset, #f0f0f3); padding: 1px 5px; border-radius: 4px; }',
-    '.m-done { margin-top: 4px; color: var(--al-text-muted, #7a7a86); font-size: 13px; max-width: 760px; }',
+    '.m-text { flex: none; }',
+    '.m-caption { color: var(--al-text-body, #3a3a44); font-size: 17px; line-height: 1.45; max-width: 900px; }',
+    '.m-caption code, .m-done code, .m-ask code { font: 0.9em var(--al-font-mono, ui-monospace, Menlo, monospace); background: var(--al-inset, #f0f0f3); padding: 1px 5px; border-radius: 4px; }',
+    '.m-ask { margin-top: 6px; padding: 7px 11px; border-left: 3px solid var(--al-accent, #3a7bd5); background: var(--al-inset, #f0f0f3); border-radius: 0 8px 8px 0; font-size: 15px; max-width: 900px; color: var(--al-text-body, #3a3a44); }',
+    '.m-ask b { color: var(--al-text, #1a1a1f); }',
+    '.m-ask:empty { display: none; }',
+    '.m-done { margin-top: 4px; color: var(--al-text-muted, #7a7a86); font-size: 15px; max-width: 900px; }',
     '.m-parts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }',
-    '.m-part { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; padding: 3px 10px 3px 4px; border-radius: 8px; border: 1px solid var(--al-border, #e2e2e6); color: var(--al-text-body, #3a3a44); }',
-    '.m-part i { width: 22px; height: 14px; border-radius: 3px; border: 2px solid; box-sizing: border-box; }',
+    '.m-part { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; padding: 4px 11px 4px 5px; border-radius: 8px; border: 1px solid var(--al-border, #e2e2e6); color: var(--al-text-body, #3a3a44); }',
+    '.m-part i { width: 26px; height: 16px; border-radius: 3px; border: 2px solid; box-sizing: border-box; }',
     '.m-part b { font-weight: 650; color: var(--al-text, #1a1a1f); }',
     '.m-part span { color: var(--al-text-muted, #7a7a86); }',
-    '.m-activity { flex: none; height: 16px; font: 12px var(--al-font-mono, ui-monospace, Menlo, monospace); color: var(--al-text-muted, #7a7a86); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+    '.m-activity { flex: none; height: 18px; font: 13px var(--al-font-mono, ui-monospace, Menlo, monospace); color: var(--al-text-muted, #7a7a86); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
     '.m-pager { flex: none; display: flex; align-items: center; gap: 10px; }',
-    '.m-pager button { font: inherit; font-size: 13px; font-weight: 600; color: var(--al-text, #1a1a1f); background: var(--al-surface, #fff); border: 1px solid var(--al-border, #e2e2e6); border-radius: 9px; padding: 8px 14px; cursor: pointer; white-space: nowrap; }',
+    '.m-pager button { font: inherit; font-size: 15px; font-weight: 600; color: var(--al-text, #1a1a1f); background: var(--al-surface, #fff); border: 1px solid var(--al-border, #e2e2e6); border-radius: 9px; padding: 9px 16px; cursor: pointer; white-space: nowrap; }',
     '.m-pager button:hover:not(:disabled) { border-color: var(--al-accent, #3a7bd5); }',
     '.m-pager button:disabled { opacity: .4; cursor: default; }',
     '.m-pager button.m-primary { color: var(--al-accent-on, #fff); background: var(--al-accent, #3a7bd5); border-color: var(--al-accent, #3a7bd5); }',
     '.m-pager button.m-here { color: var(--al-accent, #3a7bd5); border-color: var(--al-accent, #3a7bd5); }',
     '.m-pager button[hidden] { display: none; }',
     '.m-dots { display: flex; align-items: center; gap: 6px; }',
-    '.m-dot { width: 22px; height: 6px; padding: 0; border-radius: 3px; border: 0; background: var(--al-border, #d8d8de); cursor: pointer; }',
+    '.m-dot { width: 26px; height: 8px; padding: 0; border-radius: 3px; border: 0; background: var(--al-border, #d8d8de); cursor: pointer; }',
     '.m-dot.done { background: var(--al-good, #2f9e44); }',
     '.m-dot.current { background: var(--al-accent, #3a7bd5); }',
     '.m-dot.viewing { outline: 2px solid var(--al-text, #1a1a1f); outline-offset: 2px; }',
@@ -81,7 +86,7 @@ if (!window.manual) {
   root.innerHTML = [
     '<div class="m-head"><div class="m-num"></div><div class="m-titles"><div class="m-kicker"></div><h1 class="m-title"></h1></div><div class="m-badge"></div></div>',
     '<div class="m-board"><div class="m-draw m-wait"></div></div>',
-    '<div class="m-text"><div class="m-caption"></div><div class="m-done"></div><div class="m-parts"></div></div>',
+    '<div class="m-text"><div class="m-caption"></div><div class="m-ask"></div><div class="m-done"></div><div class="m-parts"></div></div>',
     '<div class="m-activity"></div>',
     '<div class="m-pager"><button data-m="back">&#8249; Back</button><div class="m-dots"></div><button data-m="next">Next &#8250;</button><span class="m-spacer"></span><button data-m="current" class="m-here" hidden>Go to current step</button><button data-m="build" class="m-primary" hidden></button></div>',
   ].join('')
@@ -102,7 +107,7 @@ if (!window.manual) {
     const cols = Math.max(1, ...pieces.map((p) => p.col + p.span))
     const home = {}
     for (const p of pieces) home[p.id] = { x: p.col * CELL_W, y: (maxRow - p.row) * CELL_H, w: p.span * CELL_W, h: CELL_H }
-    const plate = { x: -34, y: (maxRow + 1) * CELL_H, w: cols * CELL_W + 68, h: 14 }
+    const plate = { x: -20, y: (maxRow + 1) * CELL_H, w: cols * CELL_W + 40, h: 14 }
     // The tray lists the pieces in the order the steps use them.
     const order = []
     for (const page of data.pages) for (const id of page.added) if (!order.includes(id)) order.push(id)
@@ -120,16 +125,16 @@ if (!window.manual) {
       spots.push({ id, x, line })
       x += w + 24
     }
-    const trayW = inner + 48
-    const trayH = (line + 1) * slotH - TRAY_GAP + 60
+    const trayW = inner + 40
+    const trayH = (line + 1) * slotH - TRAY_GAP + 58
     const modelMid = ((maxRow + 1) * CELL_H + plate.h) / 2
     const frame = tall
-      ? { x: plate.x + (plate.w - trayW) / 2, y: -STUD_H - 110 - trayH, w: trayW, h: trayH }
-      : { x: plate.x - 70 - trayW, y: modelMid - trayH / 2, w: trayW, h: trayH }
-    const top = Math.min(frame.y, -STUD_H - 50)
+      ? { x: plate.x + (plate.w - trayW) / 2, y: -STUD_H - 76 - trayH, w: trayW, h: trayH }
+      : { x: plate.x - 44 - trayW, y: modelMid - trayH / 2, w: trayW, h: trayH }
+    const top = Math.min(frame.y, -STUD_H - 30)
     const bounds = { x: Math.min(frame.x, plate.x), y: top, w: Math.max(frame.x + frame.w, plate.x + plate.w) - Math.min(frame.x, plate.x), h: Math.max(frame.y + frame.h, plate.y + plate.h) - top }
     const tray = {}
-    for (const s of spots) tray[s.id] = { x: frame.x + 24 + s.x, y: frame.y + 36 + STUD_H + s.line * slotH }
+    for (const s of spots) tray[s.id] = { x: frame.x + 20 + s.x, y: frame.y + 38 + STUD_H + s.line * slotH }
     return { home, tray, plate, frame, maxRow, bounds }
   }
 
@@ -142,10 +147,17 @@ if (!window.manual) {
     return { x: ax + dx * t, y: ay + dy * t }
   }
 
+  const zoomFor = (b, box) => Math.max(0.1, Math.min(1.6, (box.width * 0.97) / b.w, (box.height * 0.95) / b.h))
+  function bestTall(data) {
+    const box = $('.m-board').getBoundingClientRect()
+    if (box.width < 40 || box.height < 40) return false
+    return zoomFor(layout(data, true).bounds, box) > zoomFor(layout(data, false).bounds, box)
+  }
+
   function skeletons(data, L) {
     const out = []
     out.push({ type: 'rectangle', customData: { m: 'tray' }, x: L.frame.x, y: L.frame.y, width: L.frame.w, height: L.frame.h, strokeColor: '#868e96', backgroundColor: 'transparent', strokeStyle: 'dashed', strokeWidth: 1, roughness: 1, roundness: { type: 3 } })
-    out.push({ type: 'text', customData: { m: 'tray-label' }, x: L.frame.x + 16, y: L.frame.y + 8, text: 'Pieces', fontSize: 16, strokeColor: '#868e96' })
+    out.push({ type: 'text', customData: { m: 'tray-label' }, x: L.frame.x + 16, y: L.frame.y + 8, text: 'Pieces', fontSize: 20, fontFamily: FONT, strokeColor: '#868e96' })
     out.push({ type: 'rectangle', customData: { m: 'plate' }, x: L.plate.x, y: L.plate.y, width: L.plate.w, height: L.plate.h, strokeColor: '#868e96', backgroundColor: '#dee2e6', fillStyle: 'solid', strokeWidth: 1, roughness: 1 })
     // Lower rows first: a brick drawn later covers the studs of the one under it.
     const byRow = [...data.pieces].sort((a, b) => a.row - b.row || a.col - b.col)
@@ -156,14 +168,14 @@ if (!window.manual) {
       for (let i = 0; i < studs; i++) {
         out.push({ type: 'rectangle', customData: { m: 'p-' + p.id + '-s' + i }, x: h.x + step * i + (step - STUD_W) / 2, y: h.y - STUD_H, width: STUD_W, height: STUD_H + 3, strokeColor: c[0], backgroundColor: c[1], fillStyle: 'solid', strokeWidth: 2, roughness: 1 })
       }
-      out.push({ type: 'rectangle', customData: { m: 'p-' + p.id }, x: h.x, y: h.y, width: h.w, height: h.h, strokeColor: c[0], backgroundColor: c[1], fillStyle: 'solid', strokeWidth: 2, roughness: 1, label: { text: p.label, fontSize: p.span > 1 ? 20 : 15, strokeColor: '#1e1e1e' } })
+      out.push({ type: 'rectangle', customData: { m: 'p-' + p.id }, x: h.x, y: h.y, width: h.w, height: h.h, strokeColor: c[0], backgroundColor: c[1], fillStyle: 'solid', strokeWidth: 2, roughness: 1, label: { text: p.label, fontSize: Math.max(15, Math.min(30, Math.floor((h.w - 22) / (Math.max(4, p.label.length) * 0.56)))), fontFamily: FONT, strokeColor: '#1e1e1e' } })
     }
     data.connections.forEach((c, k) => {
       const a = L.home[c.from], b = L.home[c.to]
       if (!a || !b) return
       const from = edge(a, b), to = edge(b, a)
       const arrow = { type: 'arrow', customData: { m: 'c-' + k }, x: from.x, y: from.y, width: Math.abs(to.x - from.x), height: Math.abs(to.y - from.y), points: [[0, 0], [to.x - from.x, to.y - from.y]], strokeColor: '#343a40', strokeWidth: 2, roughness: 1, endArrowhead: 'arrow' }
-      if (c.label) arrow.label = { text: c.label, fontSize: 14, strokeColor: '#343a40' }
+      if (c.label) arrow.label = { text: c.label, fontSize: 20, fontFamily: FONT, strokeColor: '#343a40' }
       out.push(arrow)
     })
     return out
@@ -173,8 +185,10 @@ if (!window.manual) {
   async function build(data) {
     const el = $('.m-draw')
     el.classList.add('m-wait')
-    const board = $('.m-board').getBoundingClientRect()
-    const L = layout(data, board.width / Math.max(1, board.height) < 1.5)
+    // Tray beside the model or over it: whichever shows the bricks bigger on this board.
+    st.tall = bestTall(data)
+    st.boardW = $('.m-board').getBoundingClientRect().width
+    const L = layout(data, st.tall)
     st.bounds = L.bounds
     st.home = L.home
     st.tray = L.tray
@@ -205,7 +219,7 @@ if (!window.manual) {
     const box = $('.m-board').getBoundingClientRect()
     if (box.width < 40 || box.height < 40) return
     const b = st.bounds
-    const zoom = Math.max(0.1, Math.min(1.5, (box.width * 0.94) / b.w, (box.height * 0.9) / b.h))
+    const zoom = zoomFor(b, box)
     try { st.api.updateScene({ appState: { zoom: { value: zoom }, scrollX: (box.width / zoom - b.w) / 2 - b.x, scrollY: (box.height / zoom - b.h) / 2 - b.y } }) } catch (e) {}
   }
 
@@ -305,6 +319,9 @@ if (!window.manual) {
     badge.textContent = tone[1]
     $('.m-caption').innerHTML = inline(page.caption || '')
     $('.m-done').innerHTML = page.done ? 'Done when: ' + inline(page.done) : ''
+    const said = st.viewing > 0 && place.answers ? place.answers[st.viewing - 1] : ''
+    const clip = (t) => { const one = String(t).replace(/\s+/g, ' ').trim(); return one.length > 220 ? one.slice(0, 219) + '…' : one }
+    $('.m-ask').innerHTML = !page.ask ? '' : said ? '<b>You decided:</b> ' + esc(clip(said)) : '<b>You decide first:</b> ' + inline(clip(page.ask))
     const parts = st.viewing === 0 ? data.pieces.map((p) => p.id) : page.added
     $('.m-parts').innerHTML = parts.map((id) => {
       const p = data.pieces.find((x) => x.id === id)
@@ -362,7 +379,18 @@ if (!window.manual) {
     else if (e.key === 'Home') go(currentPage())
   })
   let refit = 0
-  new ResizeObserver(() => { clearTimeout(refit); refit = setTimeout(fit, 120) }).observe($('.m-board'))
+  new ResizeObserver(() => {
+    clearTimeout(refit)
+    refit = setTimeout(() => {
+      // A board whose width changed may show the other arrangement bigger: lay the table out again.
+      // Not for a change of height alone: a longer caption must not rearrange the table between pages.
+      const w = $('.m-board').getBoundingClientRect().width
+      const reshaped = Math.abs(w - (st.boardW || w)) > 40
+      st.boardW = w
+      if (reshaped && st.data && st.place && st.api && bestTall(st.data) !== st.tall) { st.key = ''; window.manual.show(st.data, { ...st.place, viewing: st.viewing }) }
+      else fit()
+    }, 150)
+  }).observe($('.m-board'))
 
   let queue = Promise.resolve()
   window.manual = {
