@@ -400,8 +400,8 @@ export class Guides {
 		create(input: { id?: string; title?: string; open?: boolean }): { status: number; body: any }
 		get(id: string): { open: boolean } | undefined
 		eval(id: string, code: string, opts?: { timeoutMs?: number; keep?: boolean }): Promise<any>
-		onPageEvent(fn: (id: string, name: string, data: unknown) => void): void
-		onPageReady(fn: (id: string) => void): void
+		on(event: 'pageEvent', fn: (id: string, name: string, data: unknown) => void): unknown
+		on(event: 'pageReady', fn: (id: string) => void): unknown
 	}
 
 	constructor(private container: any, private broadcast: Broadcast) {
@@ -412,8 +412,8 @@ export class Guides {
 	/** Hook into the canvases: button presses become turns, a reloaded page gets its card again. */
 	attach(canvases: NonNullable<Guides['canvases']>) {
 		this.canvases = canvases
-		canvases.onPageEvent((id, name, data) => { if (name === 'guide') void this.fromCanvas(id, data) })
-		canvases.onPageReady((id) => { void this.redraw(id) })
+		canvases.on('pageEvent', (id, name, data) => { if (name === 'guide') void this.fromCanvas(id, data) })
+		canvases.on('pageReady', (id) => { void this.redraw(id) })
 	}
 
 	// --- Files ---

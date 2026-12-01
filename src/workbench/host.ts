@@ -28,7 +28,7 @@ import { ChatSessions, parseAbout } from './chat.js'
 import { WorkbenchVoice } from './voice.js'
 import { fileView, saveFile, listFiles } from './files.js'
 import { ToolIndex, plainParams } from './tools.js'
-import { Canvases } from './canvas.js'
+import { CanvasHost } from './canvas.js'
 import { Guides } from './guide.js'
 import { AssistantEditor } from './assistant-editor.js'
 import { helperSourceView, saveHelperSource } from './helper-source.js'
@@ -191,7 +191,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	const servers = new ServerControl(container, (frame) => broadcast(frame), () => origins())
 	const chatServices = new ChatServiceControl(container, (frame) => broadcast(frame))
 	const tools = new ToolIndex(container)
-	const canvases = new Canvases(container, (frame) => broadcast(frame), { lucaVersion, port: () => boundPort })
+	const canvases = (container.feature('canvasHost') as CanvasHost).configure({ broadcast: (frame) => broadcast(frame), lucaVersion, port: () => boundPort })
 	// The run tools: a chat starts, reads and stops shell commands as host runs.
 	const fsFeature = container.feature('fs')
 	const runToolsFor = (chat?: string) => runTools(runs, (frame) => broadcast(frame), {
@@ -201,8 +201,11 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 		isDirectory: (p) => { try { return fsFeature.isDirectory(p) } catch { return false } },
 	})
 	canvases.moreTools = runToolsFor
-	chats.extraTools = (conversationId) => mergeTools(canvases.toTools({ chat: conversationId }), runToolsFor(conversationId))
-	chats.turnNote = (conversationId) => canvases.turnNote(conversationId)
+	chats.extraTools = (conversationId) => {
+		// The canvas bundle's setup adds the canvas note to this chat's turns: keep it through the merge.
+		const canvasTools = canvases.toTools({ chat: conversationId })
+		return { ...mergeTools(canvasTools, runToolsFor(conversationId)), ...(canvasTools.setup ? { setup: canvasTools.setup } : {}) }
+	}
 	chats.agentMcpServers = (conversationId) => canvases.agentMcpServers(conversationId)
 	chats.chatMcpUrl = (key) => `http://127.0.0.1:${boundPort}/mcp/chat/${key}`
 	chats.computer = ai.computer

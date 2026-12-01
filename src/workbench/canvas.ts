@@ -30,6 +30,16 @@ import {
 	COMPONENT_EXTERNALS, VENDOR_ROUTE, type CanvasComponent,
 } from './canvas-react.js'
 import { BAKE_FILTERS_JS } from './canvas-bake.js'
+import { Feature } from '../node/feature.js'
+import { FeatureStateSchema, FeatureOptionsSchema, FeatureEventsSchema } from '../schemas/base.js'
+import type { ToolsBundle } from '../helper.js'
+
+declare module 'luca/feature' {
+	interface AvailableFeatures {
+		canvasHost: typeof CanvasHost
+		desktopCanvas: typeof DesktopCanvas
+	}
+}
 
 type Broadcast = (frame: Record<string, unknown>) => void
 
@@ -144,7 +154,8 @@ export function stripCanvasNote(text: string): string {
 
 type Pending = { resolve: (value: any) => void; timer: ReturnType<typeof setTimeout> }
 
-type Canvas = {
+/** @internal The host's live record of one canvas. */
+export type CanvasRecord = {
 	id: string
 	title: string
 	key: string
@@ -550,35 +561,192 @@ export function toMcpContent(result: any): { content: any[]; isError?: boolean }
 	return { content, ...(result && result.ok === false ? { isError: true } : {}) }
 }
 
-export class Canvases {
-	private canvases = new Map<string, Canvas>()
+export const DesktopCanvasStateSchema = FeatureStateSchema.extend({
+	title: z.string().default('Canvas').describe('The tile title'),
+	open: z.boolean().default(false).describe('A page is linked to the host right now'),
+	width: z.number().nullable().default(null).describe('Stage width in CSS px, once the page said'),
+	height: z.number().nullable().default(null).describe('Stage height in CSS px, once the page said'),
+	scheme: z.string().nullable().default(null).describe('`light` or `dark`, once the page said'),
+	theme: z.string().nullable().default(null).describe('The app theme name, once the page said'),
+	evals: z.number().default(0).describe('How many saved code runs the page replays when it loads'),
+	createdAt: z.string().default('').describe('When the canvas was made, ISO time'),
+	chats: z.array(z.string()).default([]).describe('Conversations that used this canvas'),
+}).describe('One canvas tile')
+export type DesktopCanvasState = z.infer<typeof DesktopCanvasStateSchema>
+
+export const DesktopCanvasOptionsSchema = FeatureOptionsSchema.extend({
+	id: z.string().describe('The canvas id: lowercase letters, digits and dashes'),
+}).describe('Options for one canvas tile')
+export type DesktopCanvasOptions = z.infer<typeof DesktopCanvasOptionsSchema>
+
+/**
+ * One canvas tile: a page in Luca Desktop that an assistant draws on. There
+ * is one instance per tile, `container.feature('desktopCanvas', { id })`,
+ * made by `canvasHost`. It holds the tile's state (size, theme, open or not)
+ * and emits what its page does.
+ *
+ * Workbench only: it is registered when the workbench host starts, not in a
+ * plain luca process.
+ *
+ * @example
+ * ```typescript
+ * const host = container.feature('canvasHost')
+ * const tile = host.canvas('sales-chart')
+ * tile.on('pageEvent', (name, data) => console.log(name, data))
+ * await tile.eval('ctx.fillRect(0, 0, 10, 10)')
+ * ```
+ */
+export class DesktopCanvas extends Feature<DesktopCanvasState, DesktopCanvasOptions> {
+	static override shortcut = 'features.desktopCanvas' as const
+	static override stability = 'experimental' as const
+	static override category = 'ui-output' as const
+	static override stateSchema = DesktopCanvasStateSchema
+	static override optionsSchema = DesktopCanvasOptionsSchema
+	static override eventsSchema = FeatureEventsSchema.extend({
+		pageEvent: z.tuple([z.string().describe('The name the page gave emit()'), z.any().describe('The data')]).describe('The page called emit(name, data), or reported an error (name "error")'),
+		ready: z.tuple([]).describe('The page linked and drew its saved code again'),
+		closed: z.tuple([]).describe('The page went away'),
+	})
+	static { Feature.register(this, 'desktopCanvas') }
+
+	/** @internal The host's live record of this tile: key, saved code, link socket, waiters. */
+	record?: CanvasRecord
+
+	/** The canvas id. */
+	get id(): string { return this.options.id }
+
+	/** @internal The host that made this tile. Set by the host, so a second host in one process can't cross wires. */
+	hostRef?: CanvasHost
+
+	private get host(): CanvasHost { return this.hostRef ?? (this.container.feature('canvasHost') as CanvasHost) }
+
+	/** Run code in the page. Saved for replay unless `keep` is false. */
+	eval(code: string, opts: { timeoutMs?: number; keep?: boolean; chat?: string } = {}): Promise<any> {
+		return this.host.eval(this.id, code, opts)
+	}
+
+	/** A PNG of the page, as `{ ok, dataUrl }`. */
+	snapshot(): Promise<any> { return this.host.snapshot(this.id) }
+
+	/** Drop the saved code and reload the page: blank again. */
+	reset(): boolean { return this.host.reset(this.id) }
+
+	/** @internal Copy the record into observable state. */
+	sync() {
+		const c = this.record
+		if (!c) return
+		this.state.setState({
+			title: c.title,
+			open: !!c.ws && c.ws.readyState === 1,
+			width: c.size?.width ?? null,
+			height: c.size?.height ?? null,
+			scheme: c.theme?.scheme ?? null,
+			theme: c.theme?.name ?? null,
+			evals: c.log.length,
+			createdAt: c.createdAt,
+			chats: [...c.chats],
+		})
+	}
+}
+
+export const CanvasHostStateSchema = FeatureStateSchema.extend({
+	canvases: z.array(z.string()).default([]).describe('Ids of the canvases this project has, open or not'),
+}).describe('The canvas host')
+export type CanvasHostState = z.infer<typeof CanvasHostStateSchema>
+export const CanvasHostOptionsSchema = FeatureOptionsSchema.extend({}).describe('Options for the canvas host')
+export type CanvasHostOptions = z.infer<typeof CanvasHostOptionsSchema>
+
+/**
+ * The workbench's canvases: pages an assistant draws on, shown as tiles in
+ * Luca Desktop. One per host. It serves the pages and their links, keeps
+ * each canvas's saved code, gives the model its canvas tools, and makes one
+ * `desktopCanvas` per tile.
+ *
+ * Use it on an assistant with `assistant.use(host.toTools({ chat }))`: the
+ * tools tag new canvases with that chat, and the assistant hears on its next
+ * turn when one of them changed size or theme. A coding agent (Claude Code,
+ * Codex) gets the same tools over MCP at `/mcp/canvas`.
+ *
+ * Workbench only: registered when the workbench host starts. Call
+ * `configure()` before it serves anything.
+ *
+ * @example
+ * ```typescript
+ * const host = container.feature('canvasHost')
+ * host.configure({ broadcast, lucaVersion: '3.20.0', port: () => 7700 })
+ * host.on('pageEvent', (id, name, data) => console.log(id, name, data))
+ * assistant.use(host.toTools({ chat: conversationId }))
+ * ```
+ */
+export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
+	static override shortcut = 'features.canvasHost' as const
+	static override stability = 'experimental' as const
+	static override category = 'ui-output' as const
+	static override stateSchema = CanvasHostStateSchema
+	static override optionsSchema = CanvasHostOptionsSchema
+	static override eventsSchema = FeatureEventsSchema.extend({
+		pageEvent: z.tuple([z.string().describe('Canvas id'), z.string().describe('Event name'), z.any().describe('Data')]).describe('A page called emit(name, data). The guides answer their buttons this way'),
+		pageReady: z.tuple([z.string().describe('Canvas id')]).describe('A page linked and finished its replay: what draws with keep: false draws again here'),
+	})
+	static { Feature.register(this, 'canvasHost') }
+
+	private canvases = new Map<string, DesktopCanvas>()
 	private snapshots = new Map<string, Pending>()
 	private bundlePath: string | undefined | null = null
 	private vendorDir: string | undefined | null = null
 	private loaded = false
-	private tiles: MapTiles
+	private _tiles?: MapTiles
 	/** One MCP server per chat (`''` for none), so a canvas it opens is tagged with that chat. */
 	private mcpHandles = new Map<string, Promise<(req: any, res: any, body?: any) => Promise<void>>>()
-	private eventListeners: Array<(id: string, name: string, data: unknown) => void> = []
-	private readyListeners: Array<(id: string) => void> = []
-	/**
-	 * The bearer token of `/mcp/canvas`, the canvas tools for a coding agent
-	 * (Claude Code, Codex) an assistant runs on. It opens that route only.
-	 */
-	readonly mcpToken: string
+	private broadcast: Broadcast = () => {}
+	private lucaVersion = 'latest'
+	private port: () => number = () => 0
+	private _mcpToken?: string
 	/**
 	 * More host tools the `/mcp/canvas` server gives a coding agent, next to
 	 * the canvas tools (the run tools). Set before the first MCP request.
 	 */
 	moreTools?: (chat?: string) => { schemas: Record<string, any>; handlers: Record<string, any> }
 
-	constructor(
-		private container: any,
-		private broadcast: Broadcast,
-		private opts: { lucaVersion: string; port: () => number },
-	) {
-		this.mcpToken = String(container.utils.uuid()).replace(/-/g, '')
-		this.tiles = new MapTiles(container, { lucaVersion: opts.lucaVersion })
+	/** Give the host what it can't take as options: the frame broadcaster, the luca version, the bound port. */
+	configure(opts: { broadcast?: Broadcast; lucaVersion?: string; port?: () => number }): this {
+		if (opts.broadcast) this.broadcast = opts.broadcast
+		if (opts.lucaVersion) this.lucaVersion = opts.lucaVersion
+		if (opts.port) this.port = opts.port
+		this._tiles = undefined
+		return this
+	}
+
+	/**
+	 * The bearer token of `/mcp/canvas`, the canvas tools for a coding agent
+	 * (Claude Code, Codex) an assistant runs on. It opens that route only.
+	 */
+	get mcpToken(): string {
+		if (!this._mcpToken) this._mcpToken = String(this.container.utils.uuid()).replace(/-/g, '')
+		return this._mcpToken
+	}
+
+	private get tiles(): MapTiles {
+		if (!this._tiles) this._tiles = new MapTiles(this.container, { lucaVersion: this.lucaVersion })
+		return this._tiles
+	}
+
+	/** The `desktopCanvas` for an id, if this project has that canvas. */
+	canvas(id: string): DesktopCanvas | undefined {
+		this.load()
+		return this.canvases.get(id)
+	}
+
+	private records(): CanvasRecord[] {
+		return [...this.canvases.values()].map((t) => t.record!).filter(Boolean)
+	}
+
+	private record(id: string): CanvasRecord | undefined {
+		return this.canvases.get(id)?.record
+	}
+
+	private publishIds() {
+		this.state.set('canvases', [...this.canvases.keys()])
 	}
 
 	/**
@@ -592,7 +760,7 @@ export class Canvases {
 		return {
 			'luca-canvas': {
 				type: 'http',
-				url: `http://127.0.0.1:${this.opts.port()}/mcp/canvas${query}`,
+				url: `http://127.0.0.1:${this.port()}/mcp/canvas${query}`,
 				headers: { Authorization: `Bearer ${this.mcpToken}` },
 			},
 		}
@@ -609,7 +777,7 @@ export class Canvases {
 		let handle = this.mcpHandles.get(chat)
 		if (handle) return handle
 		handle = (async () => {
-			const mcp = this.container.server('mcp', { serverName: 'luca-canvas', serverVersion: this.opts.lucaVersion })
+			const mcp = this.container.server('mcp', { serverName: 'luca-canvas', serverVersion: this.lucaVersion })
 			const own = this.toTools({ chat: chat || undefined })
 			const more = this.moreTools?.(chat || undefined)
 			const schemas = { ...own.schemas, ...more?.schemas }
@@ -626,12 +794,6 @@ export class Canvases {
 		this.mcpHandles.set(chat, handle)
 		return handle
 	}
-
-	/** Hear every `emit(name, data)` a page sends. The guides answer their buttons this way. */
-	onPageEvent(fn: (id: string, name: string, data: unknown) => void) { this.eventListeners.push(fn) }
-
-	/** Hear a page that just linked and finished its replay: what draws with `keep: false` draws again here. */
-	onPageReady(fn: (id: string) => void) { this.readyListeners.push(fn) }
 
 	// --- Storage ---
 
@@ -652,13 +814,29 @@ export class Canvases {
 				try {
 					const saved = fs.readJson(this.container.paths.resolve(this.storeDir, file))
 					if (!saved?.id || !ID_PATTERN.test(saved.id)) continue
-					this.canvases.set(saved.id, this.fresh(saved.id, String(saved.title || saved.id), saved.key, saved.createdAt, Array.isArray(saved.log) ? saved.log.map(String) : []))
+					this.adopt(this.fresh(saved.id, String(saved.title || saved.id), saved.key, saved.createdAt, Array.isArray(saved.log) ? saved.log.map(String) : []))
 				} catch {}
 			}
 		} catch {}
 	}
 
-	private save(c: Canvas) {
+	/** Give a record its `desktopCanvas`. An instance cached from a removed canvas of the same id starts over. */
+	private adopt(c: CanvasRecord): DesktopCanvas {
+		const tile = this.container.feature('desktopCanvas', { id: c.id }) as DesktopCanvas
+		tile.record = c
+		tile.hostRef = this
+		this.canvases.set(c.id, tile)
+		tile.sync()
+		this.publishIds()
+		return tile
+	}
+
+	/** Copy a record into its tile's observable state. */
+	private touch(c: CanvasRecord) {
+		this.canvases.get(c.id)?.sync()
+	}
+
+	private save(c: CanvasRecord) {
 		try {
 			const fs = this.container.feature('fs')
 			fs.ensureFolder(this.storeDir)
@@ -668,7 +846,7 @@ export class Canvases {
 		}
 	}
 
-	private fresh(id: string, title: string, key?: string, createdAt?: string, log: string[] = []): Canvas {
+	private fresh(id: string, title: string, key?: string, createdAt?: string, log: string[] = []): CanvasRecord {
 		return {
 			id,
 			title,
@@ -687,7 +865,7 @@ export class Canvases {
 
 	// --- Views ---
 
-	private view(c: Canvas): CanvasView {
+	private view(c: CanvasRecord): CanvasView {
 		return {
 			id: c.id,
 			title: c.title,
@@ -698,18 +876,18 @@ export class Canvases {
 			theme: c.theme?.name ?? null,
 			evals: c.log.length,
 			createdAt: c.createdAt,
-			url: `http://127.0.0.1:${this.opts.port()}/canvas/${c.id}/?key=${c.key}`,
+			url: `http://127.0.0.1:${this.port()}/canvas/${c.id}/?key=${c.key}`,
 		}
 	}
 
 	list(): CanvasView[] {
 		this.load()
-		return [...this.canvases.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((c) => this.view(c))
+		return this.records().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((c) => this.view(c))
 	}
 
 	get(id: string): CanvasView | undefined {
 		this.load()
-		const c = this.canvases.get(id)
+		const c = this.record(id)
 		return c ? this.view(c) : undefined
 	}
 
@@ -729,11 +907,11 @@ export class Canvases {
 			const base = id
 			while (this.canvases.has(id)) id = `${base}-${n++}`
 		}
-		let c = this.canvases.get(id)
+		let c = this.record(id)
 		const created = !c
 		if (!c) {
 			c = this.fresh(id, title)
-			this.canvases.set(id, c)
+			this.adopt(c)
 			this.save(c)
 		}
 		if (input.open !== false) this.broadcastOpen(c, input.chat)
@@ -747,9 +925,12 @@ export class Canvases {
 	/** Forget a canvas: its saved code too. Its page, if open, is told to reload into nothing. */
 	remove(id: string): boolean {
 		this.load()
-		const c = this.canvases.get(id)
+		const c = this.record(id)
 		if (!c) return false
+		const tile = this.canvases.get(id)
 		this.canvases.delete(id)
+		this.publishIds()
+		if (tile) tile.record = undefined
 		try { c.ws?.close() } catch {}
 		try {
 			const fs = this.container.feature('fs')
@@ -763,18 +944,19 @@ export class Canvases {
 	/** Drop the saved code and reload the page: a blank canvas with the same id. */
 	reset(id: string): boolean {
 		this.load()
-		const c = this.canvases.get(id)
+		const c = this.record(id)
 		if (!c) return false
 		c.log = []
 		c.events = []
 		this.save(c)
+		this.touch(c)
 		this.sendTo(c, { type: 'reload' })
 		return true
 	}
 
 	events(id: string, since = 0): { status: number; body: any } {
 		this.load()
-		const c = this.canvases.get(id)
+		const c = this.record(id)
 		if (!c) return { status: 404, body: { error: `no canvas ${id}` } }
 		return { status: 200, body: { id, events: c.events.filter((e) => e.seq > since), last: c.seq } }
 	}
@@ -782,9 +964,9 @@ export class Canvases {
 	// --- Auth ---
 
 	/** The canvas a key opens, if the key is right for it. */
-	private byKey(id: string, key: string): Canvas | undefined {
+	private byKey(id: string, key: string): CanvasRecord | undefined {
 		this.load()
-		const c = this.canvases.get(id)
+		const c = this.record(id)
 		return c && key && key === c.key ? c : undefined
 	}
 
@@ -796,7 +978,7 @@ export class Canvases {
 		const key = String(req.headers['x-canvas-key'] || url.searchParams.get('key') || '')
 		if (!key) return false
 		this.load()
-		for (const c of this.canvases.values()) if (c.key === key) return true
+		for (const c of this.records()) if (c.key === key) return true
 		return false
 	}
 
@@ -826,7 +1008,7 @@ export class Canvases {
 		// The runtime: any canvas key opens it.
 		if (seg[1] === 'runtime' && seg[2] === 'luca.mjs' && seg.length === 3) {
 			this.load()
-			if (![...this.canvases.values()].some((c) => c.key === key)) { send(401, 'text/plain', 'unauthorized'); return true }
+			if (!this.records().some((c) => c.key === key)) { send(401, 'text/plain', 'unauthorized'); return true }
 			if (this.bundlePath === null) this.bundlePath = findWebBundle(this.container)
 			if (this.bundlePath) {
 				try {
@@ -835,7 +1017,7 @@ export class Canvases {
 				} catch {}
 			}
 			// No local build: the same version from unpkg, which the CSP allows.
-			send(302, 'text/plain', '', { location: `${UNPKG}/luca@${this.opts.lucaVersion}/dist/browser.mjs` })
+			send(302, 'text/plain', '', { location: `${UNPKG}/luca@${this.lucaVersion}/dist/browser.mjs` })
 			return true
 		}
 
@@ -857,7 +1039,7 @@ export class Canvases {
 		if (seg[1] === '_components' && seg.length === 4) {
 			this.load()
 			const ck = decodeURIComponent(seg[2]!)
-			if (![...this.canvases.values()].some((c) => c.key === ck)) { send(401, 'text/plain', 'unauthorized'); return true }
+			if (!this.records().some((c) => c.key === ck)) { send(401, 'text/plain', 'unauthorized'); return true }
 			const file = componentFile(this.container, decodeURIComponent(seg[3]!))
 			if (!file) { send(404, 'text/plain', `no component ${seg[3]} in components/`); return true }
 			void this.container.feature('transpiler').bundle(file, COMPONENT_EXTERNALS, { target: 'browser', format: 'esm' })
@@ -870,7 +1052,7 @@ export class Canvases {
 		// Map tiles: any canvas key opens them. Six segments, so a canvas with the id `tiles` keeps its own paths.
 		if (seg[1] === 'tiles' && seg.length === 6) {
 			this.load()
-			if (![...this.canvases.values()].some((c) => c.key === key)) { send(401, 'text/plain', 'unauthorized'); return true }
+			if (!this.records().some((c) => c.key === key)) { send(401, 'text/plain', 'unauthorized'); return true }
 			const want = parseTilePath(seg.slice(2))
 			if (!want) { send(404, 'text/plain', 'no such map tile'); return true }
 			void this.tiles.get(want)
@@ -904,7 +1086,7 @@ export class Canvases {
 
 	/** A page linked. A newer link replaces an older one (the page reloaded, or a second window). */
 	attachLink(id: string, ws: WebSocket) {
-		const c = this.canvases.get(id)
+		const c = this.record(id)
 		if (!c) { try { ws.close() } catch {} ; return }
 		const previous = c.ws
 		c.ws = ws
@@ -921,18 +1103,21 @@ export class Canvases {
 			c.ready = false
 			for (const [rid, p] of c.pending) { clearTimeout(p.timer); p.resolve({ ok: false, error: 'the canvas page closed' }); c.pending.delete(rid) }
 			this.broadcast({ type: 'canvas-state', id: c.id, text: 'closed', at: Date.now() })
+			this.touch(c)
+			this.canvases.get(c.id)?.emit('closed')
 		}
 		ws.on('close', gone)
 		ws.on('error', gone)
 	}
 
-	private onPageMessage(c: Canvas, ws: WebSocket, msg: any) {
+	private onPageMessage(c: CanvasRecord, ws: WebSocket, msg: any) {
 		if (c.ws !== ws || !msg || typeof msg.type !== 'string') return
 		switch (msg.type) {
 			case 'hello': {
 				c.size = { width: Number(msg.width) || 0, height: Number(msg.height) || 0 }
 				c.theme = parseCanvasTheme(msg.theme) ?? c.theme
 				this.broadcast({ type: 'canvas-state', id: c.id, text: 'open', at: Date.now() })
+				this.touch(c)
 				// A page that just loaded is blank: draw the saved code again, then let waiters in.
 				// A page that only lost the host (it restarted) still has its drawing.
 				void (msg.fresh ? this.replay(c) : Promise.resolve()).finally(() => {
@@ -941,16 +1126,20 @@ export class Canvases {
 					const waiters = c.waiters
 					c.waiters = []
 					waiters.forEach((w) => w())
-					for (const fn of this.readyListeners) { try { fn(c.id) } catch {} }
+					this.touch(c)
+					this.canvases.get(c.id)?.emit('ready')
+					this.emit('pageReady', c.id)
 				})
 				return
 			}
 			case 'size':
 				c.size = { width: Number(msg.width) || 0, height: Number(msg.height) || 0 }
+				this.touch(c)
 				return
 			case 'theme': {
 				const theme = parseCanvasTheme(msg)
 				if (theme) c.theme = theme
+				this.touch(c)
 				return
 			}
 			case 'result':
@@ -970,13 +1159,14 @@ export class Canvases {
 				c.events.push(ev)
 				if (c.events.length > MAX_EVENTS) c.events.splice(0, c.events.length - MAX_EVENTS)
 				this.broadcast({ type: 'canvas-event', id: c.id, name, text: JSON.stringify(ev.data ?? null).slice(0, 500), at: ev.at })
-				for (const fn of this.eventListeners) { try { fn(c.id, name, ev.data) } catch {} }
+				this.canvases.get(c.id)?.emit('pageEvent', name, ev.data)
+				this.emit('pageEvent', c.id, name, ev.data)
 				return
 			}
 		}
 	}
 
-	private async replay(c: Canvas) {
+	private async replay(c: CanvasRecord) {
 		if (!c.log.length || c.replaying) return
 		c.replaying = true
 		try {
@@ -989,13 +1179,13 @@ export class Canvases {
 		}
 	}
 
-	private sendTo(c: Canvas, msg: Record<string, unknown>): boolean {
+	private sendTo(c: CanvasRecord, msg: Record<string, unknown>): boolean {
 		if (!c.ws || c.ws.readyState !== 1) return false
 		try { c.ws.send(JSON.stringify(msg)); return true } catch { return false }
 	}
 
 	/** Wait for the page to link (and finish its replay). */
-	private waitForPage(c: Canvas, ms: number): Promise<boolean> {
+	private waitForPage(c: CanvasRecord, ms: number): Promise<boolean> {
 		if (c.ws && c.ws.readyState === 1 && c.ready) return Promise.resolve(true)
 		return new Promise((resolve) => {
 			const timer = setTimeout(() => { c.waiters = c.waiters.filter((w) => w !== done); resolve(false) }, ms)
@@ -1004,7 +1194,7 @@ export class Canvases {
 		})
 	}
 
-	private rawEval(c: Canvas, code: string, timeoutMs: number): Promise<any> {
+	private rawEval(c: CanvasRecord, code: string, timeoutMs: number): Promise<any> {
 		const requestId = String(this.container.utils.uuid()).slice(0, 12)
 		return new Promise((resolve) => {
 			const timer = setTimeout(() => { c.pending.delete(requestId); resolve({ ok: false, error: `no answer after ${Math.round(timeoutMs / 1000)}s` }) }, timeoutMs)
@@ -1025,7 +1215,7 @@ export class Canvases {
 	/** Where the page loads React from: this host, else the same luca version on unpkg. */
 	private vendorBase(): string {
 		if (this.vendorDir === null) this.vendorDir = findCanvasVendorDir(this.container)
-		return this.vendorDir ? VENDOR_ROUTE : `${UNPKG}/luca@${this.opts.lucaVersion}/dist/canvas-vendor/`
+		return this.vendorDir ? VENDOR_ROUTE : `${UNPKG}/luca@${this.lucaVersion}/dist/canvas-vendor/`
 	}
 
 	/** The project's components a canvas can import as `@project/<name>`. */
@@ -1039,7 +1229,7 @@ export class Canvases {
 	 */
 	async eval(id: string, code: string, opts: { timeoutMs?: number; keep?: boolean; chat?: string } = {}): Promise<any> {
 		this.load()
-		const c = this.canvases.get(id)
+		const c = this.record(id)
 		if (!c) return { ok: false, error: `no canvas ${id}. Make one with createCanvas.` }
 		if (typeof code !== 'string' || !code.trim()) return { ok: false, error: 'code is required' }
 		if (code.length > MAX_CODE) return { ok: false, error: `code is longer than ${MAX_CODE} characters` }
@@ -1056,6 +1246,7 @@ export class Canvases {
 			c.log.push(js)
 			if (c.log.length > MAX_LOG) c.log.splice(0, c.log.length - MAX_LOG)
 			this.save(c)
+			this.touch(c)
 		}
 		return { ...answer, ms: Date.now() - started }
 	}
@@ -1067,7 +1258,7 @@ export class Canvases {
 	 */
 	async snapshot(id: string): Promise<any> {
 		this.load()
-		const c = this.canvases.get(id)
+		const c = this.record(id)
 		if (!c) return { ok: false, error: `no canvas ${id}` }
 		if (!(await this.waitForPage(c, CONNECT_WAIT_MS))) return { ok: false, error: 'the canvas page is not open' }
 		const ask = (send: (requestId: string) => boolean, ms: number) => new Promise<any>((resolve) => {
@@ -1100,7 +1291,7 @@ export class Canvases {
 	}
 
 	closeAll() {
-		for (const c of this.canvases.values()) {
+		for (const c of this.records()) {
 			for (const p of c.pending.values()) { clearTimeout(p.timer); p.resolve({ ok: false, error: 'the host closed' }) }
 			c.pending.clear()
 			try { c.ws?.close() } catch {}
@@ -1115,11 +1306,11 @@ export class Canvases {
 	/** Per chat and canvas, the size and theme the model last heard. Key `<chat>\n<id>`. */
 	private seen = new Map<string, { size: string; theme: string }>()
 
-	private stageOf(c: Canvas): CanvasStage {
+	private stageOf(c: CanvasRecord): CanvasStage {
 		return { width: c.size?.width ?? null, height: c.size?.height ?? null, scheme: c.theme?.scheme ?? null, theme: c.theme?.name ?? null }
 	}
 
-	private signature(c: Canvas): { size: string; theme: string } {
+	private signature(c: CanvasRecord): { size: string; theme: string } {
 		return {
 			size: c.size ? `${c.size.width}x${c.size.height}` : '',
 			theme: c.theme ? `${c.theme.name}|${c.theme.scheme}|${canvasTokensText(c.theme.vars)}` : '',
@@ -1132,13 +1323,16 @@ export class Canvases {
 	 * yet. Remembers what it told, so the turn note only says what is new.
 	 */
 	report(id: string, chat?: string): { stage: CanvasStage; tokens?: Record<string, string> } | undefined {
-		const c = this.canvases.get(id)
+		const c = this.record(id)
 		if (!c) return undefined
 		const now = this.signature(c)
 		const key = `${chat ?? ''}\n${id}`
 		const before = this.seen.get(key)
 		const tokens = c.theme && (!before || before.theme !== now.theme) ? c.theme.vars : undefined
-		if (chat) { c.chats.add(chat); this.seen.set(key, now) }
+		if (chat) {
+			if (!c.chats.has(chat)) { c.chats.add(chat); this.touch(c) }
+			this.seen.set(key, now)
+		}
 		return { stage: this.stageOf(c), ...(tokens ? { tokens } : {}) }
 	}
 
@@ -1150,7 +1344,7 @@ export class Canvases {
 	turnNote(chat: string): string | null {
 		if (!chat) return null
 		const lines: string[] = []
-		for (const c of this.canvases.values()) {
+		for (const c of this.records()) {
 			if (!c.chats.has(chat)) continue
 			const key = `${chat}\n${c.id}`
 			const before = this.seen.get(key)
@@ -1170,10 +1364,11 @@ export class Canvases {
 	// --- Assistant tools ---
 
 	/**
-	 * The tools a chat assistant gets: `assistant.use(canvases.toTools({ chat }))`.
-	 * `chat` (the conversation id) tags the canvases they open with that chat.
+	 * The tools a chat assistant gets: `assistant.use(host.toTools({ chat }))`.
+	 * `chat` (the conversation id) tags the canvases they open with that chat,
+	 * and the bundle's setup adds the canvas note to that assistant's turns.
 	 */
-	toTools(opts: { chat?: string } = {}) {
+	override toTools(opts: { chat?: string; only?: string[]; except?: string[] } = {}): ToolsBundle {
 		const chat = opts.chat
 		const schemas = {
 			createCanvas: z.object({
@@ -1202,7 +1397,7 @@ export class Canvases {
 			createCanvas: async (args: { title?: string; id?: string }) => {
 				const answer = this.create({ title: args?.title, id: args?.id, chat })
 				if (answer.status !== 200) return answer.body
-				const c = this.canvases.get(answer.body.canvas.id)!
+				const c = this.record(answer.body.canvas.id)!
 				const open = await this.waitForPage(c, CONNECT_WAIT_MS)
 				const components = this.components()
 				return { ...answer.body, canvas: this.view(c), ready: open, ...this.report(c.id, chat), ...(components.length ? { components } : {}), note: open ? undefined : 'The page has not linked yet. canvasEval waits for it.' }
@@ -1223,6 +1418,30 @@ export class Canvases {
 			listCanvases: async () => ({ canvases: this.list() }),
 			resetCanvas: async (args: { id: string }) => (this.reset(String(args?.id || '')) ? { ok: true } : { ok: false, error: `no canvas ${args?.id}` }),
 		}
-		return { schemas, handlers }
+		let names = Object.keys(schemas) as Array<keyof typeof schemas>
+		if (opts.only) names = names.filter((n) => opts.only!.includes(n))
+		if (opts.except) names = names.filter((n) => !opts.except!.includes(n))
+		return {
+			schemas: Object.fromEntries(names.map((n) => [n, schemas[n]])),
+			handlers: Object.fromEntries(names.map((n) => [n, handlers[n]])),
+			provider: { name: 'canvasHost', category: CanvasHost.category, stability: CanvasHost.stability, options: {}, totalToolCount: Object.keys(schemas).length, uuid: this.uuid },
+			...(chat ? { setup: (consumer: any) => this.noteTurns(consumer, chat) } : {}),
+		}
+	}
+
+	/**
+	 * Put the canvas note before each user message of this chat, when one of
+	 * its canvases changed size or theme since the model last heard. Runs as a
+	 * beforeAsk interceptor, so it reaches every assistant, coding agents too.
+	 */
+	private noteTurns(assistant: any, chat: string) {
+		if (typeof assistant?.intercept !== 'function') return
+		assistant.intercept('beforeAsk', async (ctx: { question: string | any[] }, next: () => Promise<void>) => {
+			if (typeof ctx.question === 'string') {
+				const note = this.turnNote(chat)
+				if (note) ctx.question = `${note}\n\n${ctx.question}`
+			}
+			await next()
+		})
 	}
 }

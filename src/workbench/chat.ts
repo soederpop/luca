@@ -416,14 +416,13 @@ export class ChatSessions {
 	private infos = new Map<string, any>()
 	private discovered: Promise<any> | null = null
 	/** Tools the host gives every chat assistant (the canvas tools). */
-	extraTools?: (conversationId: string) => { schemas: Record<string, any>; handlers: Record<string, (...args: any[]) => any> }
 	/**
-	 * Context for the start of a turn the user sent, such as a canvas that
-	 * changed size or theme. It goes before the user's message, not into the
-	 * system prompt: a changed system prompt would miss the prompt cache for
-	 * the whole conversation.
+	 * Host tools for each chat. A `setup` runs on the assistant too: the canvas
+	 * tools use it to put a note before the user's message when a canvas
+	 * changed size or theme (a beforeAsk interceptor). Before the message, not
+	 * in the system prompt: a changed system prompt would miss the prompt cache.
 	 */
-	turnNote?: (conversationId: string) => string | null
+	extraTools?: (conversationId: string) => { schemas: Record<string, any>; handlers: Record<string, (...args: any[]) => any>; setup?: (consumer: any) => void }
 	/** The same tools as MCP servers, for an assistant that runs on a coding agent (Claude Code, Codex). */
 	agentMcpServers?: (conversationId: string) => Record<string, any>
 	/** The URL of a session's own MCP route, `/mcp/chat/<token>` on the host. */
@@ -1082,10 +1081,7 @@ export class ChatSessions {
 		if (opened.status !== 200 || opened.body.ok === false) return opened
 		const s = this.sessions.get(this.key(name, conversationId))!
 		if (s.turn) return { status: 409, body: { error: 'A reply is still coming. Stop it first.' } }
-		let note: string | null = null
-		try { note = this.turnNote?.(conversationId) ?? null } catch {}
-		const asked = note ? `${note}\n\n${text}` : text
-		return this.runTurn(s, text, () => s.instance.ask(asked))
+		return this.runTurn(s, text, () => s.instance.ask(text))
 	}
 
 	/**
@@ -1306,9 +1302,6 @@ export class ChatSessions {
 		const s = this.sessions.get(this.key(name, conversationId))!
 		if (s.turn) throw new Error('A reply is still coming. Stop it first.')
 		if (options.signal.aborted) return
-		let note: string | null = null
-		try { note = this.turnNote?.(conversationId) ?? null } catch {}
-		const asked = note ? `${note}\n\n${text}` : text
 		const onChunk = (chunk: string) => { if (chunk) options.onTextDelta(chunk) }
 		const onAbort = () => { try { s.instance.abort() } catch {} }
 		s.instance.on('chunk', onChunk)
@@ -1317,7 +1310,7 @@ export class ChatSessions {
 		try {
 			await this.runTurn(s, text, async () => {
 				try {
-					return await s.instance.ask(asked)
+					return await s.instance.ask(text)
 				} catch (err) {
 					failure = err
 					throw err

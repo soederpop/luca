@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { canvasCsp, canvasSlug, canvasHtml, canvasNote, stripCanvasNote, parseCanvasTheme, Canvases, CANVAS_READ_ROUTES } from '../src/workbench/canvas'
+import { canvasCsp, canvasSlug, canvasHtml, canvasNote, stripCanvasNote, parseCanvasTheme, CanvasHost, DesktopCanvas, CANVAS_READ_ROUTES } from '../src/workbench/canvas'
 import { messagesView } from '../src/workbench/chat'
 import { MapTiles, parseTilePath, tileUrl, tileSourcesForPage, TILE_SOURCES } from '../src/workbench/map-tiles'
 import { NodeContainer } from '../src/node/container'
@@ -148,16 +148,7 @@ describe('canvas theme and stage', () => {
 	})
 
 	it('tells a chat what changed since it last heard, once', async () => {
-		const files = new Map<string, any>()
-		const fake: any = {
-			cwd: '/x',
-			utils: { uuid: () => crypto.randomUUID(), hashObject: () => 'h' },
-			paths: { resolve: (...p: string[]) => p.join('/') },
-			feature: (name: string) => name === 'os'
-				? { cacheDir: '/cache' }
-				: { exists: (f: string) => files.has(f), readdirSync: () => [], ensureFolder: () => {}, writeJson: (f: string, v: any) => files.set(f, v), readJson: (f: string) => files.get(f) },
-		}
-		const canvases = new Canvases(fake, () => {}, { lucaVersion: '0', port: () => 1 })
+		const canvases = hostInTemp()
 		const { handlers } = canvases.toTools({ chat: 'conv1' })
 		// A stand-in page link: it answers evals and says hello with a size and a theme.
 		let onMessage: (raw: string) => void = () => {}
@@ -190,7 +181,96 @@ describe('canvas theme and stage', () => {
 		expect(canvases.turnNote('conv2')).toBeNull()
 		expect(canvases.get('sales')!.theme).toBe('new-moon')
 	})
+
+	it('gives each tile a desktopCanvas with live state and events', async () => {
+		const canvases = hostInTemp()
+		canvases.create({ id: 'board', title: 'Board', open: false })
+		const tile = canvases.canvas('board')!
+		expect(tile).toBeInstanceOf(DesktopCanvas)
+		expect(tile.state.get('title')).toBe('Board')
+		expect(tile.state.get('open')).toBe(false)
+		expect(canvases.state.get('canvases')).toEqual(['board'])
+
+		const seen: any[] = []
+		tile.on('pageEvent', (name: string, data: unknown) => seen.push(['tile', name, data]))
+		canvases.on('pageEvent', (id: string, name: string, data: unknown) => seen.push(['host', id, name, data]))
+		let ready = 0
+		canvases.on('pageReady', () => { ready++ })
+
+		const page = linkStub(canvases, 'board')
+		page.say({ type: 'hello', width: 300, height: 200, fresh: false })
+		await Bun.sleep(10)
+		expect(tile.state.get('open')).toBe(true)
+		expect(tile.state.get('width')).toBe(300)
+		expect(ready).toBe(1)
+		page.say({ type: 'event', name: 'clicked', data: { x: 1 } })
+		expect(seen).toEqual([['tile', 'clicked', { x: 1 }], ['host', 'board', 'clicked', { x: 1 }]])
+
+		expect((await tile.eval('1')).ok).toBe(true)
+		expect(tile.state.get('evals')).toBe(1)
+		page.say({ type: 'size', width: 400, height: 250 })
+		expect(tile.state.get('width')).toBe(400)
+
+		expect(canvases.remove('board')).toBe(true)
+		expect(canvases.canvas('board')).toBeUndefined()
+		expect(canvases.state.get('canvases')).toEqual([])
+	})
+
+	it('adds the canvas note to the chat assistant turns through beforeAsk', async () => {
+		const canvases = hostInTemp()
+		const bundle = canvases.toTools({ chat: 'conv1' })
+		expect(typeof bundle.setup).toBe('function')
+		expect(canvases.toTools().setup).toBeUndefined()
+		const interceptors: any[] = []
+		bundle.setup!({ intercept: (point: string, fn: any) => interceptors.push([point, fn]) } as any)
+		expect(interceptors.map((i) => i[0])).toEqual(['beforeAsk'])
+		const run = async (question: any) => {
+			const ctx = { question }
+			await interceptors[0][1](ctx, async () => {})
+			return ctx.question
+		}
+
+		canvases.create({ id: 'sales', title: 'Sales', open: false })
+		const page = linkStub(canvases, 'sales')
+		page.say({ type: 'hello', width: 640, height: 480, fresh: false })
+		await Bun.sleep(10)
+		await bundle.handlers.canvasEval({ id: 'sales', code: '1' })
+		expect(await run('hi')).toBe('hi')
+
+		page.say({ type: 'size', width: 820, height: 540 })
+		const asked = await run('make it bigger')
+		expect(asked).toStartWith('<canvas-update>')
+		expect(asked).toEndWith('\n\nmake it bigger')
+		expect(stripCanvasNote(asked)).toBe('make it bigger')
+		// told once; an image question passes through untouched
+		page.say({ type: 'size', width: 900, height: 540 })
+		const parts = [{ type: 'text', text: 'look' }]
+		expect(await run(parts)).toBe(parts)
+	})
 })
+
+/** A canvas host whose saved canvases go to a temp folder, not the real cache. */
+function hostInTemp(): CanvasHost {
+	const dir = mkdtempSync(join(base, 'luca-canvas-host-'))
+	tempDirs.push(dir)
+	const container = new NodeContainer({ cwd: dir })
+	const host = (container.feature('canvasHost') as CanvasHost).configure({ lucaVersion: '0', port: () => 1 })
+	Object.defineProperty(host, 'storeDir', { get: () => join(dir, 'store') })
+	return host
+}
+
+/** A stand-in page link: it answers evals with ok, and `say` sends a page message. */
+function linkStub(host: CanvasHost, id: string) {
+	let onMessage: (raw: string) => void = () => {}
+	const ws: any = {
+		readyState: 1,
+		on: (ev: string, fn: any) => { if (ev === 'message') onMessage = fn },
+		send: (raw: string) => { const m = JSON.parse(raw); if (m.type === 'eval') onMessage(JSON.stringify({ type: 'result', requestId: m.requestId, ok: true, value: 1 })) },
+		close: () => {},
+	}
+	host.attachLink(id, ws)
+	return { say: (msg: any) => onMessage(JSON.stringify(msg)) }
+}
 
 // A PNG's first bytes are not valid UTF-8: a cache that reads tiles as text would damage them.
 const TILE_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe, 0x80, 0xc3, 0x28])
