@@ -34,6 +34,19 @@ final class VoiceSetupTests: XCTestCase {
         XCTAssertNil(chosen.file)
     }
 
+    func testVoicesMatchEveryWordOfTheFilterInLabelOrId() throws {
+        let list = try JSONDecoder().decode(WorkbenchVoiceList.self, from: Data("""
+        {"voices":[{"id":"AWS.Polly.Danielle-Neural","label":"Danielle (Neural) · aws · en-US"},
+                   {"id":"AWS.Polly.Isabelle-Neural","label":"Isabelle (Neural) · aws · fr-BE"},
+                   {"id":"af_bella","label":"af_bella"}]}
+        """.utf8))
+        XCTAssertNil(list.error)
+        XCTAssertEqual(VoiceSetupContent.matching(list.voices, "").count, 3)
+        XCTAssertEqual(VoiceSetupContent.matching(list.voices, "neural en-us").map(\.id), ["AWS.Polly.Danielle-Neural"])
+        XCTAssertEqual(VoiceSetupContent.matching(list.voices, "BELLA").map(\.id), ["af_bella"])
+        XCTAssertEqual(VoiceSetupContent.matching(list.voices, "polly isabelle").map(\.id), ["AWS.Polly.Isabelle-Neural"])
+    }
+
     @MainActor func testTheInstallerIsAStartCommand() {
         XCTAssertNotNil(TerminalContent.startCommands["whisper-cpp"])
     }
@@ -42,7 +55,7 @@ final class VoiceSetupTests: XCTestCase {
         let map = Keymap.merged(defaults: DefaultKeymap.file, user: nil)
         XCTAssertEqual(TileURI("luca://shop/voice")?.kindKey, "luca-voice")
         XCTAssertEqual(map.binding(for: "luca.voice")?.scope, .leader)
-        for action in ["lucaVoice.tts", "lucaVoice.stt", "lucaVoice.voice", "lucaVoice.play", "lucaVoice.key", "lucaVoice.add", "lucaVoice.remove", "lucaVoice.get", "lucaVoice.reload", "lucaVoice.restart"] {
+        for action in ["lucaVoice.tts", "lucaVoice.stt", "lucaVoice.voice", "lucaVoice.filter", "lucaVoice.play", "lucaVoice.key", "lucaVoice.add", "lucaVoice.remove", "lucaVoice.get", "lucaVoice.reload", "lucaVoice.restart"] {
             XCTAssertEqual(map.binding(for: action)?.kind, "luca-voice", action)
         }
     }

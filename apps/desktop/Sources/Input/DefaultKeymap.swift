@@ -230,7 +230,8 @@ bindings:
   lucaAi.restart:       { key: "R", label: "restart the workbench host", scope: kind.luca-ai }
   lucaVoice.tts:        { key: "t", label: "choose the text-to-speech engine for every chat", scope: kind.luca-voice }
   lucaVoice.stt:        { key: "s", label: "choose the speech-to-text engine for every chat", scope: kind.luca-voice }
-  lucaVoice.voice:      { key: "v", label: "choose the voice", scope: kind.luca-voice }
+  lucaVoice.voice:      { key: "v", label: "choose the voice from the engine's list", scope: kind.luca-voice }
+  lucaVoice.filter:     { key: "/", label: "filter the voices shown", scope: kind.luca-voice }
   lucaVoice.play:       { key: "p", label: "play a sample of the voice", scope: kind.luca-voice }
   lucaVoice.key:        { key: "k", label: "save an API key (ElevenLabs, Telnyx, a server)", scope: kind.luca-voice }
   lucaVoice.add:        { key: "a", label: "add an OpenAI-compatible server (Kokoro, Whisper)", scope: kind.luca-voice }

@@ -455,6 +455,11 @@ export class VoiceProviders extends Feature<z.infer<typeof VoiceProvidersStateSc
 			const name = spec || this.defaultSpec('tts')
 			if (!name) return { voices: [], error: 'no text-to-speech engine' }
 			const profile = name === 'openai' ? { baseURL: 'https://api.openai.com', apiMode: 'openai-audio' } : (this.modelProviders.get(name) || { apiMode: name })
+			if (profile.apiMode === 'voicebox') {
+				const client = this.container.client('voicebox' as any, profile.baseURL ? { baseURL: profile.baseURL } : {})
+				const listed: any[] = await client.listProfiles()
+				return { voices: listed.filter((v) => v?.id).map((v) => ({ id: String(v.id), label: [v.name || v.id, v.language].filter(Boolean).join(' · ') })) }
+			}
 			if (profile.apiMode === 'telnyx') {
 				const listed: any[] = await this.telnyx(profile).listVoices()
 				return { voices: listed.filter((v) => v.voice).map((v) => ({ id: String(v.voice), label: [v.name, v.provider, v.language].filter(Boolean).join(' · ') || String(v.voice) })) }

@@ -22,8 +22,21 @@ final class VoiceSetupContent: WorkbenchContent {
     @Published private(set) var playing = false
     /// What `voice:` in the app's settings.yml sets: it wins over the choice here.
     @Published private(set) var overrides: VoiceSettings = VoiceSettings()
+    /// The voices the chosen text-to-speech engine lists (its own API).
+    @Published private(set) var voices: [WorkbenchVoiceList.Voice] = []
+    @Published private(set) var voicesFor: String?
+    @Published private(set) var voicesError: String?
+    @Published private(set) var voicesLoading = false
+    /// Text that narrows the voices shown (`/`).
+    @Published private(set) var voiceFilter = ""
+    /// The voice a sample is playing for, or "" for the chosen one.
+    @Published private(set) var playingVoice: String?
     private var task: Task<Void, Never>?
+    private var voicesTask: Task<Void, Never>?
     private var player: AVAudioPlayer?
+
+    /// How many voice cards the tile draws; the palette (`v`) has all.
+    static let shownVoiceLimit = 60
 
     init(uri: TileURI) {
         super.init(kindId: Self.kind.id, uri: uri, title: "Voice")
@@ -40,6 +53,7 @@ final class VoiceSetupContent: WorkbenchContent {
         case "lucaVoice.stt": chooseEngine("stt")
         case "lucaVoice.tts": chooseEngine("tts")
         case "lucaVoice.voice": pickVoice()
+        case "lucaVoice.filter": askFilter()
         case "lucaVoice.play": play()
         case "lucaVoice.key": pickKey()
         case "lucaVoice.add": addServer()
@@ -62,6 +76,44 @@ final class VoiceSetupContent: WorkbenchContent {
         error = nil
         overrides = VoiceSettings.load()
         stateLabel = Self.label(view)
+        if view.active.tts != voicesFor { loadVoices(view.active.tts) }
+    }
+
+    /// Ask the engine for its voices. One list at a time; a newer ask wins.
+    func loadVoices(_ tts: String?, then: (() -> Void)? = nil) {
+        voicesTask?.cancel()
+        voicesFor = tts
+        voices = []
+        voicesError = nil
+        voiceFilter = ""
+        guard let tts, let host else { return }
+        voicesLoading = true
+        voicesTask = Task { [weak self] in
+            let list: WorkbenchVoiceList
+            do { list = try await host.voiceVoices(tts: tts) } catch { list = WorkbenchVoiceList(voices: [], error: ErrorText.message(error)) }
+            guard let self, !Task.isCancelled, self.voicesFor == tts else { return }
+            self.voices = list.voices
+            self.voicesError = list.error ?? (list.voices.isEmpty ? "\(tts) does not list its voices" : nil)
+            self.voicesLoading = false
+            then?()
+        }
+    }
+
+    /// The voices the tile shows: those that match the filter, at most `shownVoiceLimit`.
+    nonisolated static func matching(_ voices: [WorkbenchVoiceList.Voice], _ filter: String) -> [WorkbenchVoiceList.Voice] {
+        let words = filter.lowercased().split(separator: " ").map(String.init)
+        guard !words.isEmpty else { return voices }
+        return voices.filter { voice in
+            let text = "\(voice.label) \(voice.id)".lowercased()
+            return words.allSatisfy { text.contains($0) }
+        }
+    }
+
+    func askFilter() {
+        guard !voices.isEmpty else { return Shell.shared.flash(voicesError ?? "No voices to filter") }
+        PaletteController.shared.ask("show voices that match (empty: all)", initial: voiceFilter) { [weak self] text in
+            self?.voiceFilter = text.trimmingCharacters(in: .whitespaces)
+        }
     }
 
     private func ask(_ work: @escaping (WorkbenchClient) async throws -> WorkbenchVoiceSetup) {
@@ -80,13 +132,14 @@ final class VoiceSetupContent: WorkbenchContent {
     }
 
     /// A write: the answer carries the new view; a refusal is one line.
-    private func change(_ done: String?, _ work: @escaping (WorkbenchClient) async throws -> WorkbenchVoiceChange) {
+    private func change(_ done: String?, then: (() -> Void)? = nil, _ work: @escaping (WorkbenchClient) async throws -> WorkbenchVoiceChange) {
         guard let host else { return Shell.shared.flash("The workbench host is not running") }
         Task { [weak self] in
             do {
                 let answer = try await work(host)
                 self?.take(answer.view)
                 if let done { Shell.shared.flash(done) }
+                then?()
             } catch {
                 Shell.shared.flash(ErrorText.message(error))
             }
@@ -115,30 +168,45 @@ final class VoiceSetupContent: WorkbenchContent {
 
     func use(_ engine: WorkbenchVoiceSetup.Engine) {
         let note = engine.status == "ready" ? "" : " (\(engine.statusText))"
-        choose([engine.kind: engine.id], done: "Chats use \(engine.id) for \(engine.kind == "stt" ? "speech-to-text" : "text-to-speech")\(note)")
+        let done = "Chats use \(engine.id) for \(engine.kind == "stt" ? "speech-to-text" : "text-to-speech")\(note)"
+        // A new voice engine goes straight on to its voices, read from its API.
+        // Only when it lists some: an engine that cannot is no reason to ask for a typed id.
+        let next: (() -> Void)? = engine.kind == "tts" ? { [weak self] in
+            self?.loadVoices(engine.id) { [weak self] in
+                if self?.voices.isEmpty == false { self?.pickVoice() }
+            }
+        } : nil
+        change(done, then: next) { try await $0.voiceChoose([engine.kind: engine.id]) }
     }
 
     private func choose(_ changes: [String: String], done: String) {
         change(done) { try await $0.voiceChoose(changes) }
     }
 
-    /// The voices the chosen engine offers, or a typed id when it cannot list them.
+    func chooseVoice(_ voice: WorkbenchVoiceList.Voice) {
+        guard let tts = view?.active.tts else { return }
+        choose(["voice": voice.id], done: "\(tts) speaks as \(voice.label)")
+    }
+
+    /// Pick from the voices the engine lists. Typing an id is the last row,
+    /// and the only way only when the engine lists none.
     func pickVoice() {
-        guard let tts = view?.active.tts, let host else { return Shell.shared.flash("Choose a text-to-speech engine first (t)") }
-        Task { [weak self] in
-            let list = try? await host.voiceVoices(tts: tts)
-            guard let self else { return }
-            let typed = PaletteChoice(title: "Type a voice id…", detail: list?.error ?? "any voice \(tts) knows") { [weak self] in self?.askVoice(tts) }
-            let reset = PaletteChoice(title: "Default", detail: "\(tts)'s own voice") { [weak self] in
-                self?.choose(["voice": ""], done: "\(tts) speaks with its own voice")
-            }
-            let voices = (list?.voices ?? []).map { voice in
-                PaletteChoice(title: voice.label, detail: voice.id) { [weak self] in
-                    self?.choose(["voice": voice.id], done: "\(tts) speaks as \(voice.label)")
-                }
-            }
-            PaletteController.shared.choose("voice for \(tts)", voices + [typed, reset])
+        guard let tts = view?.active.tts else { return Shell.shared.flash("Choose a text-to-speech engine first (t)") }
+        guard voicesFor == tts, !voicesLoading else {
+            return loadVoices(tts) { [weak self] in self?.pickVoice() }
         }
+        guard !voices.isEmpty else {
+            Shell.shared.flash(voicesError ?? "\(tts) lists no voices")
+            return askVoice(tts)
+        }
+        let rows = voices.map { voice in
+            PaletteChoice(title: voice.label, detail: voice.id == view?.active.voice ? "\(voice.id) · in use" : voice.id) { [weak self] in self?.chooseVoice(voice) }
+        }
+        let reset = PaletteChoice(title: "Default", detail: "\(tts)'s own voice") { [weak self] in
+            self?.choose(["voice": ""], done: "\(tts) speaks with its own voice")
+        }
+        let typed = PaletteChoice(title: "Another voice id…", detail: "one \(tts) knows that is not listed") { [weak self] in self?.askVoice(tts) }
+        PaletteController.shared.choose("voice for \(tts) · \(voices.count) from its API", rows + [reset, typed])
     }
 
     private func askVoice(_ tts: String) {
@@ -151,14 +219,16 @@ final class VoiceSetupContent: WorkbenchContent {
     // MARK: Hear it
 
     /// The host speaks one line with the chosen engine and voice; the app plays it.
-    func play() {
+    /// `voice` hears one voice of the list before choosing it.
+    func play(voice: String? = nil) {
         guard let host, !playing else { return }
         guard view?.active.tts != nil else { return Shell.shared.flash("Choose a text-to-speech engine first (t)") }
         playing = true
+        playingVoice = voice ?? ""
         Task { [weak self] in
-            defer { self?.playing = false }
+            defer { self?.playing = false; self?.playingVoice = nil }
             do {
-                let sample = try await host.voiceSample(tts: nil, voice: nil)
+                let sample = try await host.voiceSample(tts: nil, voice: voice)
                 guard let data = Data(base64Encoded: sample.wav) else { return Shell.shared.flash("The sample was not audio") }
                 let player = try AVAudioPlayer(data: data)
                 self?.player = player
@@ -256,6 +326,7 @@ final class VoiceSetupContent: WorkbenchContent {
 
     override func stop() {
         task?.cancel()
+        voicesTask?.cancel()
         player?.stop()
         super.stop()
     }
@@ -279,6 +350,7 @@ struct VoiceSetupView: View {
                 if let view = model.view {
                     header(view)
                     overrideWarning(view)
+                    if let tts = view.active.tts { voicesSection(view, tts: tts) }
                     engines(view, kind: "tts", title: "Speaks with", note: "text-to-speech: how a chat's reply sounds", key: "lucaVoice.tts")
                     engines(view, kind: "stt", title: "Hears you with", note: "speech-to-text: what you say becomes the message", key: "lucaVoice.stt")
                     guides(view)
@@ -306,7 +378,8 @@ struct VoiceSetupView: View {
                     Text("speaks with").font(WorkbenchStyle.body).foregroundStyle(p.textMuted.color)
                     WorkbenchTag(text: view.active.tts ?? "none", color: view.active.tts == nil ? p.warn.color : p.good.color)
                     if let voice = view.active.voice {
-                        Text(voice).font(WorkbenchStyle.code(KitTokens.TypeScale.xs)).foregroundStyle(WorkbenchStyle.valueColor("string")).lineLimit(1)
+                        // The name from the engine's list when it has one; an id like 590e544b-… says nothing.
+                        Text(model.voices.first(where: { $0.id == voice })?.label ?? voice).font(WorkbenchStyle.code(KitTokens.TypeScale.xs)).foregroundStyle(WorkbenchStyle.valueColor("string")).lineLimit(1)
                     }
                 }
                 HStack(spacing: KitTokens.Space.s3) {
@@ -316,7 +389,6 @@ struct VoiceSetupView: View {
                 }
             }
             Spacer(minLength: 0)
-            action("Voice", "person.wave.2", p.syntax.string.color, key: "lucaVoice.voice") { model.pickVoice() }
             action(model.playing ? "Speaking" : "Play a sample", "play.fill", tint, key: "lucaVoice.play", busy: model.playing) { model.play() }
         }
     }
@@ -330,6 +402,63 @@ struct VoiceSetupView: View {
                 Label("voice: in settings.yml sets \(set.joined(separator: ", ")). It wins over the choice here. Take it out of settings.yml to use this tile's choice.", systemImage: "exclamationmark.triangle.fill")
                     .font(WorkbenchStyle.body).foregroundStyle(p.warn.color)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// The engine's own voices, read from its API: a card picks one, the
+    /// play button hears it first.
+    private func voicesSection(_ view: WorkbenchVoiceSetup, tts: String) -> some View {
+        let color = p.syntax.string.color
+        let matching = VoiceSetupContent.matching(model.voices, model.voiceFilter)
+        let shown = Array(matching.prefix(VoiceSetupContent.shownVoiceLimit))
+        let note = model.voicesLoading ? "asking \(tts)…"
+            : model.voices.isEmpty ? (model.voicesError ?? "")
+            : model.voiceFilter.isEmpty ? "\(model.voices.count) from \(tts)'s API"
+            : "\(matching.count) of \(model.voices.count) match \"\(model.voiceFilter)\""
+        return VStack(alignment: .leading, spacing: WorkbenchStyle.Gap.row) {
+            HStack(spacing: KitTokens.Space.s4) {
+                WorkbenchSectionTitle(title: "Voices", note: note, count: nil, color: color)
+                if model.voicesLoading { ProgressView().controlSize(.small) }
+                if !model.voices.isEmpty {
+                    action(model.voiceFilter.isEmpty ? "Filter" : "Filter: \(model.voiceFilter)", "line.3.horizontal.decrease.circle", color, key: "lucaVoice.filter") { model.askFilter() }
+                }
+                action("All voices", "list.bullet", color, key: "lucaVoice.voice") { model.pickVoice() }
+            }
+            if !shown.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: KitTokens.Space.s4, alignment: .top)], alignment: .leading, spacing: KitTokens.Space.s4) {
+                    ForEach(shown, id: \.id) { voice in
+                        let inUse = voice.id == view.active.voice
+                        HStack(spacing: KitTokens.Space.s3) {
+                            Button { model.chooseVoice(voice) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(voice.label).font(WorkbenchStyle.body).foregroundStyle(inUse ? p.good.color : p.text.color).lineLimit(1)
+                                    if voice.label != voice.id {
+                                        Text(voice.id).font(WorkbenchStyle.code(KitTokens.TypeScale.xs)).foregroundStyle(p.textFaint.color).lineLimit(1).truncationMode(.middle)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Button { model.play(voice: voice.id) } label: {
+                                if model.playingVoice == voice.id { ProgressView().controlSize(.small) }
+                                else { Image(systemName: "play.circle").foregroundStyle(color) }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(model.playing)
+                            .help("Hear \(voice.label)")
+                        }
+                        .padding(.horizontal, KitTokens.Space.s4)
+                        .padding(.vertical, KitTokens.Space.s3)
+                        .background(RoundedRectangle(cornerRadius: KitTokens.Radius.sm).fill(inUse ? p.good.color.opacity(0.12) : p.inset.color))
+                        .overlay(RoundedRectangle(cornerRadius: KitTokens.Radius.sm).stroke(inUse ? p.good.color.opacity(0.6) : .clear))
+                    }
+                }
+                if matching.count > shown.count {
+                    Text("\(matching.count - shown.count) more. Filter them, or see all in the palette.")
+                        .font(WorkbenchStyle.meta).foregroundStyle(p.textFaint.color)
+                }
             }
         }
     }

@@ -178,6 +178,25 @@ describe('voiceProviders setup', () => {
   })
 })
 
+describe('voice lists', () => {
+  it('lists VoiceBox profiles as voices', async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch: (req) => new URL(req.url).pathname === '/profiles'
+        ? Response.json([{ id: 'p1', name: 'Jon clone', language: 'en' }, { id: 'p2', name: 'Narrator' }, { name: 'no id' }])
+        : new Response('no', { status: 404 }),
+    })
+    try {
+      const { vp } = setup(`voicebox:\n  kind: tts\n  apiMode: voicebox\n  baseURL: http://127.0.0.1:${server.port}\n`)
+      const list = await vp.listVoices('voicebox')
+      expect(list.error).toBeUndefined()
+      expect(list.voices).toEqual([{ id: 'p1', label: 'Jon clone · en' }, { id: 'p2', label: 'Narrator' }])
+    } finally {
+      server.stop(true)
+    }
+  })
+})
+
 describe('telnyx engines', () => {
   it('speaks through the connector and gives PCM16', async () => {
     const { vp } = setup()
