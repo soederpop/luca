@@ -11,13 +11,13 @@
     <meta property="og:title" content="Luca — Build the app. Put the agent inside." />
     <meta
       property="og:description"
-      content="Luca is a single-binary TypeScript runtime with an agent harness built in. Build the API, the assistants, and the operator that repairs the app, then ship it all as one binary."
+      content="Luca is a single-binary TypeScript runtime with an agent harness built in. Build the app and the assistants that run it, then ship it all as one binary."
     />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="Luca — Build the app. Put the agent inside." />
     <meta
       name="twitter:description"
-      content="A single-binary TypeScript runtime with an agent harness built in. Build the app, put the operator inside, ship one binary."
+      content="A single-binary TypeScript runtime with an agent harness built in. Build the app, put the agent inside, ship one binary."
     />
     <script type="application/ld+json">
       {
@@ -38,7 +38,7 @@
     </script>
     <meta
       name="description"
-      content="Build software with an operator inside. Explore how Luca brings applications, assistants, a Markdown brain, operational tools, and live code execution into one runtime."
+      content="Luca is one binary for building apps with an assistant inside. The assistant uses the same features as your app and ships in the same file."
     />
     <title>Luca — Build the app. Put the agent inside.</title>
     <style>
@@ -156,20 +156,6 @@
       .hero {
         padding: 65px 0 56px;
       }
-      .context {
-        font-size: 13px;
-        color: var(--muted);
-        margin-bottom: 30px;
-        display: flex;
-        align-items: center;
-        gap: 12px;
-      }
-      .context:before {
-        content: '';
-        width: 19px;
-        height: 1px;
-        background: var(--signal);
-      }
       h1 {
         font-size: clamp(68px, 8.3vw, 119px);
         line-height: 0.98;
@@ -267,11 +253,6 @@
         line-height: 1.55;
         margin: 0;
       }
-      @media (max-width: 1100px) {
-        .why-grid {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-      }
       @media (max-width: 760px) {
         .why-grid {
           grid-template-columns: 1fr;
@@ -297,21 +278,6 @@
         border: 1px solid #52585d;
         background: var(--panel);
         margin-bottom: 82px;
-      }
-      .workbench-top {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 20px;
-        padding: 17px 24px;
-        border-bottom: 1px solid var(--line);
-      }
-      .workbench-top p {
-        font-size: 12px;
-      }
-      .workbench-top span {
-        font: 10px var(--mono);
-        color: var(--muted);
       }
       .harness-tabs {
         display: flex;
@@ -354,22 +320,6 @@
         color: #b4b9bd;
         margin-top: 16px;
         line-height: 1.8;
-      }
-      .environment {
-        margin-top: 28px;
-        padding-top: 21px;
-        border-top: 1px solid var(--line);
-      }
-      .environment-label {
-        font-size: 11px;
-        color: var(--muted);
-      }
-      .environment strong {
-        display: block;
-        font: 12px/1.8 var(--mono);
-        color: var(--white);
-        font-weight: 400;
-        margin-top: 6px;
       }
       .capability-list {
         padding: 0;
@@ -438,18 +388,6 @@
         color: #9ca6ad;
         border-top: 1px solid #2b3034;
         margin-top: auto;
-      }
-      .workbench-bottom {
-        padding: 15px 24px;
-        display: flex;
-        justify-content: space-between;
-        gap: 25px;
-        font-size: 11px;
-        color: var(--muted);
-        border-top: 1px solid var(--line);
-      }
-      .workbench-bottom a {
-        color: #cbd1d5;
       }
       .start {
         padding: 55px 0 60px;
@@ -585,10 +523,6 @@
         .hero {
           padding: 40px 0 35px;
         }
-        .context {
-          font-size: 11px;
-          margin-bottom: 27px;
-        }
         h1 {
           font-size: clamp(57px, 10.3vw, 78px);
           letter-spacing: -3.6px;
@@ -620,15 +554,6 @@
         .workbench {
           margin-bottom: 52px;
         }
-        .workbench-top {
-          padding: 14px 16px;
-        }
-        .workbench-top span {
-          font-size: 9px;
-        }
-        .workbench-top p {
-          font-size: 11px;
-        }
         .harness-tabs {
           padding: 0 16px;
           gap: 25px;
@@ -653,10 +578,6 @@
         .mission > p {
           max-width: 600px;
           font-size: 13px;
-        }
-        .environment {
-          margin-top: 20px;
-          padding-top: 16px;
         }
         .capability-list {
           display: grid;
@@ -685,11 +606,6 @@
         }
         .code-foot {
           padding: 13px 16px;
-        }
-        .workbench-bottom {
-          padding: 14px 16px;
-          flex-direction: column;
-          gap: 9px;
         }
         .start {
           grid-template-columns: 1fr;
@@ -758,7 +674,7 @@
         z-index: 2;
       }
       .chapter {
-        min-height: 88svh;
+        min-height: 70svh;
         display: flex;
         flex-direction: column;
         justify-content: center;
@@ -766,10 +682,10 @@
         scroll-margin-top: 8vh;
       }
       .chapter:first-child {
-        min-height: 80svh;
+        min-height: 64svh;
       }
       .chapter:last-child {
-        min-height: 95svh;
+        min-height: 80svh;
       }
       .chapter-count {
         font: 11px var(--mono);
@@ -798,23 +714,6 @@
         color: #aeb7bd;
         margin-top: 23px;
         max-width: 430px;
-      }
-      .chapter-example {
-        margin-top: 27px;
-        border-left: 2px solid #687781;
-        padding: 0 0 0 18px;
-        max-width: 420px;
-      }
-      .chapter-example span {
-        font: 10px var(--mono);
-        color: #98a4ad;
-        display: block;
-        margin-bottom: 9px;
-      }
-      .chapter-example p {
-        font-size: 14px;
-        line-height: 1.7;
-        color: #d4dade;
       }
       .chapter code {
         display: block;
@@ -908,25 +807,6 @@
         overflow: hidden;
         clip-path: inset(50%);
       }
-      .journey-end {
-        display: grid;
-        grid-template-columns: 1.1fr 1fr;
-        gap: 70px;
-        border-top: 1px solid var(--steel);
-        padding: 58px 0 70px;
-      }
-      .journey-end h2 {
-        font-size: 42px;
-        line-height: 1.13;
-        font-weight: 400;
-        letter-spacing: -1.6px;
-      }
-      .journey-end p {
-        color: var(--muted);
-        font-size: 16px;
-        line-height: 1.8;
-        max-width: 520px;
-      }
       .proof-heading {
         padding: 24px 0 33px;
         display: flex;
@@ -948,33 +828,6 @@
       }
       .workbench {
         margin-bottom: 60px;
-      }
-      .closing {
-        padding: 30px 0 55px;
-        display: flex;
-        justify-content: space-between;
-        gap: 60px;
-        align-items: center;
-      }
-      .closing h2 {
-        font-size: 36px;
-        letter-spacing: -1.2px;
-        font-weight: 400;
-        line-height: 1.17;
-        max-width: 500px;
-      }
-      .closing p {
-        font-size: 15px;
-        color: var(--muted);
-        margin-top: 20px;
-        max-width: 500px;
-      }
-      .closing pre {
-        font: 12px/1.9 var(--mono);
-        background: var(--panel);
-        border: 1px solid var(--line);
-        padding: 25px;
-        min-width: 340px;
       }
       .static-scene-note {
         font-size: 12px;
@@ -1005,9 +858,6 @@
         .chapter > p {
           font-size: 15px;
         }
-        .chapter-example p {
-          font-size: 13px;
-        }
         .scene-head,
         .scene-footer {
           padding: 0 5px;
@@ -1016,11 +866,8 @@
           width: 110%;
           margin-left: -5%;
         }
-        .journey-end {
-          gap: 40px;
-        }
         .chapter {
-          min-height: 85svh;
+          min-height: 70svh;
         }
         .proof-heading {
           gap: 35px;
@@ -1084,16 +931,16 @@
           padding-right: 0;
         }
         .chapter {
-          min-height: 88svh;
+          min-height: 70svh;
           padding: 45px 0;
           scroll-margin-top: 44svh;
           justify-content: center;
         }
         .chapter:first-child {
-          min-height: 66svh;
+          min-height: 60svh;
         }
         .chapter:last-child {
-          min-height: 82svh;
+          min-height: 72svh;
         }
         .chapter h2 {
           font-size: 35px;
@@ -1106,23 +953,9 @@
         .chapter-count {
           margin-bottom: 17px;
         }
-        .chapter-example {
-          margin-top: 21px;
-        }
         .chapter code {
           font-size: 10px;
           margin-top: 20px;
-        }
-        .journey-end {
-          display: block;
-          padding: 38px 0 42px;
-        }
-        .journey-end h2 {
-          font-size: 34px;
-        }
-        .journey-end p {
-          margin-top: 23px;
-          font-size: 15px;
         }
         .proof-heading {
           display: block;
@@ -1135,22 +968,6 @@
           margin-top: 19px;
           font-size: 14px;
           max-width: 540px;
-        }
-        .closing {
-          display: block;
-          padding: 5px 0 32px;
-        }
-        .closing h2 {
-          font-size: 32px;
-        }
-        .closing p {
-          font-size: 14px;
-        }
-        .closing pre {
-          min-width: 0;
-          font-size: 11px;
-          padding: 20px;
-          margin-top: 25px;
         }
         .scene-canvas .module-label {
           font-size: 11px;
@@ -1198,9 +1015,6 @@
       }
       body {
         background: var(--bg);
-      }
-      .hero .context:before {
-        background: #a68bfa;
       }
       .button {
         background: #a8caff;
@@ -1279,12 +1093,6 @@
       .chapter-count:after {
         background: var(--category);
         opacity: 0.6;
-      }
-      .chapter-example {
-        border-left-color: var(--category);
-      }
-      .chapter-example span {
-        color: var(--category);
       }
       .journey {
         width: 100vw;
@@ -1440,9 +1248,8 @@
             >luca<span aria-hidden="true"></span
           ></a>
           <div class="nav-links">
-            <a class="desktop" href="#inside">Inside Luca</a
-            ><a class="desktop" href="#harnesses">Build a harness</a
-            ><a class="desktop" href="#safety">Supply chain</a
+            <a class="desktop" href="#inside">How it works</a
+            ><a class="desktop" href="#harnesses">Examples</a
             ><a href="local/">Local AI demos</a
             ><a href="https://github.com/soederpop/luca/tree/main/docs">Docs</a
             ><a class="github" href="https://github.com/soederpop/luca">GitHub ↗</a>
@@ -1453,59 +1260,20 @@
     <main id="main">
       <div class="wrap">
         <section class="hero" aria-labelledby="hero-title">
-          <p class="context">An agent harness built into the runtime. Shipped as one binary.</p>
           <h1 id="hero-title">Build the app.<br />Put the agent inside.</h1>
           <div class="hero-bottom">
             <p>
-              Luca is a single binary for building apps with operators inside. An operator is an
-              assistant: a prompt with tool calls, running in your process. It is wired to the same
-              modules and capabilities that power your app, so it can read the same data and take
-              the same actions. It answers through the doors you build: an endpoint, a socket, a
-              phone line. You compile the app and its operators into one binary for macOS or Linux.
-              Your software ships with someone on call.
+              Luca is one binary for building apps with an assistant inside. The assistant uses
+              the same features as your app. It answers through the doors you build: an endpoint,
+              a socket, a phone line. You ship both as one file.
             </p>
             <div class="hero-actions">
-              <a class="button" href="#inside"
-                >Open the container <span aria-hidden="true">↓</span></a
+              <a class="button" href="#start">Install <span aria-hidden="true">↓</span></a
               ><a class="quiet-link" href="#harnesses">See the code</a>
             </div>
           </div>
           <div class="hero-meta">
-            <span>One binary in. One binary out.</span><span>No npm install</span
-            ><span>Open source / MIT</span>
-          </div>
-        </section>
-        <section class="why" aria-labelledby="why-title">
-          <h2 id="why-title">Why put an agent inside the app?</h2>
-          <div class="why-grid">
-            <div>
-              <strong>Build your own coding harness.</strong>
-              <p>
-                Claude Code, Codex, and Hermes become functions. Your supervisor decides who writes,
-                who reviews, and when the work is done.
-              </p>
-            </div>
-            <div>
-              <strong>Let the app repair itself.</strong>
-              <p>
-                An assistant inside the app reads the logs, restarts a process, and asks a coding
-                agent for a patch. Then it runs the tests.
-              </p>
-            </div>
-            <div>
-              <strong>Call in and ask how it is going.</strong>
-              <p>
-                Phone, text, or Telegram. Ask the app for its status. The assistant reads the real
-                data and answers.
-              </p>
-            </div>
-            <div>
-              <strong>Give the CEO a phone number.</strong>
-              <p>
-                An assistant with the Postgres feature and a prompt that names the tables. The CEO
-                texts “signups today?” and gets a number, not a dashboard.
-              </p>
-            </div>
+            <span>macOS and Linux</span><span>No npm install</span><span>Open source / MIT</span>
           </div>
         </section>
         <div class="journey" id="inside">
@@ -1513,15 +1281,7 @@
             <section class="chapter" id="application" data-chapter="0" aria-labelledby="chapter-0-title">
               <div class="chapter-count">01 / 06</div>
               <h2 id="chapter-0-title">Build the<br />application.</h2>
-              <p>
-                Start with the parts a normal app has. An HTTP API from the files in endpoints/. A WebSocket server for live data. A static server for your site. Commands for the terminal. Shared state and events connect all of them.
-              </p>
-              <div class="chapter-example">
-                <span>A signup app.</span>
-                <p>
-                  Users sign up on the site. The API writes each signup to Postgres. The socket pushes the new count to the dashboard.
-                </p>
-              </div>
+              <p>A normal app: an HTTP API, a WebSocket server, a static site, and commands. Shared state and events connect them.</p>
               <pre class="chapter-snippet"><code>const api = container.server(&#x27;express&#x27;, { static: &#x27;public&#x27; })  // endpoints/ mount themselves
 const live = container.server(&#x27;websocket&#x27;, { json: true })
 container.on(&#x27;signup&#x27;, (user) => live.broadcast({ type: &#x27;signup&#x27;, user }))</code></pre>
@@ -1529,15 +1289,7 @@ container.on(&#x27;signup&#x27;, (user) => live.broadcast({ type: &#x27;signup&#
             <section class="chapter" id="features" data-chapter="1" aria-labelledby="chapter-1-title">
               <div class="chapter-count">02 / 06</div>
               <h2 id="chapter-1-title">Add the features<br />the app uses.</h2>
-              <p>
-                Features do the work: Postgres, SQLite, a Markdown database, SSH, git, Docker, a scheduler. Your app uses them. Your assistants will use the same ones. Each feature has typed tools, and it can explain itself to a model.
-              </p>
-              <div class="chapter-example">
-                <span>The data the CEO will ask about.</span>
-                <p>
-                  The signups live in a Postgres table. The runbooks live in a folder of Markdown. The health check runs every five minutes on the scheduler.
-                </p>
-              </div>
+              <p>Features do the work: Postgres, SQLite, a Markdown database, SSH, git, Docker, a scheduler. Your assistants use the same ones.</p>
               <pre class="chapter-snippet"><code>const db = container.feature(&#x27;postgres&#x27;, { url: process.env.DATABASE_URL, readOnly: true })
 const runbooks = container.feature(&#x27;contentDb&#x27;, { rootPath: &#x27;./runbooks&#x27; })
 container.feature(&#x27;scheduler&#x27;).every(&#x27;5m&#x27;, checkHealth)</code></pre>
@@ -1545,15 +1297,7 @@ container.feature(&#x27;scheduler&#x27;).every(&#x27;5m&#x27;, checkHealth)</cod
             <section class="chapter" id="assistants" data-chapter="2" aria-labelledby="chapter-2-title">
               <div class="chapter-count">03 / 06</div>
               <h2 id="chapter-2-title">Wire in<br />the assistants.</h2>
-              <p>
-                An assistant is a folder with a prompt, typed tools, and hooks. Give it a job and the features it needs. It runs inside your app, with the same state and the same events. It is a part of the product, not a chat window next to it.
-              </p>
-              <div class="chapter-example">
-                <span>The ops assistant.</span>
-                <p>
-                  Its prompt says which tables hold signups and performance. Give it the read-only Postgres feature. Now it can answer “How many signups today?” with a real query.
-                </p>
-              </div>
+              <p>An assistant is a folder with a prompt, typed tools, and hooks. It runs inside your app, with the same features, state, and events.</p>
               <pre class="chapter-snippet"><code>const ops = container.feature(&#x27;assistant&#x27;, {
   folder: &#x27;assistants/ops&#x27;,   // CORE.md names the tables: users, metrics.requests
 })
@@ -1564,15 +1308,7 @@ await ops.start()</code></pre>
             <section class="chapter" id="access" data-chapter="3" aria-labelledby="chapter-3-title">
               <div class="chapter-count">04 / 06</div>
               <h2 id="chapter-3-title">Give it a door<br />for each caller.</h2>
-              <p>
-                People and other agents reach the assistant through what you build. An /admin endpoint for the dashboard. A phone number for a call or a text. Telegram. An MCP tool for your coding agents. A socket for another process. Same assistant, same answer, at every door.
-              </p>
-              <div class="chapter-example">
-                <span>The CEO’s phone number.</span>
-                <p>
-                  The CEO calls or texts the number and asks how many signups the app had. The ops assistant queries Postgres and answers. No engineer wakes up.
-                </p>
-              </div>
+              <p>An endpoint, a phone number, Telegram, an MCP tool, a socket. The same assistant answers at every door.</p>
               <pre class="chapter-snippet"><code>const line = container.feature(&#x27;telnyxConnector&#x27;, {
   assistant: ops, phoneNumber: &#x27;+13125550142&#x27;,
   allowedCallers: [process.env.CEO_PHONE],
@@ -1582,15 +1318,7 @@ await line.start()   // calls and texts reach the ops assistant</code></pre>
             <section class="chapter" id="repair" data-chapter="4" aria-labelledby="chapter-4-title">
               <div class="chapter-count">05 / 06</div>
               <h2 id="chapter-4-title">Let it repair<br />the app.</h2>
-              <p>
-                Give an assistant the VM and it runs TypeScript inside the live app. It reads logs, restarts a process, runs the tests, and asks Claude Code or Codex for a patch. It can write a new assistant, test it, and roll back a bad change. You decide how much it may do.
-              </p>
-              <div class="chapter-example">
-                <span>The health check fails at 3 a.m.</span>
-                <p>
-                  The scheduler calls the ops assistant. It reads the error, finds the runbook, restarts the worker, and confirms the check passes. If code must change, it delegates the patch and verifies the tests.
-                </p>
-              </div>
+              <p>Give an assistant the VM and it runs TypeScript in the live app. It reads logs, restarts a process, and asks Claude Code or Codex for a patch. You decide how much it may do.</p>
               <pre class="chapter-snippet"><code>ops.use(container.feature(&#x27;processManager&#x27;))
 ops.use(container.feature(&#x27;vm&#x27;))   // evalCode: live TypeScript in this process
 container.addContext(&#x27;coder&#x27;, container.feature(&#x27;claudeCode&#x27;, { cwd: container.cwd }))
@@ -1599,15 +1327,7 @@ const checkHealth = () => ops.ask(&#x27;Run the health check. Repair what fails.
             <section class="chapter" id="binary" data-chapter="5" aria-labelledby="chapter-5-title">
               <div class="chapter-count">06 / 06</div>
               <h2 id="chapter-5-title">Ship it as<br />one binary.</h2>
-              <p>
-                Compile the app, the features, and the assistants into one file. Build for macOS and Linux. The people who run it do not install Luca, Bun, or node_modules. The binary can still describe itself.
-              </p>
-              <div class="chapter-example">
-                <span>Hand it to the team.</span>
-                <p>
-                  The ops team runs one file. It starts the API, the socket, the site, the phone line, and the assistants.
-                </p>
-              </div>
+              <p>Compile the app, the features, and the assistants into one file for macOS or Linux. The people who run it do not install Luca, Bun, or node_modules.</p>
               <pre class="chapter-snippet"><code>luca bundle signup-app --targets darwin-arm64,linux-x64 --builtins eval,describe
 ./dist/signup-app-linux-x64 start   # api + socket + site + phone + assistants</code></pre>
             </section>
@@ -1657,53 +1377,26 @@ const checkHealth = () => ops.ask(&#x27;Run the health check. Repair what fails.
             </div>
           </aside>
         </div>
-        <section class="journey-end" aria-labelledby="journey-end-title">
-          <h2 id="journey-end-title">One app. One binary.<br />An operator inside.</h2>
-          <p>
-            Most agents are clients of your software. A Luca assistant is a part of it. The
-            features give it hands. The endpoints, sockets, and phone line give it doors. The VM
-            lets it repair and extend the app. Start with one job. Add the next one when you need it.
-          </p>
-        </section>
         <div class="proof-heading">
           <h2>Start from<br />a working pattern.</h2>
-          <p>
-            Six harnesses from the same story. Each one is code you can copy into a Luca
-            project. Pick the one closest to your job. Change the prompt, the features, and the
-            doors. Ship it.
-          </p>
+          <p>Four harnesses you can copy into a Luca project.</p>
         </div>
         <section class="workbench" id="harnesses" aria-label="Agent harness examples">
-          <div class="workbench-top">
-            <p>Six starting points. Your combination comes next.</p>
-            <span>TypeScript / Luca runtime</span>
-          </div>
           <div class="harness-tabs" aria-label="Choose an agent harness">
             <button class="harness-tab" data-harness="phone" aria-pressed="true">
               CEO phone line</button
-            ><button class="harness-tab" data-harness="admin" aria-pressed="false">
-              Admin endpoints</button
             ><button class="harness-tab" data-harness="repair" aria-pressed="false">
               Self-repair</button
             ><button class="harness-tab" data-harness="coding" aria-pressed="false">
-              Your coding harness</button
+              Coding harness</button
             ><button class="harness-tab" data-harness="context" aria-pressed="false">
-              Context for other agents</button
-            ><button class="harness-tab" data-harness="architect" aria-pressed="false">
-              It builds assistants
+              Context for other agents
             </button>
           </div>
           <div class="harness-body">
             <div class="mission">
               <h2 id="mission-title">Give the CEO<br />a phone number.</h2>
-              <p id="mission-copy">
-                One assistant. A read-only Postgres feature. A prompt that names the signup and
-                performance tables. A phone number that only the CEO can use. Call it or text it.
-              </p>
-              <div class="environment">
-                <div class="environment-label">Target environment</div>
-                <strong id="mission-env">Data: PostgreSQL (read only)<br />Line: Telnyx voice + SMS</strong>
-              </div>
+              <p id="mission-copy">One assistant with a read-only Postgres feature and a prompt that names the tables. Only the CEO can call or text the number.</p>
               <ul class="capability-list" id="capabilities">
                 <li><span>postgres</span><span>Read-only SQL tools</span></li>
                 <li><span>assistant</span><span>Prompt that names the tables</span></li>
@@ -1749,75 +1442,30 @@ await line.start()
               </div>
             </div>
           </div>
-          <div class="workbench-bottom">
-            <span>Example configuration. Select a harness to see its tools and environment.</span><a id="example-docs" href="https://github.com/soederpop/luca/tree/main/docs/apis"
-              >Inspect the APIs ↗</a
-            >
-          </div>
         </section>
         <section class="why safety" id="safety" aria-labelledby="safety-title">
           <h2 id="safety-title">No npm install.<br />No supply chain to trust.</h2>
           <p class="safety-lead">
-            Luca is a complete system. The runtime, the features, the clients, and the servers are
-            already inside the binary. Your project is a folder of TypeScript. You do not run npm
-            install. Nothing downloads code into your app at build time or at run time.
+            The runtime, the features, the clients, and the servers are already inside the binary.
+            Your project is a folder of TypeScript. You do not run npm install.
           </p>
           <div class="why-grid">
             <div>
               <strong>Curated dependencies.</strong>
-              <p>
-                Every module in Luca is chosen, reviewed, and checked for security before it ships.
-                You get one audited set, not a tree of unknown packages.
-              </p>
+              <p>Every module in Luca is chosen, reviewed, and checked for security before it ships.</p>
             </div>
             <div>
               <strong>Nothing to typosquat.</strong>
               <p>
                 There is no package list to attack. A coding agent cannot pull in a malicious
-                package by mistake, because it does not install packages at all.
+                package by mistake.
               </p>
             </div>
             <div>
               <strong>One file to verify.</strong>
-              <p>
-                The binary you ship is the binary you built. Check one hash. Your team and your
-                customers run it without a package manager.
-              </p>
-            </div>
-            <div>
-              <strong>Teach it to your coding agent.</strong>
-              <p>
-                Hand Luca to Claude Code, Codex, or Hermes. It learns the runtime with luca
-                describe and builds apps that are safe by construction, with no supply chain to
-                expose.
-              </p>
+              <p>The binary you ship is the binary you built. Check one hash.</p>
             </div>
           </div>
-        </section>
-        <section class="closing" aria-labelledby="closing-title">
-          <div>
-            <h2 id="closing-title">One binary in.<br />One binary out.</h2>
-            <p>
-              Luca is the tool you install. The tool you ship is yours. Your commands, your
-              endpoints, your features, and your assistants compile with the runtime into one
-              file. Give your team a signup app with an operator inside, and give the CEO a phone
-              number. Both come from the same file.
-            </p>
-            <p>
-              Build for macOS or Linux with Bun on the build machine. The people who run it do not
-              install Luca, Bun, or node_modules. They bring their own model provider and services.
-              Keep eval and describe in the build, and the binary can still explain itself. An
-              assistant with the VM can run this step too and ship a new version of itself.
-            </p>
-          </div>
-          <pre><code># From your Luca project
-luca bundle signup-app \
-  --targets darwin-arm64,linux-x64 \
-  --builtins eval,describe
-
-# API, socket, site, phone line, and assistants inside
-./dist/signup-app-linux-x64 start
-./dist/signup-app-linux-x64 chat ops</code></pre>
         </section>
         <section class="start" id="start" aria-labelledby="start-heading">
           <div>
@@ -1855,8 +1503,7 @@ cd signup-app && luca chat</code></pre>
         phone: {
           title: 'Give the CEO\na phone number.',
           description:
-            'One assistant. A read-only Postgres feature. A prompt that names the signup and performance tables. A phone number that only the CEO can use. Call it or text it.',
-          environment: 'Data: PostgreSQL (read only)\nLine: Telnyx voice + SMS',
+            'One assistant with a read-only Postgres feature and a prompt that names the tables. Only the CEO can call or text the number.',
           tools: [
             ['postgres', 'Read-only SQL tools'],
             ['assistant', 'Prompt that names the tables'],
@@ -1867,52 +1514,10 @@ cd signup-app && luca chat</code></pre>
           foot: 'Needs DATABASE_URL, a read-only database role, Telnyx credentials, a purchased number, and a model provider. Calls and texts are billable.',
           code: document.getElementById('harness-code').textContent,
         },
-        admin: {
-          title: 'Add /admin endpoints\nthat ask the assistant.',
-          description:
-            'The dashboard and your internal tools reach the same ops assistant over HTTP. One file in endpoints/ becomes a route. Share the assistant through app.locals so every endpoint uses the same instance.',
-          environment: 'Routes: POST /admin/ask · GET /admin/signups\nServer: express + endpoints/',
-          tools: [
-            ['express', 'Routes from files'],
-            ['app.locals', 'One shared assistant'],
-            ['assistant', 'Answers with real queries'],
-            ['postgres', 'Read-only data'],
-          ],
-          file: 'endpoints/admin/ask.ts',
-          foot: 'Put auth in front of /admin before you deploy. The endpoint returns whatever the assistant says, so keep the prompt strict about personal data.',
-          code: `// server.ts
-import container from 'luca'
-
-const ops = container.feature('assistant', { folder: 'assistants/ops' })
-ops.use(container.feature('postgres', {
-  url: process.env.DATABASE_URL!, readOnly: true,
-}))
-await ops.start()
-
-const api = container.server('express', { static: 'public' })
-api.app.locals.ops = ops          // every endpoint file can reach it
-await api.start({ port: 8080 })
-
-// endpoints/admin/ask.ts
-export const path = '/admin/ask'
-export const description = 'Ask the ops assistant a question'
-
-export async function post({ question }, ctx) {
-  const { ops } = ctx.request.app.locals
-  return { answer: await ops.ask(question) }
-}
-
-export async function get(params, ctx) {
-  const { ops } = ctx.request.app.locals
-  return { answer: await ops.ask('How many signups in the last 24 hours?') }
-}
-// GET /admin/ask is the one the dashboard polls.`,
-        },
         repair: {
           title: 'Repair the app\nwhile you sleep.',
           description:
-            'The scheduler runs the health check. When it fails, the ops assistant reads the error, finds the runbook, restarts the worker, and confirms the fix. If code must change, it hands the patch to Claude Code and runs the tests.',
-          environment: 'Check: every 5 minutes\nRepair: processManager · vm · claudeCode',
+            'The scheduler runs the health check. When it fails, the assistant reads the runbook, restarts the worker, and confirms the fix. If code must change, Claude Code writes the patch.',
           tools: [
             ['scheduler', 'Runs the check'],
             ['processManager', 'Restart and read output'],
@@ -1953,8 +1558,7 @@ await container.feature('scheduler').run()`,
         coding: {
           title: 'Build your own\ncoding harness.',
           description:
-            'Claude Code, Codex, and Hermes become functions. Your supervisor decides who writes, who reviews, and when the work is done. It does not finish until the tests pass.',
-          environment: 'Workspace: ./services/api\nAgents: Claude Code · Codex · Hermes',
+            'Claude Code, Codex, and Hermes become functions. Your supervisor decides who writes and who reviews. It does not finish until the tests pass.',
           tools: [
             ['claudeCode', 'Writes the change'],
             ['openaiCodex', 'Reviews the change'],
@@ -1989,8 +1593,7 @@ await supervisor.ask(
         context: {
           title: 'Give other agents\nan API for context.',
           description:
-            'The ops assistant knows the app. Let other agents and apps ask it. REST for anything that can POST. WebSocket for live answers. A Unix socket for a process on the same machine. MCP for Claude Code and Codex.',
-          environment: 'REST: :8080 /context\nWebSocket: :8081 · IPC: /tmp/ops.sock · MCP: stdio',
+            'Other agents and apps ask the assistant about your app. REST, WebSocket, a Unix socket, and MCP all reach the same instance.',
           tools: [
             ['express', 'REST door'],
             ['websocket', 'Live door with reply()'],
@@ -2035,43 +1638,6 @@ mcp.tool('ask', {
 })
 await mcp.start({ transport: 'stdio' })`,
         },
-        architect: {
-          title: 'An assistant that\nbuilds assistants.',
-          description:
-            'Give one assistant the definition tools, the skills library, and the VM. It can create a new assistant, write its typed tools, test it with a real message, and roll back a bad change. It can save the procedure as a skill. It can compile the project into a new binary.',
-          environment: 'Writes: ./assistants/*/{CORE.md,tools.ts,hooks.ts}\nOutput: ./skills/*/SKILL.md · ./dist/<name>-<platform>',
-          tools: [
-            ['assistantsManager', 'Create · write · test · rollback'],
-            ['skillsLibrary', 'Saves what it learned'],
-            ['vm', 'Live TypeScript in its own process'],
-            ['proc', 'luca scaffold / luca bundle'],
-          ],
-          file: 'harnesses/architect.ts',
-          foot: 'Needs a model provider. A definition file is written only if it loads. The old version is kept in .history/. Bundling needs Bun on the build machine.',
-          code: `import container from 'luca'
-
-const architect = container.feature('assistant', {
-  systemPrompt: \`You build and maintain this project's assistants.
-    Read a definition before you write it. After each change,
-    call testAssistant with a message that uses the change.
-    If it got worse, call rollbackDefinitionFile. When a job
-    repeats, write skills/<name>/SKILL.md and register it.
-    Ship binaries with proc.execSync('luca bundle ...').\`,
-})
-architect.use(container.feature('assistantsManager'))
-architect.use(container.feature('skillsLibrary'))
-architect.use(container.feature('vm'))
-await architect.start()
-
-await architect.ask(
-  'Create a "support" assistant for the signup app. Give it '
-  + 'typed tools that read tickets and users. Test it. Save '
-  + 'the procedure as a skill. Then bundle the project as '
-  + '"signup-app" for darwin-arm64 and linux-x64.'
-)
-// It wrote CORE.md and tools.ts, ran a live test turn,
-// registered skills/support/SKILL.md, and left two binaries in dist/.`,
-        },
       }
       function highlightCode(target, code) {
         target.replaceChildren()
@@ -2115,9 +1681,6 @@ await architect.ask(
         title.textContent = harness.title
         title.style.whiteSpace = 'pre-line'
         document.getElementById('mission-copy').textContent = harness.description
-        const environment = document.getElementById('mission-env')
-        environment.textContent = harness.environment
-        environment.style.whiteSpace = 'pre-line'
         document.getElementById('code-file').textContent = harness.file
         document.getElementById('code-foot').textContent = harness.foot
         const list = document.getElementById('capabilities')
@@ -2140,7 +1703,7 @@ await architect.ask(
         )
       renderCode(harnesses.phone.code)
       document
-        .querySelectorAll('.chapter code, .closing code, .install code')
+        .querySelectorAll('.chapter code, .install code')
         .forEach((target) => highlightCode(target, target.textContent))
       let statusTimer
       document.querySelectorAll('[data-copy]').forEach((button) =>
