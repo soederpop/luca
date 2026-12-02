@@ -9,6 +9,7 @@ import { WorkerContainer, type WorkerContainerOptions, type WorkerExecutionConte
 import { mountAssistantRoutes } from './assistants.js'
 import type { BundledModuleFactory } from './features/worker-vm.js'
 import type { EndpointModule } from '../endpoint.js'
+import { HttpError } from '../http-error.js'
 
 export { WorkerContainer, WORKER_FEATURE_ALIASES } from './container.js'
 export type { WorkerContainerOptions, WorkerExecutionContext, WorkerFeatures, WorkerOpenAPIInfo } from './container.js'
@@ -74,7 +75,7 @@ export function createWorker(config: WorkerConfig = {}): WorkerHandler {
 		if (files) container.fs.addFiles(files)
 
 		const vm = container.vm
-		const lucaModule = { default: container, container, z: zod.z, createWorker, WorkerContainer }
+		const lucaModule = { default: container, container, z: zod.z, createWorker, WorkerContainer, HttpError }
 		vm.defineModule('zod', zod)
 		vm.defineModule('luca', lucaModule)
 		vm.defineModule('luca/worker', lucaModule)

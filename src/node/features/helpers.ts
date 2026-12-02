@@ -4,7 +4,15 @@ import * as baseSchemas from '../../schemas/base.js'
 import { Feature } from '../feature.js'
 import { Feature as UniversalFeature } from '../../feature.js'
 import { Client, clients } from '../../client.js'
-import { allHelperInstances } from '../../container.js'
+import { allHelperInstances, Container } from '../../container.js'
+import { NodeContainer } from '../container.js'
+import { Bus } from '../../bus.js'
+import { State } from '../../state.js'
+import { SpeechToTextClient } from '../../clients/speech-to-text.js'
+import { TextToSpeechClient } from '../../clients/text-to-speech.js'
+import { TerminalCanvas, toRGB, lerpColor } from './terminal-canvas.js'
+import * as voiceAudio from '../../voice/audio.js'
+import * as voiceProtocol from '../../voice/protocol.js'
 import type { Helper } from '../../helper.js'
 import { RestClient } from '../../clients/rest.js'
 import { GraphClient } from '../../clients/graph.js'
@@ -16,7 +24,7 @@ import { Command, commands } from '../../command.js'
 import { graftModule, isNativeHelperClass } from '../../graft.js'
 import * as introspectionModule from '../../introspection/index.js'
 import * as markdownEvalModule from '../../commands/lib/markdown-eval.js'
-import { endpoints } from '../../endpoint.js'
+import { Endpoint, HttpError, endpoints } from '../../endpoint.js'
 import { Selector, selectors } from '../../selector.js'
 import type { Registry } from '../../registry.js'
 import type { FileManager } from './file-manager.js'
@@ -189,12 +197,31 @@ export class Helpers extends Feature<HelpersState, HelpersOptions> {
 
     const vm = this.container.feature('vm') as unknown as VM
 
-    // Provide the full luca barrel — everything node.ts exports
-    // We build the exports object from the already-loaded modules in memory
+    // Provide the full luca barrel — everything node.ts exports.
+    // We build the exports object from the already-loaded modules in memory,
+    // because importing node.ts here would construct a second container.
+    // test/vm-luca-module-parity.test.ts fails when this list drifts from node.ts.
+    const container = this.container
     const lucaExports: Record<string, any> = {
       // Core classes
       Feature: UniversalFeature,
-      Container: this.container.constructor,
+      Container,
+      NodeContainer,
+      Bus,
+      State,
+      Endpoint,
+      HttpError,
+      TerminalCanvas,
+      toRGB,
+      lerpColor,
+      createContainer() {
+        console.warn(
+          '[luca] createContainer() is unnecessary — import the default export instead.\n' +
+          '       `import container from "luca"`\n' +
+          '       For a separate instance, use container.subcontainer().'
+        )
+        return container
+      },
       Helper: Object.getPrototypeOf(UniversalFeature.prototype).constructor,
       Client,
       Server,
@@ -226,8 +253,14 @@ export class Helpers extends Feature<HelpersState, HelpersOptions> {
       RestClient,
       GraphClient,
       WebSocketClient,
+      SpeechToTextClient,
+      TextToSpeechClient,
       ExpressServer,
       WebsocketServer,
+
+      // Voice audio and wire-protocol helpers
+      ...voiceAudio,
+      ...voiceProtocol,
 
       // The singleton container
       default: this.container,
