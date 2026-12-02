@@ -147,6 +147,9 @@ final class WorkbenchChatContent: WorkbenchContent {
     @Published var applyingSettings = false
     /// This conversation's computer use, as the host last said (`, c`).
     @Published var computerUse: WorkbenchChatComputerUse?
+    /// The cards pinned to this conversation, as the host last said. A
+    /// question of a tool call is on its tool instead (`tool.card`).
+    @Published var pinnedCards: [WorkbenchChatCard] = []
     /// View preferences, for every chat tile (`, T` and `, o`).
     @Published var showThinking = WorkbenchChatContent.prefs.bool(forKey: WorkbenchChatContent.thinkingKey)
     @Published var showToolOutput = WorkbenchChatContent.prefs.object(forKey: WorkbenchChatContent.toolOutputKey) as? Bool ?? true
@@ -251,6 +254,9 @@ final class WorkbenchChatContent: WorkbenchContent {
         case "chat-computer-use":
             computerUse = frame.computerUse
             return
+        case "chat-card", "chat-card-removed":
+            takeCard(frame)
+            return
         case "chat-deleted":
             Shell.shared.flash("Deleted the chat")
             Shell.shared.close(tileId)
@@ -287,6 +293,7 @@ final class WorkbenchChatContent: WorkbenchContent {
                     self.uri = self.uri.with(id: id)
                 }
                 self.extensions = view.extensions ?? []
+                self.pinnedCards = view.cards ?? []
                 self.loadError = nil
                 self.transcript.load(view)
                 self.adopt(view)
@@ -417,6 +424,7 @@ final class WorkbenchChatContent: WorkbenchContent {
         case "lucaChat.details": toggleDetails()
         case "lucaChat.copyMessage": copyMessage()
         case "lucaChat.toolHistory": showToolHistory.toggle()
+        case "lucaChat.answer": answerFromPalette()
         case "lucaChat.voice": toggleVoice()
         case "lucaChat.voiceInterrupt":
             guard voice != nil else { Shell.shared.flash("Voice is off"); return true }
@@ -458,6 +466,8 @@ final class WorkbenchChatContent: WorkbenchContent {
             guard !rest.isEmpty else { Shell.shared.flash("Usage: say <message>"); return true }
             send(rest)
         case "stop": stopReply()
+        case "answer": rest.isEmpty ? answerFromPalette() : answerCard(text: rest)
+        case "skip": skipCard()
         case "rename":
             guard !rest.isEmpty else { _ = perform("lucaChat.rename"); return true }
             rename(rest)
@@ -586,7 +596,7 @@ struct LucaChatView: View {
                                        streaming: false, aborted: message.aborted == true,
                                        showThinking: model.showThinking || model.expanded.contains(message.id),
                                        showToolOutput: (model.showToolOutput && !simple) || model.expanded.contains(message.id),
-                                       selected: model.cursor == message.id)
+                                       selected: model.cursor == message.id, onCard: model.reply)
                                 .modifier(trackAnchor(message.id))
                                 .id(message.id)
                         }
@@ -599,7 +609,7 @@ struct LucaChatView: View {
                             }
                             ChatBubble(role: "assistant", who: model.assistant, text: live.text, reasoning: live.reasoning, tools: live.tools,
                                        streaming: true, aborted: false, showThinking: model.showThinking, showToolOutput: model.showToolOutput && !simple,
-                                       selected: false)
+                                       selected: false, onCard: model.reply)
                         }
                         if let error = model.transcript.error {
                             HStack(alignment: .firstTextBaseline, spacing: KitTokens.Space.s3) {
@@ -669,6 +679,16 @@ struct LucaChatView: View {
             }
             if let tool = runningTool {
                 RunningToolStrip(assistant: model.assistant, tool: tool)
+            }
+            if !model.pinnedCards.isEmpty {
+                VStack(spacing: KitTokens.Space.s3) {
+                    ForEach(model.pinnedCards) { card in
+                        ChatCardView(card: card) { model.reply(card, $0) }
+                    }
+                }
+                .padding(.horizontal, KitTokens.Space.s7)
+                .padding(.vertical, KitTokens.Space.s4)
+                .frame(maxWidth: 900)
             }
             input
         }
@@ -989,6 +1009,8 @@ private struct ChatBubble: View {
     let showThinking: Bool
     let showToolOutput: Bool
     let selected: Bool
+    /// What the person did with a question card of this message.
+    var onCard: (WorkbenchChatCard, ChatCardReply) -> Void = { _, _ in }
     /// The chats' zoom sizes the message text; names and tool rows stay.
     @ObservedObject private var zoom = ZoomSettings.shared
 
@@ -1018,11 +1040,16 @@ private struct ChatBubble: View {
                 if showThinking, !reasoning.isEmpty {
                     ThinkingBox(reasoning: reasoning)
                 }
+                // A question is a card whatever else is hidden: it is for the person, not a log line.
                 if showToolOutput {
-                    ForEach(tools) { tool in ToolCallCard(tool: tool) }
+                    ForEach(tools) { tool in
+                        if let card = tool.card { ChatCardView(card: card) { onCard(card, $0) } } else { ToolCallCard(tool: tool) }
+                    }
                 } else if !tools.isEmpty {
                     VStack(alignment: .leading, spacing: KitTokens.Space.s2) {
-                        ForEach(tools) { tool in ToolCallLine(tool: tool) }
+                        ForEach(tools) { tool in
+                            if let card = tool.card { ChatCardView(card: card) { onCard(card, $0) } } else { ToolCallLine(tool: tool) }
+                        }
                     }
                 }
                 if !text.isEmpty {
@@ -1103,7 +1130,8 @@ private struct RunningToolStrip: View {
     private var p: KitPalette { Theme.palette }
 
     private var headline: String {
-        tool.name == "evalCode" ? "\(assistant) is running code…" : "\(assistant) is running \(tool.name)…"
+        if tool.card?.waits == true { return "\(assistant) waits for your answer" }
+        return tool.name == "evalCode" ? "\(assistant) is running code…" : "\(assistant) is running \(tool.name)…"
     }
 
     var body: some View {

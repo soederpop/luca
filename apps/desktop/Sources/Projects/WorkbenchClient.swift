@@ -177,6 +177,10 @@ struct WorkbenchEvent: Decodable, Equatable {
     var computerUse: WorkbenchChatComputerUse? = nil
     /// `canvas-snapshot`: the request to answer with `POST /canvases/<id>/snapshot`.
     var requestId: String? = nil
+    /// `chat-card`: a card pinned to the conversation, new or changed.
+    /// `chat-card-removed` names the one that went in `cardId`.
+    var card: WorkbenchChatCard? = nil
+    var cardId: String? = nil
 }
 
 /// A canvas on the host (`GET /canvases/<id>`). `url` holds the page's key.

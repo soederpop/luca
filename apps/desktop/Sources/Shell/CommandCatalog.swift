@@ -158,6 +158,8 @@ enum CommandCatalog {
         "luca-chat": [
             CommandVerb(name: "say", args: "<message>", summary: "send a message"),
             CommandVerb(name: "stop", summary: "stop the reply"),
+            CommandVerb(name: "answer", args: "[number | option | text]", summary: "answer the card that waits"),
+            CommandVerb(name: "skip", summary: "skip the question that waits"),
             CommandVerb(name: "retry", summary: "run the last turn again"),
             CommandVerb(name: "rename", args: "<title>", summary: "name this chat"),
             CommandVerb(name: "clear", summary: "clear the transcript"),

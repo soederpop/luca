@@ -343,6 +343,7 @@ bindings:
   lucaChat.prev:        { key: "[ [", label: "previous message", scope: kind.luca-chat }
   lucaChat.details:     { key: "o", label: "open or close a message's tool calls and thinking", scope: kind.luca-chat }
   lucaChat.copyMessage: { key: "y m", label: "copy the message", scope: kind.luca-chat }
+  lucaChat.answer:      { key: "a", label: "answer the card that waits: pick, type or skip", scope: kind.luca-chat }
   lucaChat.voice:       { key: ", v", label: "voice on or off: talk to this chat, hear the reply", scope: kind.luca-chat }
   lucaChat.voiceInterrupt: { key: ", s", label: "voice: stop the spoken reply", scope: kind.luca-chat }
   lucaChat.computerUse: { key: ", c", label: "computer use on or off: this chat controls this Mac", scope: kind.luca-chat }

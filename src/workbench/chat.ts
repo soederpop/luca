@@ -12,10 +12,15 @@
  * the next piece of the reply), `chat-tool` (`tool` = the call as it starts
  * and as it ends), `chat-done` (`text` = the whole reply, `aborted`, `ms`),
  * `chat-error` (`error`). Each carries `assistant`, `conversationId` and `turnId`.
+ *
+ * Cards (`cards.ts`): an `askUser` question rides on its tool (`tool.card`
+ * of a `chat-tool` frame). A card pinned to the conversation comes as
+ * `chat-card` (`card`) and goes with `chat-card-removed` (`cardId`).
  */
 
 import { stripCanvasNote } from './canvas.js'
 import { ChatExtensions, parseExtensions, summary, PROMPT_KEY, type ChatExtension, type ChatTarget, type ToolBundle } from './extensions.js'
+import { askUserCardFromHistory, ASK_USER_PROMPT, type Card, type ChatCards } from './cards.js'
 import { COMPUTER_PROMPT_KEY, computerUsePrompt, type ComputerUse, type ComputerLink, type ChatComputerUseView } from './computer-use.js'
 
 const MAX_TOOL_TEXT = 4000
@@ -34,7 +39,12 @@ export type ChatToolView = {
 	purpose?: string | null
 	/** What the assistant said it expects back (evalCode's `expectation`). */
 	expectation?: string | null
+	/** The question card of an `askUser` call: the app draws it in place of the call. */
+	card?: Card | null
 }
+
+/** A coding agent names an MCP tool `<server>__<tool>`. */
+const isAskUser = (name: string) => name === 'askUser' || name.endsWith('__askUser')
 
 /** Tool arguments as an object, or null when they are not one (a bare string, nothing). Pure. */
 function argsObject(args: unknown): Record<string, unknown> | null {
@@ -161,6 +171,8 @@ function contentText(content: unknown): string {
 export function messagesView(messages: any[]): ChatMessageView[] {
 	const out: ChatMessageView[] = []
 	const byCallId = new Map<string, ChatToolView>()
+	/** askUser calls and their raw arguments: each becomes a settled card. */
+	const asked = new Map<ChatToolView, { args: unknown; result?: unknown }>()
 	let n = 0
 	const current = (): ChatMessageView => {
 		const last = out[out.length - 1]
@@ -191,18 +203,23 @@ export function messagesView(messages: any[]): ChatMessageView[] {
 				}
 				turn.tools.push(tool)
 				byCallId.set(tool.id, tool)
+				if (isAskUser(tool.name)) asked.set(tool, { args: call.function?.arguments ?? call.arguments })
 			}
 			continue
 		}
 		if (m.role === 'tool') {
 			const tool = byCallId.get(String(m.tool_call_id || ''))
 			if (tool) {
+				const ask = asked.get(tool)
+				if (ask) ask.result = m.content
 				tool.resultText = resultText(m.content)
 				tool.resultSize = resultSize(m.content)
 				if (resultFailed(m.content)) tool.status = 'failed'
 			}
 		}
 	}
+	// A call with no saved result was stopped before its answer: it reads as skipped.
+	for (const [tool, ask] of asked) tool.card = askUserCardFromHistory(tool.id, ask.args, ask.result)
 	return out.filter((m) => m.role === 'user' || m.text || m.tools.length)
 }
 
@@ -267,6 +284,11 @@ export function transcriptMarkdown(title: string, assistant: string, messages: C
 	for (const m of messages) {
 		out.push(m.role === 'user' ? '## You' : `## ${assistant}`, '')
 		for (const t of m.tools) {
+			if (t.card) {
+				const answer = t.card.status === 'answered' ? t.card.answerText : 'skipped'
+				out.push(`> **Asked:** ${t.card.title ?? ''}`, '>', `> **Answer:** ${answer}`, '')
+				continue
+			}
 			out.push(`<details><summary>${t.name} · ${t.status}${t.purpose ? ` · ${t.purpose}` : ''}</summary>`, '')
 			if (t.purpose) out.push(`**Purpose:** ${t.purpose}`, '')
 			if (t.expectation) out.push(`**Expected:** ${t.expectation}`, '')
@@ -403,6 +425,9 @@ type Session = {
 	computer: ComputerLink | null
 	computerStatus: 'off' | 'connecting' | 'connected' | 'failed'
 	computerError: string | null
+	/** This conversation's cards (`chatCards`), and how to stop listening to them. */
+	cards: ChatCards
+	offCards: () => void
 }
 
 /** A chat's computer use as the app draws it. Pure. */
@@ -614,6 +639,9 @@ export class ChatSessions {
 			if (this.extraTools) {
 				try { instance.use(this.extraTools(conversationId)) } catch (err: any) { console.error(`[workbench] could not give ${name} the host's tools: ${err?.message}`) }
 			}
+			// Cached by `{ chat }`: a plugin that asks for the same options gets this instance.
+			const cards = this.container.feature('chatCards', { chat: conversationId }) as ChatCards
+			const ask = cards.toTools()
 			let own: ToolBundle | null = null
 			try { own = this.sessionTools?.(name, conversationId) ?? null } catch (err: any) { console.error(`[workbench] could not make ${name}'s own host tools: ${err?.message}`) }
 			const support = mergeBundles(
@@ -621,7 +649,9 @@ export class ChatSessions {
 				building ? this.editor!.tools(building.assistant) : null,
 				// Without its setup: that runs once below, for a coding agent too.
 				own ? { schemas: own.schemas, handlers: own.handlers } : null,
+				{ schemas: ask.schemas, handlers: ask.handlers as ToolBundle['handlers'] },
 			)
+			instance.addSystemPromptExtension('chatCards', ASK_USER_PROMPT)
 			const agent = this.isAgent(instance)
 			const token = String(this.container.utils.uuid()).replace(/-/g, '')
 			// A coding agent runs its own MCP client: it gets cua-driver as a server of its own, set before it starts.
@@ -648,6 +678,7 @@ export class ChatSessions {
 				support, extensions: [], mounted: [], agent, token, served: { schemas: {}, handlers: {} },
 				settings, title: null,
 				computerUse: !!store.computerUse && !!this.computer, computer: null, computerStatus: 'off', computerError: null,
+				cards, offCards: () => {},
 			}
 			session.starting = instance.start().then(async () => {
 				this.applyEffort(session)
@@ -852,6 +883,7 @@ export class ChatSessions {
 	private async rebuild(s: Session): Promise<Session> {
 		await this.dropComputer(s)
 		this.sessions.delete(this.key(s.assistant, s.conversationId))
+		s.offCards()
 		try { s.instance.removeAllListeners?.() } catch {}
 		return this.session(s.assistant, s.conversationId)
 	}
@@ -1032,11 +1064,24 @@ export class ChatSessions {
 		}
 		a.on('toolResult', (name: string, result: any) => settle(name, 'done', result))
 		a.on('toolError', (name: string, error: any) => settle(name, 'failed', { error: error?.message || String(error) }))
+		// A question rides on its askUser call; any other card is the conversation's own.
+		const onCard = (card: Card) => {
+			if (!card.inline) return this.frame(s, 'chat-card', { card })
+			const tools = s.turn?.tools ?? []
+			const tool = tools.find((t) => t.card?.id === card.id) ?? [...tools].reverse().find((t) => isAskUser(t.name) && t.status === 'running' && !t.card)
+			if (!tool) return
+			tool.card = card
+			this.frame(s, 'chat-tool', { tool: this.publicTool(tool) })
+		}
+		const onRemoved = (cardId: string) => this.frame(s, 'chat-card-removed', { cardId })
+		s.cards.on('cardChanged', onCard)
+		s.cards.on('cardRemoved', onRemoved)
+		s.offCards = () => { s.cards.off('cardChanged', onCard); s.cards.off('cardRemoved', onRemoved) }
 	}
 
 	private publicTool(t: ChatToolView): ChatToolView {
-		const { id, name, argsText, status, resultText, resultSize = null, ms, purpose = null, expectation = null } = t
-		return { id, name, argsText, status, resultText, resultSize, ms, purpose, expectation }
+		const { id, name, argsText, status, resultText, resultSize = null, ms, purpose = null, expectation = null, card = null } = t
+		return { id, name, argsText, status, resultText, resultSize, ms, purpose, expectation, card }
 	}
 
 	/**
@@ -1092,6 +1137,7 @@ export class ChatSessions {
 			target: s.target,
 			about: s.about,
 			messages,
+			cards: s.cards.cards.filter((c) => !c.inline),
 			busy: !!s.turn,
 			live: s.turn ? { turnId: s.turn.turnId, user: s.turn.user, text: s.turn.text, reasoning: s.turn.reasoning, tools: s.turn.tools.map((t) => this.publicTool(t)) } : null,
 		}
@@ -1135,6 +1181,9 @@ export class ChatSessions {
 					this.frame(s, 'chat-error', { error: String(err?.message ?? err), ms: Date.now() - turn.startedAt })
 				}
 			} finally {
+				// A question nobody answered ends with its turn; the saved conversation has the settled ones.
+				s.cards.cancelWaiting()
+				s.cards.forgetSettled()
 				if (s.turn === turn) s.turn = null
 			}
 		})()
@@ -1293,6 +1342,8 @@ export class ChatSessions {
 		try { await this.history.diskCache.rm(this.storeKey(s.thread)) } catch {}
 		await this.dropComputer(s)
 		this.sessions.delete(this.key(s.assistant, s.conversationId))
+		s.offCards()
+		for (const card of s.cards.cards) s.cards.remove(card.id)
 		this.frame(s, 'chat-deleted', {})
 		return { status: 200, body: { ok: true, deleted } }
 	}
@@ -1349,12 +1400,39 @@ export class ChatSessions {
 	stop(name: string, conversationId: string): boolean {
 		const s = this.sessions.get(this.key(name, conversationId))
 		if (!s?.turn) return false
+		// The askUser call that waits returns first, so the abort finds no tool running.
+		s.cards.cancelWaiting()
 		try { s.instance.abort() } catch {}
 		return true
 	}
 
+	/**
+	 * The person's answer to a card: `{ action, values }` from the card's own
+	 * fields, `{ text }` from the command line, or `{ cancel: true }` to skip
+	 * it. With no `cardId` it goes to the card that waits. The feature checks
+	 * the answer; a refusal is one line for the app to show.
+	 */
+	answerCard(name: string, conversationId: string, body: any): { status: number; body: any } {
+		const s = this.sessions.get(this.key(name, conversationId))
+		if (!s) return { status: 404, body: { ok: false, error: 'This chat is not open' } }
+		const id = typeof body?.cardId === 'string' && body.cardId ? body.cardId : s.cards.waiting?.id
+		if (!id) return { status: 409, body: { ok: false, error: 'No card waits for an answer' } }
+		try {
+			if (body?.cancel === true) {
+				if (!s.cards.cancel(id)) return { status: 409, body: { ok: false, error: 'That card does not wait for an answer' } }
+				return { status: 200, body: { ok: true, cancelled: true } }
+			}
+			const answer = typeof body?.text === 'string' ? s.cards.answerWithText(id, body.text) : s.cards.answer(id, { action: body?.action, values: body?.values })
+			return { status: 200, body: { ok: true, answer } }
+		} catch (err: any) {
+			return { status: 400, body: { ok: false, error: String(err?.message ?? err) } }
+		}
+	}
+
 	closeAll() {
 		for (const s of this.sessions.values()) {
+			s.offCards()
+			s.cards.cancelWaiting()
 			try { if (s.turn) s.instance.abort() } catch {}
 			void this.dropComputer(s)
 		}

@@ -789,6 +789,17 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 			return sendJson(res, 200, { ok: true, stopped: chats.stop(assistant, conversationId) || stoppedStep })
 		}
 
+		// A card's answer: its fields and button, one line of text, or a skip.
+		if (method === 'POST' && path === '/chat/card') {
+			let body: any
+			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
+			const assistant = typeof body?.assistant === 'string' ? body.assistant : ''
+			const conversationId = typeof body?.conversationId === 'string' ? body.conversationId : ''
+			if (!assistant || !conversationId) return sendJson(res, 400, { error: 'assistant and conversationId are required' })
+			const answer = chats.answerCard(assistant, conversationId, body)
+			return sendJson(res, answer.status, answer.body)
+		}
+
 		// Computer use for one conversation: its own cua-driver, on or off.
 		if (method === 'POST' && path === '/chat/computer-use') {
 			let body: any

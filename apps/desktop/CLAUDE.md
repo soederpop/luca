@@ -364,7 +364,8 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `POST /chat/send` | `{assistant, conversationId, text}` starts a reply and answers `{ok, turnId}` at once; 409 while a reply runs |
 | `GET /chat/extensions?assistant=&conversationId=` | `{features, extensions}`: container features that have tools (`name`, `description`, `builtIn` all/some, `tools` with `builtIn`, `options` that are one plain value), and the conversation's list (`src/workbench/extensions.ts`) |
 | `POST /chat/extensions` | `{assistant, conversationId, extensions}`: replace the list. Each entry (`feature`, `only?`, `options?`, `folder?`, `source?`) must build. Answers `{ok, extensions}` or `{ok: false, error}`; a `chat-extensions` frame follows. Kept per thread in the history diskCache |
-| `POST /chat/stop` | `{assistant, conversationId}`: aborts the reply (`chat-done` with `aborted: true`). `{ok, stopped}` |
+| `POST /chat/stop` | `{assistant, conversationId}`: aborts the reply (`chat-done` with `aborted: true`). `{ok, stopped}`. A question that waits is skipped first |
+| `POST /chat/card` | `{assistant, conversationId, cardId?, action?, values?, text?, cancel?}`: the answer to a card (see Chat cards). `values` is `{<block id>: [text…]}`; `text` is one typed line the host reads against the card (an option's number, label or value, a button's label, else free text); `cancel: true` skips a waiting card; no `cardId` means the card that waits. Answers `{ok, answer}` or `{ok, cancelled}`; 400 with one line when the answer does not fit, 409 when no card waits, 404 for a chat that is not open |
 | `POST /chat/settings` | `{assistant, conversationId, provider?, model?, reasoningEffort?}`: this conversation's own routing, saved with it. A missing field stays, an empty one goes back to the assistant's own; a new provider with no model drops the old model. A provider or model change builds the assistant again on the same history. Answers the open view (now with `settings` and `routing` `{provider, model, reasoningEffort}`); 400 for an unknown provider or effort, 409 while a reply runs. A `chat-settings` frame follows |
 | `GET /chat/models?assistant=&conversationId=` | `{settings, routing, own {provider, model, text}, efforts, choices [{provider, model, title, detail, ready}]}`, from the AI view (`modelChoices`): providers that can answer, the default first, each with its default model, then models a found server or `KNOWN_MODELS` names |
 | `POST /chat/computer-use` | `{assistant, conversationId, enabled}`: computer use for this conversation, saved with it. On starts the chat's own `cua-driver mcp` and mounts its tools. Answers the open view (`computerUse`: `{enabled, status off/connecting/connected/failed, toolCount, error, label, tone, text}`); 409 while the machine switch is off, cua-driver is missing, or a reply runs. A `chat-computer-use` frame follows |
@@ -380,7 +381,7 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `GET /voice/setup` | The voice setup tile's view (`voiceProviders.setupView()`): `{preferences, active {stt, tts, voice}, engines, guides, configFile, preferencesFile}`. An engine adds `status` (ready, needs key, not running, not installed), `statusText`, `configured`, `keyEnv`, `guide` to `/voice/engines`' row; local servers are asked (1.5 s). A guide is `{id, kinds, label, summary, needs key/server/app/install, keyEnv?, link {title, url}, command?, terminal?, ready}` |
 | `POST /voice/choose`, `/key`, `/add`, `/remove`, `/sample` | `{stt?, tts?, voice?, language?}` (empty = default) saved in `~/.luca/store/voice.json`; `{engine, value}` a key for elevenlabs, telnyx or a speech server of the machine file; `{id, kind, baseURL, model?, voice?, apiKey?}` an OpenAI-compatible server; `{id}`; `{tts?, voice?}` answers `{engine, voice, ms, wav}` (base64). The others answer `{ok, …, view}`; a refusal is 400 with one line. Keys and servers go in `~/.luca/model-providers.yml` as text edits of one entry (comments stay), mode 600 with a key |
 | `/voice` | `?assistant=&conversationId=` plus optional `stt`, `tts`, `voice`, `language`. The luca voice protocol (`src/voice/protocol.ts`): JSON control messages and binary PCM16 frames. Turns run through `ChatSessions.voiceTurn`, so `/ws` gets the same `chat-*` frames as a typed turn. Closes 1008 without a chat. See Voice |
-| `/ws` | `hello`, `subscribed`, and for attached helpers `state` (`text` = pretty state) and `event` (`name`, `text`, `at` ms) frames. For runs: `run-start` (`runId`, `display`), `run-output` (`runId`, `seq`, `stream` stdout/stderr/note, `text`, ANSI stripped), `run-exit` (`runId`, `code`, `signal`, `stopped`, `ms`, `text` = `exit 0 · 1.2 s`). `run-open` (`runId`, `display`, `conversationId?`): a chat's `startRun` asks the app to show that run (see Runs). `serve` (`serve` = the serve view) on every serve state change. `servers` and `chat-services` (no body: read the view again) when an instance of the servers tile or the chat services tile changes. Chat: `chat-start` (`text` = the user's message), `chat-delta` (`text` = the next piece), `chat-tool` (`tool` = `{id, name, argsText, status running/done/failed, resultText, ms}`, sent at start and at end with the same id), `chat-done` (`text`, `aborted`, `ms`), `chat-error` (`error`), `chat-reasoning` (`text` = the next piece of thinking, never saved), `chat-settings` (`settings`, `routing`, `modelText`, `title`), `chat-history` (`messages`), `chat-computer-use` (`computerUse`), `chat-deleted`; each has `assistant`, `conversationId`, `turnId` |
+| `/ws` | `hello`, `subscribed`, and for attached helpers `state` (`text` = pretty state) and `event` (`name`, `text`, `at` ms) frames. For runs: `run-start` (`runId`, `display`), `run-output` (`runId`, `seq`, `stream` stdout/stderr/note, `text`, ANSI stripped), `run-exit` (`runId`, `code`, `signal`, `stopped`, `ms`, `text` = `exit 0 · 1.2 s`). `run-open` (`runId`, `display`, `conversationId?`): a chat's `startRun` asks the app to show that run (see Runs). `serve` (`serve` = the serve view) on every serve state change. `servers` and `chat-services` (no body: read the view again) when an instance of the servers tile or the chat services tile changes. Chat: `chat-start` (`text` = the user's message), `chat-delta` (`text` = the next piece), `chat-tool` (`tool` = `{id, name, argsText, status running/done/failed, resultText, ms}`, sent at start and at end with the same id), `chat-done` (`text`, `aborted`, `ms`), `chat-error` (`error`), `chat-reasoning` (`text` = the next piece of thinking, never saved), `chat-settings` (`settings`, `routing`, `modelText`, `title`), `chat-history` (`messages`), `chat-computer-use` (`computerUse`), `chat-deleted`, `chat-card` (`card`: a pinned card, new or changed), `chat-card-removed` (`cardId`); each has `assistant`, `conversationId`, `turnId`. An `askUser` question is `tool.card` of its `chat-tool` frame |
 
 Every helper view (registry cards, `GET /helper`, `GET /command`) carries
 `origin`: `{kind, tag, label, file?, dir?, root?, plugin?}`, kind `own`,
@@ -617,9 +618,38 @@ path outside the receiving project (or the plugins folder, for a link).
   line. One height for every chat, in the app's defaults (`ChatMessageBox`,
   pure, `WorkbenchChatMessageBox.swift`). `Shift-Return` adds a line (the
   shell inserts it: SwiftUI's field would send).
+- **Chat cards** (`src/workbench/cards.ts`, `WorkbenchChatCards.swift`;
+  tests `test/workbench-cards.test.ts`, `ChatCardsTests.swift`): a small
+  native view in a chat that the host owns. A card is a list of blocks
+  (`text` markdown, `fields` rows, `status` with tone and progress,
+  `choice`, `input`, `buttons`), a `status` (`open`, `waiting`,
+  `answered`, `cancelled`) and `answerText`. The tile draws each block as
+  sent (`ChatCardView`) and posts what was picked (`POST /chat/card`); it
+  knows no card by name. The host adds the Send button a card needs
+  (`normalizeBlocks`), checks the answer (`checkAnswer`), and rewrites a
+  settled card to its text plus one status line (`settledBlocks`).
+  - The host side is the feature `chatCards`, one instance per
+    conversation (`container.feature('chatCards', { chat })`, exactly
+    those options: instances are cached by them). `show` / `update` /
+    `remove` pin a card over the message box (`chat-card` frames,
+    `cards` of `POST /chat/open`); a press of its buttons emits
+    `answered` and the card stays. `ask` shows a card and waits; one
+    card waits at a time.
+  - Every chat gets `askUser` (`chatCards.toTools()`; a coding agent over
+    `/mcp/chat/<token>`): one question, kinds select, multiselect,
+    confirm and text, a recommended option, a free "other" answer. Its
+    card rides on the tool call (`tool.card`) and is drawn in place of
+    the call, also with tool output hidden. A reopened chat gets the
+    settled card from the saved call (`askUserCardFromHistory`). A
+    stopped or ended turn skips a question that still waits.
+  - Keys: `a` (`lucaChat.answer`) answers the card that waits from the
+    palette, one field per step, with "Skip the question" as a row;
+    `:answer [number | option | text]`, `:skip`. The card's own fields
+    and buttons are the mouse's way.
+  - Checked on screen in a quiet run for `a`, `:answer` and `:skip`. A
+    click in the card and a pinned card were not: nothing pins one yet.
 - Not there yet (the host has no such thing): access mode, project mode,
-  presets, skills, handoff, questions, the send queue, attachments, save
-  to docs.
+  presets, skills, handoff, the send queue, attachments, save to docs.
 - The host keeps one assistant instance per open conversation
   (`manager.create(name, {cached: false, historyMode: 'session'})` +
   `resumeThread(<prefix><conversationId>)`), saves after each reply as

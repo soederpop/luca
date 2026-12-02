@@ -162,6 +162,128 @@ struct WorkbenchChatTool: Decodable, Equatable, Identifiable {
     var purpose: String? = nil
     /// What it said it expects back (evalCode's `expectation`).
     var expectation: String? = nil
+    /// The question card of an `askUser` call, drawn in place of the call.
+    var card: WorkbenchChatCard? = nil
+}
+
+/// A card in a chat, drawn block by block as the host sends it
+/// (`src/workbench/cards.ts`). The app knows no card by name: the host
+/// decides what a card shows, checks the answer and writes the settled card.
+struct WorkbenchChatCard: Decodable, Equatable, Identifiable {
+    struct Option: Decodable, Equatable {
+        let value: String
+        let label: String
+        var detail: String? = nil
+        var recommended: Bool? = nil
+    }
+    struct Row: Decodable, Equatable {
+        let label: String
+        let value: String
+    }
+    struct Button: Decodable, Equatable {
+        let value: String
+        let label: String
+        var tone: String? = nil
+    }
+    /// One block. `type` is text, fields, status, choice, input or buttons;
+    /// only that type's fields are set.
+    struct Block: Decodable, Equatable {
+        let type: String
+        /// choice, input: the key of this block in the answer's values.
+        var id: String? = nil
+        /// text: markdown. status: its line.
+        var text: String? = nil
+        var rows: [Row]? = nil
+        /// status: a `WorkbenchStyle.toneColor` name.
+        var tone: String? = nil
+        /// status: 0 to 1.
+        var progress: Double? = nil
+        var label: String? = nil
+        var options: [Option]? = nil
+        var multiple: Bool? = nil
+        /// choice: a text field for an answer that is no option (`<id>.other`).
+        var other: Bool? = nil
+        /// choice: a click on an option sends the card.
+        var submit: Bool? = nil
+        var placeholder: String? = nil
+        var secret: Bool? = nil
+        var multiline: Bool? = nil
+        var buttons: [Button]? = nil
+
+        var isField: Bool { type == "choice" || type == "input" }
+    }
+
+    let id: String
+    var title: String? = nil
+    var chip: String? = nil
+    let blocks: [Block]
+    /// open (its buttons work, nothing waits), waiting (a tool call waits
+    /// for the answer), answered or cancelled (settled, read only).
+    let status: String
+    var answerText: String? = nil
+
+    var waits: Bool { status == "waiting" }
+    /// Its fields and buttons take input.
+    var isLive: Bool { status == "waiting" || status == "open" }
+}
+
+/// What the person put into a live card's fields, before it is sent. The
+/// host checks it; this only collects. Pure, so it is tested.
+struct ChatCardForm: Equatable {
+    private(set) var picked: [String: [String]] = [:]
+    var texts: [String: String] = [:]
+
+    /// A multiple choice starts with its recommended options picked.
+    init(_ card: WorkbenchChatCard) {
+        for block in card.blocks where block.type == "choice" && block.multiple == true {
+            guard let id = block.id else { continue }
+            let marked = (block.options ?? []).filter { $0.recommended == true }.map(\.value)
+            if !marked.isEmpty { picked[id] = marked }
+        }
+    }
+
+    func isPicked(_ block: WorkbenchChatCard.Block, _ value: String) -> Bool {
+        picked[block.id ?? ""]?.contains(value) ?? false
+    }
+
+    /// A click on an option: a multiple choice toggles it, a single one takes it alone.
+    mutating func pick(_ block: WorkbenchChatCard.Block, _ value: String) {
+        guard let id = block.id else { return }
+        guard block.multiple == true else { picked[id] = [value]; return }
+        var list = picked[id] ?? []
+        if let i = list.firstIndex(of: value) { list.remove(at: i) } else { list.append(value) }
+        picked[id] = list.isEmpty ? nil : list
+    }
+
+    /// A typed answer to a single choice stands alone.
+    mutating func clearPicks(_ block: WorkbenchChatCard.Block) {
+        if let id = block.id { picked[id] = nil }
+    }
+
+    /// The answer's values: the picks per choice, a choice's free text as
+    /// `<id>.other`, an input's text under its id. Empty ones are left out.
+    func values(_ card: WorkbenchChatCard) -> [String: [String]] {
+        var out: [String: [String]] = [:]
+        for block in card.blocks {
+            guard let id = block.id else { continue }
+            if block.type == "choice" {
+                if let list = picked[id], !list.isEmpty { out[id] = list }
+                let other = (texts["\(id).other"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if block.other == true, !other.isEmpty { out["\(id).other"] = [other] }
+            } else if block.type == "input" {
+                let text = (texts[id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { out[id] = [text] }
+            }
+        }
+        return out
+    }
+}
+
+/// `POST /chat/card`: the host took the answer, or says in one line why not.
+struct WorkbenchChatCardAnswered: Decodable, Equatable {
+    let ok: Bool?
+    var error: String? = nil
+    var cancelled: Bool? = nil
 }
 
 struct WorkbenchChatMessage: Decodable, Equatable, Identifiable {
@@ -241,6 +363,8 @@ struct WorkbenchChatView: Decodable, Equatable {
     let messages: [WorkbenchChatMessage]?
     let busy: Bool?
     let live: Live?
+    /// The cards pinned to this conversation (not the questions of tool calls).
+    var cards: [WorkbenchChatCard]? = nil
     /// The tools added to this conversation only.
     var extensions: [WorkbenchChatExtension]? = nil
     /// Set on a tech support chat: the chat it may change.
@@ -457,6 +581,19 @@ extension WorkbenchClient {
 
     func sendChat(assistant: String, conversationId: String, text: String) async throws -> WorkbenchChatSent {
         try await post("/chat/send", ["assistant": assistant, "conversationId": conversationId, "text": text])
+    }
+
+    /// Answer a card: its `action` and `values`, one line of `text` (an
+    /// option's number or label, or a free answer), or `cancel` to skip it.
+    /// No `cardId` means the card that waits. A refusal throws with the
+    /// host's words.
+    func answerChatCard(assistant: String, conversationId: String, cardId: String? = nil, action: String? = nil,
+                        values: [String: [String]]? = nil, text: String? = nil, cancel: Bool? = nil) async throws -> WorkbenchChatCardAnswered {
+        struct Body: Encodable {
+            let assistant: String; let conversationId: String; let cardId: String?; let action: String?
+            let values: [String: [String]]?; let text: String?; let cancel: Bool?
+        }
+        return try await post("/chat/card", Body(assistant: assistant, conversationId: conversationId, cardId: cardId, action: action, values: values, text: text, cancel: cancel))
     }
 
     func chatModels(assistant: String, conversationId: String) async throws -> WorkbenchChatModels {
