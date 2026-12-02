@@ -238,3 +238,12 @@ footer.foot .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-cont
 
 /* Six nav links do not fit a phone; GitHub is still in the footer. */
 @media (max-width: 480px) { .bar nav { gap: 11px; font-size: 13px; } .bar nav a[href^="https://github"] { display: none; } }
+
+/* ---------- home ---------- */
+.cover.home h1 { font-size: clamp(36px, 4.6vw, 60px); line-height: 1.06; }
+.pitch { margin: 26px 0 22px; }
+.pitch p { font-size: clamp(17px, 1.5vw, 19px); max-width: 54ch; margin: 0 0 16px; color: var(--muted); }
+.pitch strong { color: var(--ink); }
+.ask { font-weight: 700; font-size: 20px; margin: 0 0 14px; }
+.closing .or { margin: 28px auto 0; }
+.brick-note { font-family: var(--mono); font-size: 13px; color: var(--muted); margin: 14px 0 0; }

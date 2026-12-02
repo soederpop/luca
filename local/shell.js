@@ -10,7 +10,7 @@ export { container }
 export const SITE_BAR = `<div class="in">
   <a class="logo" href="../">${logo}<span>luca</span></a>
   <nav>
-    <a href="../">Story</a><a href="../cli/">CLI</a><a href="../sdk/">SDK</a><a href="../desktop/">Desktop</a>
+    <a href="../story/">Story</a><a href="../cli/">CLI</a><a href="../sdk/">SDK</a><a href="../desktop/">Desktop</a>
     <a href="./" aria-current="page">Browser AI</a><a href="https://github.com/soederpop/luca">GitHub</a>
   </nav></div>`
 window.luca = container
