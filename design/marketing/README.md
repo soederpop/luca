@@ -22,7 +22,7 @@ That writes `local/luca.mjs` (the browser bundle, gitignored; copy it to `gh-pag
 
 ## Story and conversion
 
-The opening promise is “Build the app. Put the agent inside.” The copy uses ASD-STE100 Simplified Technical English: short sentences, active voice, one idea per sentence. The introduction says what Luca is (one binary, a TypeScript runtime with an agent harness built in), what you build with it (an API, a WebSocket server, a site, features, assistants with their own doors), and what you ship (one cross-platform binary). The page has five parts and each point is made once: hero, the six-chapter walkthrough, four harnesses, the supply chain section, install. Each chapter is one short paragraph and one snippet.
+The opening promise is “Build the app. Put the agent inside.” The copy uses ASD-STE100 Simplified Technical English: short sentences, active voice, one idea per sentence. The introduction says what Luca is (one binary, a TypeScript runtime with an agent harness built in), what you build with it (an API, a WebSocket server, a site, features, assistants with their own doors), and what you ship (one cross-platform binary). A “why” section follows with four reasons to put an agent in production: your own coding harness, self-repair, call in for status, and a phone number the CEO can call or text for signups.
 
 The walkthrough builds one product, a signup app, in six chapters that match the six trays of the scene:
 
@@ -33,7 +33,7 @@ The walkthrough builds one product, a signup app, in six chapters that match the
 5. Repair: vm, evalCode, processManager, claudeCode, codex, assistantsManager, testAssistant, rollback.
 6. Binary: luca bundle, darwin-arm64, linux-x64, no install, your commands, your assistants, describe, bun runtime.
 
-The workbench holds four harnesses from the same story: the CEO phone line (postgres + telnyxConnector with allowedCallers), self-repair on a scheduler, your own coding harness, and a context API for other agents (REST, WebSocket, IPC, MCP). Every API call in the examples was checked against `luca describe` or the source. Chapter six covers `luca bundle`. Installation is the final action. The /admin endpoints and assistant-builds-assistants harnesses were cut for length; they are in git history before this change.
+The workbench holds six harnesses from the same story: the CEO phone line (postgres + telnyxConnector with allowedCallers), /admin endpoints that ask the assistant, self-repair on a scheduler, your own coding harness, a context API for other agents (REST, WebSocket, IPC, MCP), and an assistant that builds assistants. Every API call in the examples was checked against `luca describe` or the source. The closing section explains `luca bundle`. Installation is the final action.
 
 ## Design system
 
