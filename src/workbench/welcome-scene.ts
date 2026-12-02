@@ -111,7 +111,7 @@ const PAGE = String.raw`
     { x: 0, y: 0, z: 0.4, w: 4, d: 3, h: 1.1, color: 'blue', label: 'express · web server' },
     { x: 1, y: 0, z: 1.5, w: 3, d: 3, h: 1.1, color: 'yellow', label: 'sqlite · database' },
     { x: 1, y: 0, z: 2.6, w: 3, d: 2, h: 1.1, color: 'green', label: 'scheduler · on a clock' },
-    { x: 2, y: 0, z: 3.7, w: 2, d: 2, h: 1.1, color: 'purple', label: 'telegram · a door in' },
+    { x: 2, y: 0, z: 3.7, w: 2, d: 2, h: 1.1, color: 'purple', label: 'internetMail · a door in' },
     { x: 2, y: 0, z: 4.8, w: 2, d: 1, h: 1.1, color: 'red', label: 'assistant · the brain' },
   ]
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
