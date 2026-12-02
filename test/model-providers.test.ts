@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { AGIContainer } from '../src/agi/container.server'
 import { ClaudeSessionTransport, ModelProviders } from '../src/agi/features/model-providers'
+import { PINNED_LLAMA_RELEASE } from '../src/node/features/llama-server'
 
 // Every instance here is hermetic: `useConfigFiles: false` keeps the developer's
 // own ~/.luca/model-providers.yml out of the assertions. Without it, adding a
@@ -580,7 +581,7 @@ describe('ModelProviders default provider selection', () => {
     const { mkdirSync, writeFileSync } = require('node:fs')
     const { join } = require('node:path')
     if (!installed) return
-    const binDir = join(tmp, 'luca-home', 'llama-cpp', 'b10076', 'build', 'bin')
+    const binDir = join(tmp, 'luca-home', 'llama-cpp', PINNED_LLAMA_RELEASE, 'build', 'bin')
     mkdirSync(binDir, { recursive: true })
     writeFileSync(join(binDir, 'llama-server'), '#!/bin/sh\n')
     const modelDir = join(tmp, 'cache', 'luca', 'models')

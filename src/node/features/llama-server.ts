@@ -54,8 +54,13 @@ export type LlamaServerState = z.infer<typeof LlamaServerStateSchema>
 
 // ── Pinned versions and sources ─────────────────────────────────────
 
-/** Known-good llama.cpp release tag. Override per-instance with the releaseTag option or the LUCA_LLAMA_RELEASE env var. */
-export const PINNED_LLAMA_RELEASE = 'b10076'
+/**
+ * Known-good llama.cpp release tag. Override per-instance with the releaseTag option or the LUCA_LLAMA_RELEASE env var.
+ *
+ * Pin a b-tag, not a vX.Y.Z tag: llama.cpp's stable releases ship no binaries.
+ * Looped models (Inkling 2) give wrong output on builds before b12611.
+ */
+export const PINNED_LLAMA_RELEASE = 'b12931'
 
 /** Default local chat model — Gemma 4 E2B instruction-tuned, Q4_K_M (~3.1GB). */
 export const DEFAULT_CHAT_MODEL = 'gemma-4-E2B-it-Q4_K_M'
