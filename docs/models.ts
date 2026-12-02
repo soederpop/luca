@@ -5,6 +5,7 @@ import {
   belongsTo,
   AstQuery,
   z,
+  toString,
 } from "contentbase";
 
 export const Tutorial = defineModel("Tutorial", {
@@ -32,4 +33,15 @@ export const Challenge = defineModel('Challenge', {
 	 difficulty: z.enum(['easy','medium','hard']).default('easy'),
 	 maxTime: z.number().default(5).describe('Number of seconds max time limit default to 5 minutes')
   }),
+})
+
+export const Bucket = defineModel("Bucket", {
+	description: 'A bucket an e-mail classifier sorts mail into. The title is the label, the first paragraph is the meaning.',
+	prefix: "buckets",
+	sections: {
+		examples: section("Examples", {
+			extract: (query) => query.selectAll("listItem").map((n) => toString(n)),
+			schema: z.array(z.string()).describe("Example e-mails that belong in this bucket"),
+		}),
+	},
 })
