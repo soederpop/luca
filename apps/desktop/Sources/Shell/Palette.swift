@@ -86,7 +86,7 @@ final class PaletteModel: ObservableObject {
 
     var placeholder: String {
         switch mode {
-        case .all: return "tiles, project tools, commands"
+        case .all: return "type to search every project, tool and command"
         case .projects: return "open a project"
         case .command: return "a command · luca <command> · !<shell command> · Tab completes"
         case .choose, .ask: return customTitle
@@ -262,10 +262,45 @@ final class PaletteModel: ObservableObject {
         ("terminal", "a shell in the project folder", "terminal"),
     ]
 
+    /// What `Space Space` lists, so it starts short. Every project times
+    /// every tool, plus every key, ran to hundreds of rows with nothing typed.
+    struct AllScope: Equatable {
+        /// Projects listed, as one row each, in this order.
+        var projects: [String]
+        /// Projects whose tools are listed too.
+        var expanded: Set<String>
+        /// The keymap's actions are listed.
+        var actions: Bool
+    }
+
+    /// How many recent projects an empty `Space Space` lists.
+    nonisolated static let recentShown = 5
+
+    /// With nothing typed: the project in focus with its tools, and the
+    /// `recentShown` most recent projects. Typing lists every project and
+    /// every action, and expands the project in focus and each project a
+    /// typed word starts (`shop do` finds shop's docs). Pure, tested.
+    nonisolated static func allScope(recent: [(id: String, label: String)], current: String?, query: String) -> AllScope {
+        let words = query.lowercased().split(separator: " ").map(String.init).filter { $0.count >= 2 }
+        guard !words.isEmpty else {
+            var shown = recent.prefix(recentShown).map(\.id)
+            if let current, recent.contains(where: { $0.id == current }), !shown.contains(current) { shown.append(current) }
+            return AllScope(projects: shown, expanded: current.map { [$0] } ?? [], actions: false)
+        }
+        var expanded: Set<String> = current.map { [$0] } ?? []
+        for project in recent {
+            let names = [project.label.lowercased(), project.id.lowercased()]
+            if words.contains(where: { word in names.contains { $0.hasPrefix(word) } }) { expanded.insert(project.id) }
+        }
+        return AllScope(projects: recent.map(\.id), expanded: expanded, actions: true)
+    }
+
     private func rebuild() {
         if mode == .command { return rebuildCommandLine() }
         let shell = Shell.shared
         var all: [PaletteItem] = []
+        let recent = ProjectHub.shared.recent
+        let scope = Self.allScope(recent: recent.map { (id: $0.id, label: $0.label) }, current: shell.impliedProject, query: query)
 
         if mode == .all {
             for tile in shell.tiles.values {
@@ -275,11 +310,12 @@ final class PaletteModel: ObservableObject {
             }
         }
         if mode == .all || mode == .projects {
-            for project in ProjectHub.shared.recent {
+            let listed = mode == .all ? scope.projects.compactMap { id in recent.first { $0.id == id } } : recent
+            for project in listed {
                 all.append(PaletteItem(id: "project:\(project.id)", group: .project, title: project.label, detail: project.place, kind: "luca-project") {
                     shell.goToProject(project.id)
                 })
-                guard mode == .all else { continue }
+                guard mode == .all, scope.expanded.contains(project.id) else { continue }
                 for tool in Self.projectTools {
                     all.append(PaletteItem(id: "\(tool.tool):\(project.id)", group: .tool, title: "\(project.label) \(tool.title)", detail: tool.detail, kind: "luca-" + tool.tool) {
                         shell.focusOrOpenTool(project: project.id, tool: tool.tool)
@@ -311,7 +347,7 @@ final class PaletteModel: ObservableObject {
             }
             if mode == .projects, all.isEmpty { note = "No projects yet. Open one with :open-project <path>" }
         }
-        if mode == .all {
+        if mode == .all, scope.actions {
             let map = shell.keymap.map
             for binding in map.bindings where binding.isBound && !binding.action.hasPrefix("resize.") && !binding.action.hasPrefix("workspace.send.") {
                 all.append(PaletteItem(id: "cmd:\(binding.action)", group: .command, title: binding.label,
@@ -331,6 +367,9 @@ final class PaletteModel: ObservableObject {
         }
         items = Self.fuzzy(all, query: query)
         selected = min(selected, max(0, items.count - 1))
+        if mode == .all {
+            note = scope.actions ? nil : "Type to search every project, tool and command"
+        }
     }
 
     /// Subsequence match. Earlier, tighter and word-start matches rank higher.
