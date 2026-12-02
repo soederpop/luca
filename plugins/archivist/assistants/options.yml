@@ -1,0 +1,99 @@
+# ─────────────────────────────────────────────────────────────────────────
+# assistants/options.yml — workspace overrides for the assistantsManager.
+#
+# Everything here is a no-op by default — uncomment what you want to tweak.
+# Keys are assistant short names (the folder name under assistants/). The
+# reserved `defaults` key is merged into EVERY assistant created by the
+# manager, then the per-assistant entry is deep-merged on top.
+#
+# Precedence, weakest → strongest:
+#   1. CORE.md frontmatter (per-assistant, in source control)
+#   2. `defaults:` here (workspace-wide)
+#   3. `<assistantName>:` here (workspace override)
+#   4. Explicit options passed to `manager.create(name, options)`
+#   5. `beforeAssistantCreated()` in assistants/hooks.ts (last word)
+#
+# See every available option: `luca describe assistant` (look at the
+# options schema). Common ones: model, temperature, maxTokens, provider,
+# providerOptions, historyMode, allowTools, forbidTools, injectTimestamps.
+#
+# Top-level keys must be REAL assistant options — unknown ones are stripped
+# by the options schema, and the manager warns at startup when it sees one.
+# For your own settings, nest them under `config:` (see below).
+#
+# This file can target assistants this project does not own — ones a plugin
+# contributed, or ones discovered from ~/.luca/assistants. That makes it the
+# place to localize a shared assistant to this project — or to turn one off
+# entirely when its dependencies aren't installed here (see `disabled` below).
+# ─────────────────────────────────────────────────────────────────────────
+
+# `disabled` hides an assistant from `luca chat`'s picker, `manager.available`,
+# `manager.list()`, `luca mcp`, and other assistants' subagent list. It stays
+# runnable by name (`luca chat googleWorkspace` still works) — this is curation,
+# not a lock. Use it for plugin-contributed assistants this project can't serve,
+# e.g. a googleWorkspace assistant in a project without the gws feature.
+#
+# List form — turn off several at once:
+# disabled:
+#   - googleWorkspace
+#   - telnyxOps
+#
+# Or per-assistant, alongside that assistant's other overrides:
+# googleWorkspace:
+#   disabled: true
+#
+# To decide at runtime instead (e.g. a plugin checking whether a feature is
+# registered), call `manager.disableAssistant(name)` from luca.cli.ts or
+# luca.plugin.ts (`enableAssistant(name)` undoes it).
+
+# ─────────────────────────────────────────────────────────────────────────
+# providers: model provider profiles for THIS project only. Read by the
+# modelProviders feature from this file (its `providers:` section) and by
+# nothing in the assistantsManager options above. Shape: `luca describe
+# modelProviders`. `hosts:` entries are pooled with the machine-wide file
+# (~/.luca/model-providers.yml), so a host named here or there can be
+# reused by any `id: host/model` line. To make an assistant use it:
+# `provider: planner` in its CORE.md frontmatter, or `provider:` under its
+# name below.
+# ─────────────────────────────────────────────────────────────────────────
+# providers:
+#   hosts:
+#     gpu-box: http://gpu-box:1234/v1   # an OpenAI-compatible server (LM Studio, llama.cpp, vLLM)
+#   planner: gpu-box/some-model
+
+# archivePlanner:
+#   # Route the archive planner at a provider declared above. Without this it uses the default.
+#   provider: planner
+
+# defaults:
+#   # Applied to every assistant unless overridden per-assistant below.
+#   # historyMode: daily          # lifecycle | daily | persistent | session
+#   # injectTimestamps: true      # prepend timestamps to user messages
+#   # temperature: 0.7
+#   # providerOptions:
+#   #   cwd: .                    # forwarded to the model provider transport
+
+# default:
+#   # Overrides for the assistant in assistants/default/. Only the keys you
+#   # set are changed — everything else falls through to CORE.md + defaults.
+#   #
+#   # model: gpt-5.4-mini         # or any id your provider serves
+#   # provider: claude-code       # 'codex' | 'claude-code' | omit for openai
+#   # temperature: 0.3
+#   # maxTokens: 4096
+#   # contextWindow: 128000       # your model's real limit; drives compaction
+#   # allowTools:                 # strict allowlist (supports * globs)
+#   #   - fs.*
+#   #   - grep.*
+#   # forbidTools:                # denylist, applied after allowTools
+#   #   - proc.execSync
+#   #
+#   # config: free-form settings the framework never interprets. Anything you
+#   # put here reaches the assistant's own code — tools.ts and hooks.ts read it
+#   # as `assistant.config.<key>` or `assistant.setting('a.b', fallback)`, and
+#   # can branch on it (e.g. only export a tool when a flag is on). Layers
+#   # deep-merge: CORE.md `config:` < defaults.config < <name>.config < create().
+#   # config:
+#   #   apiBaseUrl: https://staging.example.com
+#   #   limits:
+#   #     maxDownloads: 25

@@ -1,0 +1,81 @@
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "typeRoots": [
+      "./.luca/types/deps/@types"
+    ],
+    "types": [
+      "node"
+    ],
+    "paths": {
+      "luca": [
+        "./.luca/types/node.d.ts"
+      ],
+      "luca/node": [
+        "./.luca/types/node.d.ts"
+      ],
+      "luca/web": [
+        "./.luca/types/browser.d.ts"
+      ],
+      "luca/agi": [
+        "./.luca/types/agi/index.d.ts"
+      ],
+      "luca/schemas": [
+        "./.luca/types/schemas/base.d.ts"
+      ],
+      "luca/commands": [
+        "./.luca/types/commands/index.d.ts"
+      ],
+      "luca/container": [
+        "./.luca/types/container.d.ts"
+      ],
+      "luca/client": [
+        "./.luca/types/client.d.ts"
+      ],
+      "luca/server": [
+        "./.luca/types/server.d.ts"
+      ],
+      "luca/feature": [
+        "./.luca/types/feature.d.ts"
+      ],
+      "luca/react": [
+        "./.luca/types/react/index.d.ts"
+      ],
+      "luca/introspection": [
+        "./.luca/types/introspection/index.d.ts"
+      ],
+      "luca/cli/runner": [
+        "./.luca/types/cli/runner.d.ts"
+      ],
+      "luca/*": [
+        "./.luca/types/*"
+      ],
+      "zod": [
+        "./.luca/types/deps/zod/index.d.ts"
+      ],
+      "zod/*": [
+        "./.luca/types/deps/zod/*"
+      ],
+      "contentbase": [
+        "./.luca/types/deps/contentbase/dist/index.d.ts"
+      ],
+      "contentbase/*": [
+        "./.luca/types/deps/contentbase/dist/*"
+      ]
+    }
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    ".luca/types"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(luca *)",
+      "Bash(bun run *)",
+      "Bash(bun test *)"
+    ]
+  }
+}

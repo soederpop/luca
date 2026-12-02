@@ -1,0 +1,12 @@
+.env
+tmp
+*.log
+node_modules
+.luca/*
+!.luca/vault.json
+
+# not for the repo: assistant rollback copies, build artifacts, run data
+assistants/*/.history/
+features/introspection.generated.ts
+logs
+media
