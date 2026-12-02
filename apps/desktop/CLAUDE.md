@@ -664,6 +664,20 @@ Guide for project authors: `docs/declaring-tools.md`.
 - Tests: `test/workbench-tools.test.ts`,
   `Tests/LucaDesktopTests/ProjectToolsTests.swift`.
 
+## Fonts
+
+`fonts.mono` in `settings.yml` sets the code font (`FontSettings`, tests
+`FontSettingsTests`): a family name as Font Book shows it, or a
+PostScript name. It is read once at launch. A name that is not installed
+falls back to the system monospace font. It reaches `Theme.chrome` (so
+`WorkbenchStyle.code`), the terminal, nvim, `CodeHighlighter`, the console
+input, markdown code, the CodeMirror page (an injected style rule: the
+prebuilt page names its own font) and web tiles (`--al-font-mono` in
+`hostTheme()`). The UI (prose) font is not configurable yet.
+
+      fonts:
+        mono: Operator Mono
+
 ## Voice
 
 Talk to a chat and hear the reply. `, v` in a chat tile (`lucaChat.voice`,

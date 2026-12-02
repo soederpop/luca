@@ -107,6 +107,7 @@ final class ThemeSettings: ObservableObject {
             vars["--al-syntax-\(name)"] = color.hex
         }
         vars["--al-shadow"] = p.shadow.hex
+        vars["--al-font-mono"] = FontSettings.webMono(FontSettings.mono)
         return [
             "scheme": isDark ? "dark" : "light",
             "theme": themeId ?? "default",

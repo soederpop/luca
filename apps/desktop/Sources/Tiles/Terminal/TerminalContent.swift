@@ -92,7 +92,7 @@ final class TerminalContent: TileContent, LocalProcessTerminalViewDelegate {
     init(uri: TileURI, owner: String) {
         projectId = uri.authority
         super.init(kindId: Self.kind.id, uri: uri, owner: owner, title: "terminal · " + ProjectHub.shared.displayName(uri.authority))
-        terminal.font = NSFont.monospacedSystemFont(ofSize: KitTokens.TypeScale.sm, weight: .regular)
+        terminal.font = FontSettings.monoNSFont(size: KitTokens.TypeScale.sm)
         terminal.processDelegate = self
         applyColors()
         // A theme switch repaints the open shell, not only new ones.

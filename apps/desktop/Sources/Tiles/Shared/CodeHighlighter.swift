@@ -319,7 +319,7 @@ extension Notification.Name {
 }
 
 struct TilesEditorSyntaxHighlighter: SyntaxHighlighter {
-    func codeFont(size: CGFloat) -> NSFont { .monospacedSystemFont(ofSize: size, weight: .regular) }
+    func codeFont(size: CGFloat) -> NSFont { FontSettings.monoNSFont(size: size) }
 
     func backgroundColor() -> NSColor { RichEditorTheme.ns(Theme.palette.inset) }
 

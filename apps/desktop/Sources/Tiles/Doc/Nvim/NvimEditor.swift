@@ -51,7 +51,7 @@ final class NvimEditor: NSObject, LocalProcessTerminalViewDelegate {
         let dir = (NSTemporaryDirectory() as NSString).standardizingPath
         socketPath = (dir as NSString).appendingPathComponent("luca-nvim-\(UUID().uuidString.prefix(8)).sock")
         super.init()
-        terminal.font = NSFont.monospacedSystemFont(ofSize: KitTokens.TypeScale.sm, weight: .regular)
+        terminal.font = FontSettings.monoNSFont(size: KitTokens.TypeScale.sm)
         terminal.processDelegate = self
         applyColors()
     }
@@ -61,7 +61,7 @@ final class NvimEditor: NSObject, LocalProcessTerminalViewDelegate {
     func setZoom(_ level: CGFloat) {
         let size = (KitTokens.TypeScale.sm * level).rounded()
         guard terminal.font.pointSize != size else { return }
-        terminal.font = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        terminal.font = FontSettings.monoNSFont(size: size)
     }
 
     deinit {

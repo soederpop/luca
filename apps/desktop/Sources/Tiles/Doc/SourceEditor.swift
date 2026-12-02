@@ -81,6 +81,13 @@ final class SourceEditorController: NSObject, WKScriptMessageHandler {
         self.folder = folder
         let config = WKWebViewConfiguration()
         let controller = WKUserContentController()
+        // The prebuilt page names its font in its CodeMirror theme; this rule puts
+        // `fonts.mono` from settings.yml in front of it.
+        if let mono = FontSettings.mono {
+            let css = ".cm-scroller, .cm-vim-panel, .cm-vim-panel input { font-family: \(FontSettings.webMono(mono)) !important; }"
+            let js = "{ const s = document.createElement('style'); s.textContent = \(String(reflecting: css)); document.documentElement.appendChild(s); }"
+            controller.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
         config.userContentController = controller
         webView = EditorWebView(frame: .zero, configuration: config)
         super.init()

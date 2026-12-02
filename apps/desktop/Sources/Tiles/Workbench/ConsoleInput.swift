@@ -56,7 +56,7 @@ struct ConsoleInputView: NSViewRepresentable {
     @ObservedObject var model: ConsoleContent
 
     static let fontSize = KitTokens.TypeScale.sm
-    static var font: NSFont { .monospacedSystemFont(ofSize: fontSize, weight: .regular) }
+    static var font: NSFont { FontSettings.monoNSFont(size: fontSize) }
     static var lineHeight: CGFloat { ceil(NSLayoutManager().defaultLineHeight(for: font)) }
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }

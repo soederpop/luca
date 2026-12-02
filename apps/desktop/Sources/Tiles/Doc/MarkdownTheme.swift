@@ -31,7 +31,7 @@ extension MarkdownUI.Theme {
             .strikethrough { StrikethroughStyle(.single); ForegroundColor(p.textFaint.color) }
             .link { ForegroundColor(p.accent.color); UnderlineStyle(.init(pattern: .dot)) }
             .code {
-                FontFamilyVariant(.monospaced)
+                if let mono = FontSettings.mono { FontFamily(.custom(mono)) } else { FontFamilyVariant(.monospaced) }
                 FontSize(.em(0.88))
                 ForegroundColor(p.syntax.string.color)
                 BackgroundColor(p.raised.color)
@@ -173,7 +173,7 @@ private struct CodeBlockView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .relativeLineSpacing(.em(0.22))
                     .markdownTextStyle {
-                        FontFamilyVariant(.monospaced)
+                        if let mono = FontSettings.mono { FontFamily(.custom(mono)) } else { FontFamilyVariant(.monospaced) }
                         FontSize(.em(0.86))
                         ForegroundColor(palette.textBody.color)
                         BackgroundColor(nil)

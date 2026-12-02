@@ -58,7 +58,7 @@ enum Theme {
 
     /// Chrome text is monospace. Document and chat text is proportional.
     static func chrome(_ size: CGFloat = KitTokens.TypeScale.sm, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
+        FontSettings.monoFont(size: size, weight: weight)
     }
 
     static func body(_ size: CGFloat = KitTokens.TypeScale.md) -> Font {
