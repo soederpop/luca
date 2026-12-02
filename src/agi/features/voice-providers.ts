@@ -680,6 +680,21 @@ export class VoiceProviders extends Feature<z.infer<typeof VoiceProvidersStateSc
 			return { ...e, status, statusText, configured, keyEnv, guide }
 		})
 		const preferences = this.preferences()
+		// VoiceBox answers, but speaks only with a model it has downloaded: say which one, or what to get.
+		await Promise.all(rows.filter((r) => r.engine === 'voicebox' && r.status === 'ready').map(async (row) => {
+			const profile = this.modelProviders.get(row.id)
+			const profileId = preferences.tts === row.id && preferences.voice ? preferences.voice : profile?.voice
+			try {
+				const client = this.container.client('voicebox' as any, profile?.baseURL ? { baseURL: profile.baseURL } : {})
+				const pick = await client.pickEngine(profileId)
+				row.statusText = `${row.statusText} · speaks with ${pick.model}`
+			} catch (err: any) {
+				// An older VoiceBox has no model list: leave it as ready.
+				if (err?.status === 404) return
+				row.status = 'not installed'
+				row.statusText = String(err?.message ?? err).split('\n')[0]!
+			}
+		}))
 		const active = { stt: this.defaultSpec('stt'), tts: this.defaultSpec('tts'), voice: null as string | null }
 		if (active.tts) active.voice = preferences.tts === active.tts && preferences.voice ? preferences.voice : (this.modelProviders.get(active.tts)?.voice ?? null)
 		const guides = VOICE_ENGINE_GUIDES.map((g) => ({ ...g, ready: rows.some((r) => r.guide === g.id && r.status === 'ready') }))
