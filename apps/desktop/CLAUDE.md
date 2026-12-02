@@ -84,6 +84,31 @@ bundle: copy `portfolio/` there by hand).
 - Test the feature with `luca eval` in `portfolio/`; pass
   `{configFile}` to scan scratch roots. Swift: `BundledPortfolioTests`.
 
+## Learn the keys
+
+`app://desktop/keys` (`Sources/Tiles/App/KeysTutorialContent.swift`,
+kind `app-keys`): six short lessons a person does by pressing the keys.
+The first-time-user guide's last card opens it ("Learn the keys"), and so
+do `:learn-keys` and `:tutorial`. Any page may open it
+(`WebTileHost.address`), like the projects tile.
+
+- **Steps count actions, never keys.** The lessons are data in
+  `Sources/Input/KeysLessons.swift` (pure, `KeysLessonsTests`). Each step
+  names action ids; the tile shows the live keymap's key for them, so a
+  rebinding changes the lesson. `Shell.perform` reports every action
+  (`KeysTutorialContent.saw`) with whether the tutorial had focus before
+  and after, for the focus rules (`endsHere`, `leavesHere`,
+  `fromElsewhere`). A test checks that every lesson action has a default key.
+- **Organized first.** In a free workspace a new tile can cover the lesson,
+  so lesson 2 starts with `Mod-Space`; the step is skipped when the
+  workspace is already organized (`untilOrganized`, `settle`).
+- **Mouse users**: every step has a Skip button (`Enter`), and the last
+  card offers simple mode.
+- The place lives for the life of the app (closing the tile and opening it
+  again goes on where it was), not across launches.
+- `⌥` is named in words in the tile and at the top of the keys panel
+  (`ModKey.name`, `Keymap.modName`): most people do not know the symbol.
+
 ## Simple mode
 
 One chat and its canvas, for a person who should not have to learn the
@@ -515,6 +540,9 @@ path outside the receiving project (or the plugins folder, for a link).
 - **Assistants** `Space c`: an Assistants stack (model, tools, conversation
   count; `Enter` or `n` new chat, `c` past conversations in the palette) and
   Recent conversations (`Enter` reopens). It reloads on `chat-done`.
+  Help assistants (`guide:<id>`, `manual:<id>`) and their conversations are
+  hidden until `H` (`lucaAssistants.toggleHelp`) shows them; the choice is
+  app-wide, in the app's defaults (`AssistantsContent.isHelp`, pure).
 - **Enter on any card-stack index** (`index.open`): in an organized
   workspace the card opens in the index's own tile (`Shell.replace`: same
   slot, group and focus; the index closes); in a free one it opens a new

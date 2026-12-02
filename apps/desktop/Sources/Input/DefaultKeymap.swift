@@ -311,6 +311,7 @@ bindings:
   lucaAssistant.edit:   { key: "i", label: "edit the file (rich or source)", scope: kind.luca-assistant }
   lucaAssistant.rich:   { key: "e", label: "rich view (markdown)", scope: kind.luca-assistant }
   lucaAssistant.source: { key: "E", label: "source view", scope: kind.luca-assistant }
+  lucaAssistants.toggleHelp: { key: "H", label: "show or hide the help assistants (guides, manuals)", scope: kind.luca-assistants }
   lucaAssistant.preview: { key: "P", label: "preview view (markdown)", scope: kind.luca-assistant }
   lucaAssistant.sidebar: { key: "b", label: "show or hide the files, hooks and tool providers", scope: kind.luca-assistant }
   lucaAssistant.file:   { key: "f", label: "open a file of the assistant's folder", scope: kind.luca-assistant }

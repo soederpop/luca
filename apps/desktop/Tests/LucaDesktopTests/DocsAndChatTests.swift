@@ -143,6 +143,21 @@ final class DocsAndChatTests: XCTestCase {
         XCTAssertEqual(of["assistant:writer"], "writer")
     }
 
+    func testHelpAssistantsHideUntilShown() throws {
+        let json = assistantsJSON
+            .replacingOccurrences(of: "\"name\":\"writer\"", with: "\"name\":\"guide:onboarding\"")
+            .replacingOccurrences(of: "\"assistant\":\"helper\"", with: "\"assistant\":\"guide:onboarding\"")
+        let reply = try JSONDecoder().decode(WorkbenchAssistants.self, from: Data(json.utf8))
+        let hidden = AssistantsContent.indexStacks(reply, project: "notes")
+        XCTAssertEqual(hidden[0].cards.map(\.title), ["helper"])
+        XCTAssertTrue(hidden[1].cards.isEmpty)
+        let shown = AssistantsContent.indexStacks(reply, project: "notes", showHelp: true)
+        XCTAssertEqual(shown[0].cards.map(\.title), ["helper", "guide:onboarding"])
+        XCTAssertEqual(shown[1].cards.count, 1)
+        XCTAssertTrue(AssistantsContent.isHelp("manual:todo-api"))
+        XCTAssertFalse(AssistantsContent.isHelp("lucaArchitect"))
+    }
+
     private func frame(_ json: String) throws -> WorkbenchEvent {
         try JSONDecoder().decode(WorkbenchEvent.self, from: Data(json.utf8))
     }
