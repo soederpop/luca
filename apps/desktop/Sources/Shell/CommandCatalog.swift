@@ -61,6 +61,7 @@ enum CommandCatalog {
         CommandVerb(name: "blank", summary: "an empty slot"),
         CommandVerb(name: "q", aliases: ["close"], summary: "close this tile"),
         CommandVerb(name: "keys", summary: "the keys view"),
+        CommandVerb(name: "learn-keys", aliases: ["tutorial"], summary: "learn the keys by pressing them: five minutes"),
         CommandVerb(name: "keymap", args: "[edit]", summary: "reload the keymap, or edit it", choices: ["edit"]),
         CommandVerb(name: "set", args: "<dark | light | system | vim | novim | nvim | nonvim>", summary: "color scheme or editor",
                     choices: ["dark", "light", "system", "vim", "novim", "nvim", "nonvim"]),

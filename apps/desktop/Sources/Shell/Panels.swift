@@ -347,6 +347,13 @@ struct KeysPanelView: View {
                     Text("hide").font(WorkbenchStyle.caption(weight: .regular)).foregroundStyle(p.textFaint.color)
                 }
             }
+            // Most people have never seen the symbol: say which key it is.
+            HStack(alignment: .firstTextBaseline, spacing: KitTokens.Space.s4) {
+                KeyCap(keymap.map.modSymbol, small: true, tint: p.syntax.type.color)
+                Text("is the \(keymap.map.modName) key. Hold it like Shift.")
+                    .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs))
+                    .foregroundStyle(p.textBody.color)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: WorkbenchStyle.Gap.section - KitTokens.Space.s2) {
                     ForEach(sections, id: \.title) { section in

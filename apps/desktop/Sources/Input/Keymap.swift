@@ -56,6 +56,8 @@ struct Keymap: Equatable {
     }
 
     var modSymbol: String { modKey.symbol }
+    /// `Mod` in words (`left Option`): the keys view and the tutorial say it.
+    var modName: String { modKey.name }
 
     func binding(for action: String) -> KeyBinding? {
         bindings.first { $0.action == action }

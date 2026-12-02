@@ -160,12 +160,12 @@ final class WebTileHost: ObservableObject {
 
     /// The tile a page may open: a `luca://` address of its own project, or
     /// a bare tool path (`console`, `doc/notes/a.md`) under it, or the app's
-    /// projects tile (it only lists projects, so any page may show it). Nil
-    /// for any other. Pure, so the rule is tested.
+    /// projects tile or keys tutorial (they only show, so any page may open
+    /// them). Nil for any other. Pure, so the rule is tested.
     nonisolated static func address(_ text: String, project: String) -> TileURI? {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return nil }
-        if trimmed == "app://desktop/projects" { return TileURI(trimmed) }
+        if trimmed == "app://desktop/projects" || trimmed == "app://desktop/keys" { return TileURI(trimmed) }
         if trimmed.contains("://") {
             guard let uri = TileURI(trimmed), uri.project == project else { return nil }
             return uri

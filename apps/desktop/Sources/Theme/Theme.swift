@@ -51,6 +51,7 @@ enum Theme {
         case "luca-tool": return s.keyword.color
         case "luca-console": return s.number.color
         case "luca-terminal": return s.string.color
+        case "app-keys": return palette.accent.color
         default: return palette.textMuted.color
         }
     }

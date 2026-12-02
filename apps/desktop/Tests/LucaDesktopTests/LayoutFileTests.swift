@@ -195,6 +195,8 @@ final class PageOpenPolicyTests: XCTestCase {
         XCTAssertNil(WebTileHost.address("app://desktop/file/keymap.yml", project: "shop"))
         // The projects tile only lists projects: any page may show it (the welcome's last card does).
         XCTAssertEqual(WebTileHost.address("app://desktop/projects", project: "shop"), TileURI.app("projects"))
+        // So may the keys tutorial (the welcome's last card opens it).
+        XCTAssertEqual(WebTileHost.address("app://desktop/keys", project: "shop"), TileURI.app("keys"))
         XCTAssertNil(WebTileHost.address("other://shop/ideas", project: "shop"))
         XCTAssertNil(WebTileHost.address("", project: "shop"))
     }

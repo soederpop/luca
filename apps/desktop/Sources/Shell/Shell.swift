@@ -827,6 +827,9 @@ final class Shell: ObservableObject {
     }
 
     func perform(_ action: String, count: Int?) {
+        // The keys tutorial moves on by action, after it ran.
+        let tutorialHadFocus = KeysTutorialContent.hasFocus
+        defer { KeysTutorialContent.saw(action, wasHere: tutorialHadFocus) }
         let parts = action.split(separator: ".").map(String.init)
         let direction = parts.last.flatMap(Direction.init(rawValue:))
         let focused = focusedId
@@ -1156,6 +1159,7 @@ final class Shell: ObservableObject {
             let target = WorkspaceMode(rawValue: rest)
             if target == nil || target != workspace.mode { toggleMode() }
         case "keys": toggleKeysView()
+        case "learn-keys", "tutorial": openOrFocus(KeysTutorialContent.address)
         case "simple":
             // `:simple` toggles; `:simple on|off` says which.
             if rest == "off" { leaveSimple() } else if rest == "on" { enterSimple() } else { toggleSimple() }

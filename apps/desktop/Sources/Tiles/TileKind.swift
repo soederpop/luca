@@ -131,6 +131,7 @@ enum TileKinds {
         register(CanvasContent.kind)
         register(ToolContent.kind)
         register(ProjectsContent.kind)
+        register(KeysTutorialContent.kind)
     }
 
     /// The kind an address opens: `luca://` tools are `luca-<tool>`,

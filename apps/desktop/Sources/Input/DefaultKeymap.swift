@@ -149,6 +149,10 @@ bindings:
   lucaPage.zoom.reset:  { key: "0", label: "zoom back to 100%", scope: kind.luca-page }
   lucaPage.copyURL:     { key: "y u", label: "copy the web address", scope: kind.luca-page }
 
+  keysTutorial.next:    { key: "Enter", label: "next step (skips the one you are on)", scope: kind.app-keys }
+  keysTutorial.back:    { key: "b", label: "back one step", scope: kind.app-keys }
+  keysTutorial.restart: { key: "R", label: "start the lessons over", scope: kind.app-keys }
+
   appProjects.down:     { key: "j", label: "next project", scope: kind.app-projects }
   appProjects.up:       { key: "k", label: "previous project", scope: kind.app-projects }
   appProjects.open:     { key: "Enter", label: "go to the project", scope: kind.app-projects }
@@ -307,11 +311,11 @@ bindings:
   lucaAssistants.history: { key: "c", label: "this assistant's past conversations", scope: kind.luca-assistants }
   lucaAssistants.edit:  { key: "e", label: "edit this assistant (its CORE.md, tools.ts, hooks.ts, files)", scope: kind.luca-assistants }
   lucaAssistants.create: { key: "a", label: "add an assistant (luca scaffold assistant)", scope: kind.luca-assistants }
+  lucaAssistants.toggleHelp: { key: "H", label: "show or hide the help assistants (guides, manuals)", scope: kind.luca-assistants }
   lucaAssistants.restart: { key: "R", label: "restart the workbench host", scope: kind.luca-assistants }
   lucaAssistant.edit:   { key: "i", label: "edit the file (rich or source)", scope: kind.luca-assistant }
   lucaAssistant.rich:   { key: "e", label: "rich view (markdown)", scope: kind.luca-assistant }
   lucaAssistant.source: { key: "E", label: "source view", scope: kind.luca-assistant }
-  lucaAssistants.toggleHelp: { key: "H", label: "show or hide the help assistants (guides, manuals)", scope: kind.luca-assistants }
   lucaAssistant.preview: { key: "P", label: "preview view (markdown)", scope: kind.luca-assistant }
   lucaAssistant.sidebar: { key: "b", label: "show or hide the files, hooks and tool providers", scope: kind.luca-assistant }
   lucaAssistant.file:   { key: "f", label: "open a file of the assistant's folder", scope: kind.luca-assistant }

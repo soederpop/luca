@@ -56,6 +56,20 @@ enum ModKey: String, CaseIterable {
         }
     }
 
+    /// The key in words, for a person who does not know the symbols.
+    var name: String {
+        switch self {
+        case .leftOption: return "left Option"
+        case .rightOption: return "right Option"
+        case .option: return "Option"
+        case .leftCommand: return "left Command"
+        case .rightCommand: return "right Command"
+        case .command: return "Command"
+        case .leftControl: return "left Control"
+        case .control: return "Control"
+        }
+    }
+
     var symbol: String {
         switch self {
         case .leftOption, .rightOption, .option: return "⌥"

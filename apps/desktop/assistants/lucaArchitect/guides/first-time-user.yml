@@ -582,6 +582,7 @@ nodes:
 
       - **Your projects** lists the Luca projects on this Mac and makes new ones
       - **Browse the components** shows every piece Luca ships with, each with its manual
+      - **Learn the keys** teaches the keys in five minutes, by pressing them
       - press `?` at any time to see every key
     card:
       kicker: Next
@@ -590,8 +591,11 @@ nodes:
         - **Your projects** lists the Luca projects on this Mac, and makes a new one.
         - **Talk to lucaArchitect**: say what you want to build, and it builds it with you.
         - **Browse the components** shows every piece Luca ships with, each with its manual.
+        - **Learn the keys**: five minutes, pressing them for real. Or use simple mode, with no keys to learn.
         - Press `?` at any time to see every key.
     actions:
+      - label: Learn the keys
+        open: app://desktop/keys
       - label: Your projects
         open: app://desktop/projects
       - label: Talk to lucaArchitect
