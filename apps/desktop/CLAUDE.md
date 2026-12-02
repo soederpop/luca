@@ -1088,11 +1088,13 @@ A scripted chat with no model (`src/workbench/guide.ts`, tests in
 - **A scene draws a node its own way.** `scene: <name>` on a node names page
   code the host registers (`Guides.scenes`, like tasks); it gets the card
   as `card` and draws in place of `guide.show`. The one scene is
-  `luca-welcome` (`src/workbench/welcome-scene.ts`): the website's
-  container builds tray by tray, the page splits, the card's body is typed
-  out, then the choices show as buttons. It runs the website's own
-  `container-scene.js` (imported as text, so the two cannot drift; the file
-  leaves `window.lucaContainerScene` when the page has no chapters). "Skip",
+  `luca-welcome` (`src/workbench/welcome-scene.ts`): the website's hero
+  stack of bricks snaps together once, and beside it the brick logo, the
+  card's body typed out, then the choices as buttons. Keep it light:
+  one CSS transition and one timer, nothing that runs each frame (an
+  earlier scene redrew a filtered SVG each frame and made the canvas
+  slow). The brick drawing is a port of the website's `assets/bricks.js`,
+  which lives in another repo. "Skip",
   Enter, Space or Escape go to the end. To see it alone in a browser:
   make a page with `#stage`, `#guide`,
   `emit` and `card`, then the scene's code.

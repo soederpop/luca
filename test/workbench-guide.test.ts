@@ -499,11 +499,13 @@ describe('guide helpers', () => {
 		expect(() => new Function(guideCanvasSetup())).not.toThrow()
 	})
 
-	it('builds a welcome scene that is plain JavaScript and carries the website\'s container', () => {
+	it('builds a welcome scene that is plain JavaScript and stays light', () => {
 		const code = welcomeScene()
 		expect(() => new Function('card', 'emit', code)).not.toThrow()
-		// The same drawing as the website: its file is in the scene, not a copy.
-		expect(code).toContain(readFileSync(join(LUCA_ROOT, 'container-scene.js'), 'utf8'))
+		expect(code).toContain('lw-bricks')
+		// Nothing runs each frame: an earlier scene did, and made the canvas slow.
+		expect(code).not.toContain('requestAnimationFrame')
+		expect(code).not.toContain('<filter')
 		expect(code).toContain("emit('guide', { choice: i, label })")
 	})
 
@@ -607,8 +609,8 @@ describe('workbench guides', () => {
 		const page = await fakePage(wb, 'guide-solo', key)
 		// No chat asked: the page linking is what starts it, in the guide's one canvas conversation.
 		await until(() => list.some((f) => f.type === 'chat-done' && f.conversationId === 'canvas-solo'))
-		await until(() => page.got.some((m) => m.type === 'eval' && m.code.includes('lucaContainerScene')))
-		const scene = page.got.filter((m) => m.type === 'eval' && m.code.includes('lucaContainerScene')).pop()
+		await until(() => page.got.some((m) => m.type === 'eval' && m.code.includes('lw-bricks')))
+		const scene = page.got.filter((m) => m.type === 'eval' && m.code.includes('lw-bricks')).pop()
 		expect(scene.code).toContain('const card = {')
 		expect(scene.code).toContain('Typed out.')
 		expect(scene.code).not.toContain('window.guide.show(')

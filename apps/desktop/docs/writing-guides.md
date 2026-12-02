@@ -161,7 +161,7 @@ The same guide still opens as a chat with `:guide <id>`.
 
 `scene: <name>` on a node draws it with page code the host registers, in
 place of the plain card. A file cannot carry a scene, only name one. The
-host has one, `luca-welcome`: the Luca container builds itself, then the
+host has one, `luca-welcome`: the website's bricks snap together once, then the
 card's `body` is typed out (a blank line starts a paragraph), then the
 `prompt` and the choices show as buttons. With a host that has no such
 scene, the plain card is drawn.
