@@ -165,6 +165,8 @@ describe('chat services', () => {
     expect(a.healthUrl).toBe(`http://127.0.0.1:${a.port}/api/chat/health`)
     expect(v.text).toBe('2 listening')
     expect(JSON.stringify(v)).not.toContain('sesame')
+    // The frame travels on the socket and the view on HTTP: the view can win the race.
+    await until(async () => frames, (f) => f.some((x) => x.type === 'chat-services'))
     expect(frames.some((f) => f.type === 'chat-services')).toBe(true)
 
     expect(await health(a.port)).toMatchObject({ ok: true, auth: false })
