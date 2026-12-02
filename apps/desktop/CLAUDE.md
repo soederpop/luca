@@ -102,6 +102,10 @@ do `:learn-keys` and `:tutorial`. Any page may open it
 - **Organized first.** In a free workspace a new tile can cover the lesson,
   so lesson 2 starts with `Mod-Space`; the step is skipped when the
   workspace is already organized (`untilOrganized`, `settle`).
+- **Case slips**: keys are case-sensitive. When a press fires another
+  action whose keys differ from the step's only by a letter's case
+  (`Space p` for `Space P`), the step says so (`KeysCaseSlip`) instead of
+  waiting. A wrong-case press that fires nothing cannot be seen.
 - **Mouse users**: every step has a Skip button (`Enter`), and the last
   card offers simple mode.
 - The place lives for the life of the app (closing the tile and opening it

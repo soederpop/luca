@@ -106,4 +106,19 @@ final class KeysLessonsFocusTests: XCTestCase {
         XCTAssertTrue(place.saw("layout.focus.up", wasHere: true, isHere: false, in: lessons))
         XCTAssertEqual(lessons[0].steps[0].shown, KeysLessons.arrows)
     }
+
+    func testWrongCaseLetterGetsAHint() {
+        let keys: [String: KeySequence] = [
+            "projects.open": KeySequence(spec: "Space P")!,
+            "palette.projects": KeySequence(spec: "Space p")!,
+            "palette.open": KeySequence(spec: "Space Space")!,
+        ]
+        let step = KeysLessonStep(say: "open projects", action: "projects.open")
+        let hint = KeysCaseSlip.hint(seen: "palette.projects", step: step, keys: { keys[$0] })
+        XCTAssertEqual(hint, "That was a lowercase p. Uppercase and lowercase letters are different keys. Try again with a capital P (hold Shift).")
+        XCTAssertNil(KeysCaseSlip.hint(seen: "palette.open", step: step, keys: { keys[$0] }))
+        XCTAssertNil(KeysCaseSlip.hint(seen: "projects.open", step: step, keys: { keys[$0] }))
+        // Named keys and symbols are not case slips.
+        XCTAssertFalse(KeysCaseSlip.isSlip(pressed: KeySequence(spec: "Shift-Space")!, wanted: KeySequence(spec: "Space")!))
+    }
 }

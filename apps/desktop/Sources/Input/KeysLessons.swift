@@ -133,6 +133,37 @@ struct KeysTutorialPlace: Equatable {
     }
 }
 
+/// A press that hit the right letters with the wrong case: `Space p` when
+/// the step wants `Space P`. The keys are case-sensitive, and a new person
+/// does not expect that, so the tutorial says so instead of waiting.
+enum KeysCaseSlip {
+    /// True when `pressed` and `wanted` are the same keys except that at
+    /// least one letter differs only by Shift.
+    static func isSlip(pressed: KeySequence, wanted: KeySequence) -> Bool {
+        guard pressed.strokes.count == wanted.strokes.count, pressed != wanted else { return false }
+        return zip(pressed.strokes, wanted.strokes).allSatisfy { a, b in
+            guard a != b else { return true }
+            var flipped = a
+            flipped.shift.toggle()
+            return flipped == b && a.key.count == 1 && a.key.first?.isLetter == true
+        }
+    }
+
+    /// The hint for the step, or nil when `action` was not a case slip of
+    /// any action the step counts. `keys` gives the bound keys of an action.
+    static func hint(seen action: String, step: KeysLessonStep, keys: (String) -> KeySequence?) -> String? {
+        guard let pressed = keys(action) else { return nil }
+        for wanted in step.counted {
+            guard let target = keys(wanted), isSlip(pressed: pressed, wanted: target) else { continue }
+            guard let (got, want) = Array(zip(pressed.strokes, target.strokes)).last(where: { $0 != $1 }) else { continue }
+            let said = want.shift ? "a capital \(want.key.uppercased()) (hold Shift)" : "a lowercase \(want.key)"
+            let typed = got.shift ? "a capital \(got.key.uppercased())" : "a lowercase \(got.key)"
+            return "That was \(typed). Uppercase and lowercase letters are different keys. Try again with \(said)."
+        }
+        return nil
+    }
+}
+
 /// The lessons. Each one is a thing a person needs on their first day, in
 /// the order they need it. Keep them short: the keys view (`?`) and the
 /// palette hold the rest.

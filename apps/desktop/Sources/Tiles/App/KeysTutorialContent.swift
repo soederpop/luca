@@ -25,12 +25,17 @@ final class KeysTutorialContent: TileContent {
     private static var live: [KeysTutorialContent] = []
 
     @Published private(set) var place: KeysTutorialPlace
+    /// Said under the current step after a press that had the right letters
+    /// in the wrong case (`Space p` for `Space P`). Cleared when the step moves.
+    @Published private(set) var slip: String?
+    private static var keptSlip: String?
 
     /// The workspace in view is organized: tiles never cover each other.
     static var organized: Bool { Shell.shared.workspace.mode == .organized }
 
     init(uri: TileURI, owner: String) {
         place = Self.kept
+        slip = Self.keptSlip
         super.init(kindId: Self.kind.id, uri: uri, owner: owner, title: "Learn the keys")
         updateState()
     }
@@ -57,13 +62,28 @@ final class KeysTutorialContent: TileContent {
     static func saw(_ action: String, wasHere: Bool) {
         guard !live.isEmpty else { return }
         var next = kept
-        guard next.saw(action, wasHere: wasHere, isHere: hasFocus, organized: organized) else { return }
+        guard next.saw(action, wasHere: wasHere, isHere: hasFocus, organized: organized) else {
+            noteSlip(action)
+            return
+        }
         set(next)
+    }
+
+    /// The press did not count. If it was the step's key in the wrong case,
+    /// say so, or the person waits on a step that never moves.
+    private static func noteSlip(_ action: String) {
+        guard let at = kept.position() else { return }
+        let step = KeysLessons.all[at.lesson].steps[at.step]
+        let map = KeymapStore.shared.map
+        guard let hint = KeysCaseSlip.hint(seen: action, step: step, keys: { map.binding(for: $0)?.keys }) else { return }
+        keptSlip = hint
+        for tile in live { tile.slip = hint }
     }
 
     static func set(_ next: KeysTutorialPlace) {
         kept = next
-        for tile in live { tile.place = next; tile.updateState() }
+        keptSlip = nil
+        for tile in live { tile.place = next; tile.slip = nil; tile.updateState() }
     }
 
     func skip() { var next = place; next.skip(); next.settle(organized: Self.organized); Self.set(next) }
@@ -179,6 +199,11 @@ struct KeysTutorialView: View {
                 }
                 if state == .now, let note = step.note {
                     Text(note).font(WorkbenchStyle.meta).foregroundStyle(p.textMuted.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if state == .now, let slip = model.slip {
+                    Text(slip).font(WorkbenchStyle.ui(KitTokens.TypeScale.sm, weight: .semibold))
+                        .foregroundStyle(p.warn.color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
