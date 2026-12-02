@@ -368,8 +368,52 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
     this._tools.set(name, registered)
     this.state.set('toolCount', this._tools.size)
     this.emit('toolRegistered', name)
+    this._scheduleToolListChanged()
 
     return this
+  }
+
+  /**
+   * Remove a registered MCP tool. Connected clients are told the tool list
+   * changed, so they stop offering it.
+   *
+   * @param name - Name of the tool to remove
+   * @returns true when a tool with that name existed
+   */
+  removeTool(name: string): boolean {
+    const removed = this._tools.delete(name)
+    if (!removed) return false
+    this.state.set('toolCount', this._tools.size)
+    this.emit('toolRemoved', name)
+    this._scheduleToolListChanged()
+    return true
+  }
+
+  /** Protocol servers for open HTTP sessions, so tool list changes reach every client. */
+  _sessionServers: Set<MCPProtocolServer> = new Set()
+
+  _toolListChangedPending = false
+
+  /**
+   * Send `notifications/tools/list_changed` to every connected client, at most
+   * once per tick. Before any client connects there is nobody to tell, and the
+   * client gets the full list when it does.
+   */
+  private _scheduleToolListChanged() {
+    if (this._toolListChangedPending) return
+    if (!this._mcpServer && this._sessionServers.size === 0) return
+    this._toolListChangedPending = true
+    queueMicrotask(() => {
+      this._toolListChangedPending = false
+      const targets = [this._mcpServer, ...this._sessionServers].filter(Boolean) as MCPProtocolServer[]
+      for (const target of targets) {
+        // A server that has no transport (the main one under HTTP) rejects with
+        // "Not connected". That is fine, it has no client to tell.
+        Promise.resolve()
+          .then(() => target.sendToolListChanged())
+          .catch(() => {})
+      }
+    })
   }
 
   /**
@@ -443,7 +487,7 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
       { name: serverName, version: serverVersion },
       {
         capabilities: {
-          tools: {},
+          tools: { listChanged: true },
           resources: {},
           prompts: {},
         },
@@ -514,6 +558,7 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
       try { await session.close() } catch {}
     }
     this._httpSessions.clear()
+    this._sessionServers.clear()
 
     this.state.set('listening', false)
     this.state.set('stopped', true)
@@ -647,7 +692,7 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
 
     const server = new MCPProtocolServer(
       { name: serverName, version: serverVersion },
-      { capabilities: { tools: {}, resources: {}, prompts: {} } },
+      { capabilities: { tools: { listChanged: true }, resources: {}, prompts: {} } },
     )
 
     server.onerror = (error) => {
@@ -812,13 +857,16 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
         },
       })
 
+      const sessionServer = this._createSessionServer()
+      this._sessionServers.add(sessionServer)
+
       transport.onclose = () => {
         if (transport.sessionId) {
           sessions.delete(transport.sessionId)
         }
+        this._sessionServers.delete(sessionServer)
       }
 
-      const sessionServer = this._createSessionServer()
       await sessionServer.connect(transport)
       await transport.handleRequest(req, res, body)
     }

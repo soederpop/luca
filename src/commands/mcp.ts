@@ -136,24 +136,38 @@ export default async function mcp(options: z.infer<typeof argsSchema>, context: 
 			const asst = manager.create(options.assistant, assistantOptions)
 			await asst.start()
 
-			const tools: Record<string, any> = asst.tools
-
 			mcpServer.tool('README', {
 				schema: z.object({}),
 				description: `System prompt and capabilities of the ${options.assistant} assistant`,
 				handler: async () => buildReadme(asst),
 			})
 
-			for (const [toolName, tool] of Object.entries(tools)) {
-				if (toolName === 'README') continue
-				mcpServer.tool(toolName, {
-					schema: bridgeSchema((tool as any).parameters),
-					description: (tool as any).description,
-					handler: async (args: any) => {
-						return executeAssistantTool(asst, toolName, tool, args)
-					},
-				})
+			// Mirror the assistant's tools, and keep mirroring them: code run through
+			// evalCode can call assistant.use() or addTool(), and the client should
+			// see those tools without a restart. The server tells the client.
+			const mirrored = new Map<string, any>()
+			const syncTools = () => {
+				const tools: Record<string, any> = asst.tools
+				for (const toolName of [...mirrored.keys()]) {
+					if (!(toolName in tools)) {
+						mirrored.delete(toolName)
+						mcpServer.removeTool(toolName)
+					}
+				}
+				for (const [toolName, tool] of Object.entries(tools)) {
+					if (toolName === 'README' || mirrored.get(toolName) === tool) continue
+					mirrored.set(toolName, tool)
+					mcpServer.tool(toolName, {
+						schema: bridgeSchema((tool as any).parameters),
+						description: (tool as any).description,
+						handler: async (args: any) => {
+							return executeAssistantTool(asst, toolName, tool, args)
+						},
+					})
+				}
 			}
+			syncTools()
+			asst.on('toolsChanged', syncTools)
 		}
 	}
 

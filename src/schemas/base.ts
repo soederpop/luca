@@ -146,6 +146,7 @@ export const MCPServerStateSchema = ServerStateSchema.extend({
 
 export const MCPServerEventsSchema = ServerEventsSchema.extend({
   toolRegistered: z.tuple([z.string().describe('Tool name')]).describe('Emitted when a tool is registered'),
+  toolRemoved: z.tuple([z.string().describe('Tool name')]).describe('Emitted when a tool is removed'),
   resourceRegistered: z.tuple([z.string().describe('Resource URI')]).describe('Emitted when a resource is registered'),
   promptRegistered: z.tuple([z.string().describe('Prompt name')]).describe('Emitted when a prompt is registered'),
   toolCalled: z.tuple([z.string().describe('Tool name'), z.any().describe('Arguments')]).describe('Emitted when a tool is called'),
