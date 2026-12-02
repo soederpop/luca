@@ -10,7 +10,7 @@ Companion to the contentbase-models SKILL.md. Each recipe pairs `models.ts` code
 4. [Multi-pattern models](#4-multi-pattern-models)
 5. [Meta merge order: defaults < pattern < frontmatter](#5-meta-merge-order)
 6. [Computed values and scopes](#6-computed-values-and-scopes)
-7. [Templates for `cnotes create`](#7-templates-for-cnotes-create)
+7. [Templates for new documents](#7-templates-for-new-documents)
 
 ---
 
@@ -147,7 +147,7 @@ export const Story = defineModel("Story", {
 - `computed` values appear on instances (`story.computed.isComplete`) and in `toJSON({ computed: true })`.
 - Scopes are query presets: `collection.query(Story).scope("ready")`. A scope receives the query and **must return it**; unknown scope names throw.
 
-## 7. Templates for `cnotes create`
+## 7. Templates for new documents
 
 `templates/` at the collection root is globally excluded from loading. A file named `templates/<model-prefix-singular>.md` (e.g. `templates/story.md`) scaffolds new documents:
 
@@ -163,4 +163,4 @@ status: created
 -
 ```
 
-`cnotes create story "User can log out" --meta.epic=authentication` merges frontmatter with priority: zod defaults < model `defaults` < template frontmatter < `--meta.*` flags.
+To make a document, copy the template to its path (`stories/authentication/user-can-log-out.md`), replace `{{title}}`, and set the frontmatter the model needs. Then check it: `await container.feature('contentDb').validateDocument({ id: 'stories/authentication/user-can-log-out' })`.

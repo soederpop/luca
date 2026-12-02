@@ -52,7 +52,7 @@ Cause: prefix matching requires a `/`; root docs fall through to `Base`.
 Fix: `_model: MyModel` frontmatter, a `match()` function, or define your own `Base`.
 
 **Files in `templates/` show up nowhere**
-Cause: `templates/` is globally excluded from loading (it's for `cnotes create` scaffolding).
+Cause: `templates/` is globally excluded from loading (it holds scaffolds for new documents).
 
 ## TypeScript & runtime
 
@@ -71,7 +71,7 @@ Fix: call `await instance.validate()` and check `errors` / `hasErrors`.
 **`validate()` complains about a missing title**
 Cause: an H1 is required unless `titleOptional: true` or `meta.title` is set.
 
-**Imports in `models.ts` fail inside the compiled `cnotes` binary**
+**Imports in `models.ts` fail inside the compiled `luca` binary**
 Cause: the compiled binary's module loader pre-seeds only `contentbase`, `zod`, `js-yaml`, and `mdast-util-to-string`.
 Fix: keep `models.ts` imports to those four; anything else works under bun/node but not in the standalone binary.
 

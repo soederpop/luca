@@ -112,7 +112,7 @@ In Luca, documentation is data. `luca describe`, `--help`, and `/openapi.json` r
 
 **Assistants:** write `ABOUT.md` for humans. Put `.describe()` on every tool schema and parameter, and say in the description when *not* to use the tool. The model sees these descriptions and nothing else.
 
-**The project:** when you add something a person needs to know about, update the project's own docs: its `README.md`, or the section of `CLAUDE.md` or `AGENTS.md` that covers it. If you change anything in `docs/` and the project has a `docs/models.ts`, run `cnotes validate`, or `luca validate-docs` if the project has that command. For a new project, write a `README.md` that says what the project does and how to run it.
+**The project:** when you add something a person needs to know about, update the project's own docs: its `README.md`, or the section of `CLAUDE.md` or `AGENTS.md` that covers it. If you change anything in `docs/` and the project has a `docs/models.ts`, validate the documents with the `contentDb` feature: `luca eval "await container.feature('contentDb').validateAllDocuments()"`. Fix every entry in `invalid` before you report the work done. For a new project, write a `README.md` that says what the project does and how to run it.
 
 Explain why in comments, and name the gotchas. Do not comment the obvious.
 

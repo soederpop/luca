@@ -71,7 +71,7 @@ collection.query(Model)
 Contentbase exposes the same query logic through two interfaces:
 
 1. **Programmatic (TypeScript)** -- `collection.query(Model).where(...).fetchAll()`
-2. **Declarative JSON (MCP / REST)** -- a MongoDB-style object passed to `executeQueryDSL()`
+2. **Declarative JSON** -- a MongoDB-style object passed to `executeQueryDSL()`
 
 The JSON shape:
 
@@ -129,7 +129,7 @@ const sparks = await docs.query(Idea)
 ```
 
 ```jsonc
-// MCP DSL
+// JSON DSL
 { "model": "Idea", "where": { "meta.status": "spark" } }
 ```
 
@@ -163,7 +163,7 @@ const active = await docs.query(Idea)
 ```
 
 ```jsonc
-// MCP DSL
+// JSON DSL
 { "model": "Idea", "where": { "meta.status": ["exploring", "ready"] } }
 ```
 
@@ -211,7 +211,7 @@ const expensive = await docs.query(Plan)
 ```
 
 ```jsonc
-// MCP DSL
+// JSON DSL
 {
   "model": "Plan",
   "where": {
@@ -252,7 +252,7 @@ const fresh = await docs.query(Task)
 ```
 
 ```jsonc
-// MCP DSL
+// JSON DSL
 { "model": "Task", "where": { "meta.lastRanAt": { "$exists": false } } }
 ```
 
@@ -303,7 +303,7 @@ const page2 = await docs.query(Plan)
 ```
 
 ```jsonc
-// MCP DSL
+// JSON DSL
 {
   "model": "Plan",
   "where": { "meta.status": "completed" },
@@ -333,7 +333,7 @@ const page2 = await docs.query(Plan)
 ### Frontmatter vs Body vs Headings
 
 - **Frontmatter fields**: Queried via `meta.<field>`. This is the primary query surface.
-- **Document body**: Not directly queryable through the DSL. Use the MCP `search_content` tool for full-text regex search across bodies.
+- **Document body**: Not directly queryable through the DSL. Use `contentDb.searchContent({ pattern })` for full-text regex search across bodies.
 - **Extracted sections**: Queryable via `sections.<name>` after extraction. Sections are lazily extracted and cached.
 - **Headings**: Not directly queryable. The title (H1) is available as `title`.
 
@@ -455,13 +455,8 @@ executeQueryDSL(collection, dsl)
 - Null values: pushed to **end** in ascending, **start** in descending
 - Comparison: `<` / `>` operators (works for strings, numbers, dates-as-strings)
 
-### MCP Integration
+### contentDb Integration
 
-The MCP server at provided by contentbase 
-- `query(options)` -- accepts the full `QueryDSL` object
-- `search_content(pattern, model?, caseSensitive?)` -- full-text regex across document bodies
-- `text_search(pattern, expanded?, ignoreCase?)` -- file-level text search
-
-The REST API at `/api/query` accepts:
-- `GET` with JSON-serialized `where` query param
-- `POST` with full `QueryDSL` body
+The `contentDb` feature takes the DSL without code:
+- `queryDocuments({ model, where?, sort?, limit?, offset?, select? })` -- `where` and `sort` are JSON strings in the DSL form
+- `searchContent({ pattern, caseSensitive? })` -- full-text regex across document bodies

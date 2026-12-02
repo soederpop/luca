@@ -142,4 +142,4 @@ Each result is `{ id, title, meta, createdAt, updatedAt, size }` — frontmatter
 
 ## Same syntax elsewhere
 
-The `where` object shape (literal / array / operator object) is the contentbase query DSL (`parseWhereClause` in the contentbase repo). It is identical in the REST API (`POST /api/query`) and the MCP `query` tool. The TypeScript builder equivalents are `q.where(path, value)`, `q.where(path, "gt", value)`, `q.whereIn(path, list)`.
+The `where` object shape (literal / array / operator object) is the contentbase query DSL (`parseWhereClause` in the contentbase repo). The TypeScript builder equivalents are `q.where(path, value)`, `q.where(path, "gt", value)`, `q.whereIn(path, list)`.

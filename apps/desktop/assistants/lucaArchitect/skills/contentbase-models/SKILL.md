@@ -1,6 +1,6 @@
 ---
 name: contentbase-models
-description: Author and edit contentbase model definitions (models.ts) and the markdown that satisfies them. Use this skill whenever the user wants to define, edit, or debug a contentbase models.ts file, add frontmatter/meta schemas, extract typed data from headings ("sections"), wire up relationships between documents (hasMany, belongsTo, epics/stories, parent/child), decide how a folder of markdown should be structured for a model, or asks why a model isn't matching documents or a relationship returns nothing. Also use it when scaffolding a new contentbase/cnotes collection or writing example documents for one.
+description: Author and edit contentbase model definitions (models.ts) and the markdown that satisfies them. Use this skill whenever the user wants to define, edit, or debug a contentbase models.ts file, add frontmatter/meta schemas, extract typed data from headings ("sections"), wire up relationships between documents (hasMany, belongsTo, epics/stories, parent/child), decide how a folder of markdown should be structured for a model, or asks why a model isn't matching documents or a relationship returns nothing. Also use it when scaffolding a new contentbase collection or writing example documents for one.
 ---
 
 # Authoring contentbase models

@@ -3,9 +3,9 @@ name: developing-with-contentbase
 description: >
   Developer-facing reference for working with contentbase — the ORM for structured
   Markdown that powers the docs/ collection. Use this skill when authoring models.ts,
-  scripting against the collection with the TypeScript API, wiring the MCP or REST
-  server, or using the cnotes CLI. NOT for non-developer assistants who only need to
-  read and write documents — they only need the content tools.
+  scripting against the collection with the TypeScript API, querying the collection,
+  or validating documents with the contentDb feature. NOT for non-developer assistants
+  who only need to read and write documents — they only need the content tools.
 user-invocable: false
 metadata:
   author: soederpop
@@ -18,10 +18,9 @@ Contentbase treats a folder of Markdown/MDX files as a typed, queryable database
 
 **Detection signals** — this skill applies when any of the following are true:
 - A `models.ts` or `index.ts` that imports from `contentbase` exists in a docs folder
-- The `cnotes` CLI is used or referenced
+- Code uses `container.feature('contentDb')`
 - `package.json` has a `contentbase` key or `contentbase` in dependencies
 - A folder of markdown files with YAML frontmatter needs structured querying
-- An MCP server config references `cnotes mcp`
 
 ---
 
@@ -57,7 +56,7 @@ This is a theoretical file layout.  Each subfolder generally contains documents 
 docs/
 ├── models.ts                    # Model definitions (Zod schemas)
 ├── index.ts                     # Optional: Collection setup with registrations
-├── templates/                   # Optional: scaffolds for `cnotes create`
+├── templates/                   # Optional: scaffolds for new documents
 │   ├── Epic.md
 │   └── Story.md
 ├── README.md                    # Generated: model documentation
@@ -75,102 +74,67 @@ docs/
 
 ---
 
-## 2. The CLI
+## 2. The contentDb Feature
 
-The `cnotes` command is the primary interface. All commands accept `--contentFolder <path>` to target a specific content directory (defaults to `./docs`).
+Luca ships contentbase inside the `contentDb` feature. There is no separate contentbase binary to install. Use the feature in code, or from the shell with `luca eval`. `rootPath` defaults to `./docs`.
 
-### Orientation commands
-
-```bash
-# See what models exist, their fields, sections, relationships, doc counts
-cnotes inspect
-
-# List all commands
-cnotes help
-
-# Get help for a specific command
-cnotes help serve
+```ts
+const contentDb = container.feature('contentDb')   // or { rootPath: './content' }
+await contentDb.load()
 ```
 
-### Content management
+### Orientation
 
-```bash
-# Scaffold a new project
-cnotes init my-docs
-
-# Create a document from a model definition (uses templates if available)
-cnotes create Epic --title "User Authentication"
-cnotes create Task --title "Fix login bug" --meta.status active --meta.priority high
-
-# Validate all documents against schemas
-cnotes validate
-
-# Validate a single document or all of one model type
-cnotes validate epics/authentication
-cnotes validate Story
-
-# Fill in missing default frontmatter values
-cnotes validate all --setDefaultMeta
+```ts
+await contentDb.getCollectionOverview()                  // models, counts
+await contentDb.describeContentModel({ model: 'Epic' })  // fields, sections, relationships
+await contentDb.listDocuments({ model: 'Story' })        // path IDs
+contentDb.modelNames                                     // registered model names
+contentDb.modelLoadError                                 // why models.ts did not load, or null
 ```
 
-### Querying and extraction
+### Validation
+
+Validate after every change to `docs/`. Both methods reload from disk first, so they see a file you just wrote. Errors are plain-language strings.
+
+```ts
+// One document
+const result = await contentDb.validateDocument({ id: 'epics/authentication' })
+result.valid    // boolean
+result.errors   // string[]
+
+// Every document, or one model's documents
+const report = await contentDb.validateAllDocuments()
+const stories = await contentDb.validateAllDocuments({ model: 'Story' })
+report.invalid  // [{ id, model, errors }]
+report.skipped  // documents with no model to check against
+```
+
+From the shell:
 
 ```bash
-# Search file contents
-cnotes text-search "TODO"
-cnotes text-search "status: draft" --include "*.md" --ignoreCase --expanded
+luca eval "await container.feature('contentDb').validateAllDocuments()"
+luca eval "await container.feature('contentDb').validateDocument({ id: 'epics/authentication' })"
+```
 
-# Extract specific sections from matching documents
-cnotes extract "stories/**/*" --sections "Acceptance Criteria"
-cnotes extract "epics/*" -s "Overview,Stories" --title "Epic Summaries"
+### Reading, querying and search
 
-# Export entire collection as JSON
-cnotes export
-cnotes export | jq '.[] | select(.meta.status == "active")'
+```ts
+await contentDb.readDocument({ id: 'epics/authentication', include: ['Overview'] })
+await contentDb.readMultipleDocuments({ ids: ['epics/auth', 'epics/payments'] })
+await contentDb.queryDocuments({ model: 'Story', where: '{"meta.status":"ready"}', limit: 10 })
+await contentDb.searchContent({ pattern: 'TODO' })
+await contentDb.query(contentDb.models.Story).fetchAll()   // fluent builder, see section 4
 ```
 
 ### Documentation generation
 
-```bash
-# Generate MODELS.md and TABLE-OF-CONTENTS.md in the content folder
-cnotes summary
-
-# Output combined documentation suitable for LLM context
-cnotes teach
-cnotes teach > CONTEXT.md
+```ts
+// Writes README.md (model summary) and TABLE-OF-CONTENTS.md to the collection root
+await contentDb.summarize()
 ```
 
-### Servers
-
-```bash
-# HTTP REST API server
-cnotes serve
-cnotes serve --port 3000 --open
-cnotes serve --readOnly --port 8080
-
-# MCP server (for Claude Desktop, Cursor, etc.)
-cnotes mcp
-cnotes mcp --transport http --port 3003
-```
-
-### Interactive
-
-```bash
-# REPL with collection and container features in scope
-cnotes console
-
-# Inside the console:
-#   collection.available              — all document path IDs
-#   collection.document('epics/auth') — load a document
-#   await collection.query(Epic).fetchAll()
-```
-
-### Collection actions
-
-```bash
-# Run a named action defined in your collection setup
-cnotes action generate-report
-```
+Run `luca describe contentDb` for every method and its arguments.
 
 ---
 
@@ -293,7 +257,7 @@ const Story = defineModel("Story", {
 
 ### Model discovery
 
-The CLI resolves models in this order:
+Models are resolved in this order:
 
 1. **index.ts** — Imports your Collection instance with registered models (recommended)
 2. **models.ts** — Auto-registers all exported model definitions
@@ -441,7 +405,7 @@ const combined = extractSections([
 
 ### JSON Query DSL
 
-For querying over the wire (REST, MCP) without executing arbitrary code:
+For querying with plain JSON instead of code. `contentDb.queryDocuments` takes `where` in this form, as a JSON string:
 
 ```json
 {
@@ -475,108 +439,11 @@ collection.action("publish", async (coll, instance, opts) => {
 // Run from code
 await instance.runAction("publish");
 
-// Run from CLI
-// cnotes action publish
 ```
 
 ---
 
-## 5. The REST API
-
-Start with `cnotes serve`. All endpoints return JSON.
-
-### Document CRUD
-
-| Method | Path | Body | Description |
-|--------|------|------|-------------|
-| `GET` | `/api/documents` | | List all documents (`?model=` to filter) |
-| `POST` | `/api/documents` | `{ pathId, title, meta?, model? }` | Create document |
-| `GET` | `/api/documents/:pathId` | | Get full document JSON |
-| `PUT` | `/api/documents/:pathId` | `{ meta?, content? }` | Replace meta/content |
-| `PATCH` | `/api/documents/:pathId` | `{ heading, action, content? }` | Edit a section |
-| `DELETE` | `/api/documents/:pathId` | | Delete document |
-
-### Querying
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/api/query?model=&where=` | Query with URL params |
-| `POST` | `/api/query` | Query with JSON DSL body |
-| `GET` | `/api/search?pattern=` | Full-text regex search |
-| `GET` | `/api/text-search?pattern=` | File-level search (add `&expanded=true` for line detail) |
-
-### Other endpoints
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/api/inspect` | Collection overview |
-| `GET` | `/api/models` | All model definitions |
-| `GET` | `/api/validate?pathId=` | Validate a document |
-| `GET/POST` | `/api/actions` | List or execute actions |
-| `GET` | `/docs/:path.html` | Rendered HTML |
-| `GET` | `/docs/:path.md` | Raw markdown |
-| `GET` | `/docs/:path.json` | Document JSON |
-| `GET` | `/openapi.json` | Auto-generated OpenAPI 3.1 spec |
-
----
-
-## 6. The MCP Server
-
-Start with `cnotes mcp` for AI agent integration. Exposes tools, resources, and prompts.
-
-### Tools
-
-| Tool | Description |
-|------|-------------|
-| `read_me` | Returns the collection guide |
-| `inspect` | Collection overview — models, counts, actions |
-| `get_model_info` | Detailed info about a single model |
-| `list_documents` | List all document path IDs, optionally filtered by model |
-| `query` | MongoDB-style query with where, sort, limit, select |
-| `search_content` | Regex search across document body text |
-| `text_search` | File-level search with ripgrep |
-| `validate` | Validate a document against its model schema |
-| `create_document` | Create a new document with proper scaffolding |
-| `update_document` | Update frontmatter and/or replace content body |
-| `update_section` | Surgically edit a specific section (replace, append, remove) |
-| `delete_document` | Delete a document |
-| `run_action` | Execute a registered collection action |
-
-### Resources
-
-| URI | Description |
-|-----|-------------|
-| `contentbase://schema` | Full schema information |
-| `contentbase://toc` | Table of contents |
-| `contentbase://models-summary` | Model documentation |
-| `contentbase://primer` | API primer |
-| `contentbase://documents/{pathId}` | Per-document resource |
-
-### Prompts
-
-| Prompt | Description |
-|--------|-------------|
-| `create-{model}` | Guided document creation (one per model) |
-| `review-document` | Review a document for completeness |
-| `teach` | Full documentation for onboarding |
-| `query-guide` | Help with constructing queries |
-
-### Configuration for Claude Desktop
-
-```json
-{
-  "mcpServers": {
-    "my-docs": {
-      "command": "cnotes",
-      "args": ["mcp", "./docs"]
-    }
-  }
-}
-```
-
----
-
-## 7. Common Workflows
+## 5. Common Workflows
 
 ### Scripting with contentbase
 
@@ -656,17 +523,16 @@ await trimmed.save();
 
 ---
 
-## 8. Rules and Anti-Patterns
+## 6. Rules and Anti-Patterns
 
 ### Do
 
-- **Use `cnotes inspect` first** to understand any collection before making changes
-- **Use `cnotes validate`** after making bulk changes to catch schema violations
+- **Call `contentDb.getCollectionOverview()` first** to understand any collection before making changes
+- **Call `contentDb.validateAllDocuments()`** after any change to documents or models, and `validateDocument({ id })` after writing one document
 - **Use the Document API** for programmatic meta updates (`Object.assign(doc.meta, ...)`)
 - **Use path IDs** everywhere — they're the primary key (`"epics/authentication"`, not file paths)
 - **Use sections for structured extraction** — don't regex-parse markdown body text
 - **Use the query builder** for filtering — don't load all documents and filter in JS
-- **Use `cnotes teach`** to generate LLM context for the collection
 - **Use templates** (`templates/<Model>.md`) for consistent document scaffolding
 - **Ensure every document has an H1 title** as the first line after frontmatter — derive it from the filename (kebab-case to Title Case), preserving acronyms and proper nouns (e.g., `mcp-cloudflare-tunnels.md` → `# MCP Cloudflare Tunnels`)
 
@@ -675,7 +541,7 @@ await trimmed.save();
 - **Don't manually write YAML frontmatter** in code — use `doc.meta` + `doc.save()`
 - **Don't use `fs.readFileSync` or `fs.writeFileSync`** to modify collection documents
 - **Don't hardcode file extensions** — documents can be `.md` or `.mdx`
-- **Don't create documents by writing files directly** — use `cnotes create` or the API so defaults and templates are applied
+- **Don't leave a new document unvalidated** — start from `templates/<Model>.md` when it exists, then call `contentDb.validateDocument({ id })`
 - **Don't parse markdown with regex** — use the AST query system (`doc.astQuery`, `doc.nodes`)
 - **Don't forget `await collection.load()`** — the collection is empty until loaded
 - **Don't mutate model instances directly** — mutate the underlying `document.meta` and save
@@ -684,7 +550,7 @@ await trimmed.save();
 
 ---
 
-## 9. Quick Reference
+## 7. Quick Reference
 
 ### Imports
 
@@ -703,21 +569,17 @@ import {
 } from "contentbase";
 ```
 
-### CLI cheatsheet
+### contentDb cheatsheet
 
-```bash
-cnotes inspect                          # What models and docs exist?
-cnotes create Epic --title "Auth"       # Create a document
-cnotes validate                         # Check everything
-cnotes validate all --setDefaultMeta    # Fix missing defaults
-cnotes text-search "TODO" --expanded    # Find TODOs with line numbers
-cnotes extract "epics/*" -s "Overview"  # Pull sections out
-cnotes export | jq '.[].title'         # List all titles
-cnotes summary                          # Regenerate MODELS.md + TOC
-cnotes teach > context.md               # Generate LLM context
-cnotes serve --port 3000                # Start REST API
-cnotes mcp                              # Start MCP server
-cnotes console                          # Interactive REPL
+```ts
+const contentDb = container.feature('contentDb')
+await contentDb.getCollectionOverview()                 // What models and docs exist?
+await contentDb.describeContentModel({ model: 'Epic' }) // One model's schema
+await contentDb.validateAllDocuments()                  // Check everything
+await contentDb.validateDocument({ id: 'epics/auth' })  // Check one document
+await contentDb.searchContent({ pattern: 'TODO' })      // Find TODOs
+await contentDb.readDocument({ id: 'epics/auth', include: ['Overview'] })  // Pull sections out
+await contentDb.summarize()                             // Regenerate README.md + TOC
 ```
 
 ### Query operators
