@@ -35,7 +35,7 @@ bindings:
   layout.stack.prev:    { key: "Mod-[", label: "previous in stack", scope: layout }
   layout.stack.next:    { key: "Mod-]", label: "next in stack", scope: layout }
   layout.zoom:          { key: "Mod-z", label: "zoom", scope: layout }
-  layout.close:         { key: "Mod-q", label: "close tile", scope: layout }
+  layout.close:         { key: "Mod-q", label: "close tile (in a group: the newest one first)", scope: layout }
   layout.resize:        { key: "Mod-r", label: "resize mode", scope: layout }
   layout.half:          { key: "Mod-Shift-r", label: "half width / height", scope: layout }
   layout.solo:          { key: "Mod-o", label: "solo this project", scope: layout }
@@ -186,7 +186,7 @@ bindings:
   lucaHelper.source:    { key: "E", label: "source view: the helper's file", scope: kind.luca-helper }
   lucaHelper.edit:      { key: "i", label: "edit the source", scope: kind.luca-helper }
   lucaHelper.example:   { key: "e", label: "run an example in a console beside this tile", scope: kind.luca-helper }
-  lucaHelper.chat:      { key: "c", label: "chat with lucaArchitect about this helper (one chat per helper)", scope: kind.luca-helper }
+  lucaHelper.chat:      { key: "c", label: "chat with lucaArchitect about this helper, or close that chat (one thread per helper)", scope: kind.luca-helper }
   lucaHelper.keepMine:  { key: "d p", label: "conflict: keep mine", scope: kind.luca-helper }
   lucaHelper.takeTheirs: { key: "d o", label: "conflict: take the file on disk", scope: kind.luca-helper }
   lucaChange.apply:     { key: "a", label: "write the change (asks first)", scope: kind.luca-change }

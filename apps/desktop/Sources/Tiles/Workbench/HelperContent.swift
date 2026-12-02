@@ -14,8 +14,9 @@ import MarkdownUI
 /// host runs it and shapes the result. `e` picks one of the helper's
 /// `@example` blocks and runs it in a console beside the tile, one console
 /// scope per helper, so the next example sees the names the last one set.
-/// `c` opens lucaArchitect beside the tile, briefed on this helper (one chat
-/// per helper; a second `c` focuses it). `P` docs, `E` source, `i` edit.
+/// `c` opens lucaArchitect in the tile's own space, briefed on this helper:
+/// the chat takes the right 80%, the docs keep 20%. A second `c` closes the
+/// chat. The host keeps one thread per helper. `P` docs, `E` source, `i` edit.
 @MainActor
 final class HelperContent: WorkbenchContent {
     static let kind = TileKind(id: "luca-helper", label: "Helper", glyph: "cube") { uri, _ in
@@ -230,6 +231,10 @@ final class HelperContent: WorkbenchContent {
     override var editorHasKeyboard: Bool { view == .source && (sourceEditor?.hasFocus ?? false) }
     /// Only the source view zooms: the docs view is the workbench's own layout.
     override var zoomScope: ZoomScope? { view == .source ? .editors : nil }
+    override var minimumSize: CGSize { CGSize(width: 300, height: TileCollapse.floor.height) }
+
+    /// The part of the tile's space its chat takes (`c`).
+    nonisolated static let chatShare: CGFloat = 0.8
     override func passesEscape() -> Bool { editorHasKeyboard }
 
     // MARK: Examples and chat
@@ -289,23 +294,25 @@ final class HelperContent: WorkbenchContent {
         return lines.count > 1 ? "\(first) … (\(lines.count) lines)" : String(first)
     }
 
-    /// `c`: lucaArchitect beside this tile, briefed on this helper (`?aboutHelper=`).
-    /// One per helper: a second `c` focuses it. Without lucaArchitect in the
-    /// project, the palette asks who.
+    /// `c`: lucaArchitect in this tile's space, briefed on this helper
+    /// (`?aboutHelper=`): side by side, the chat on the right with
+    /// `chatShare` of the width. A second `c` closes it, and the tile takes
+    /// its space back. The host reopens the same thread each time. Without
+    /// lucaArchitect in the project, the palette asks who.
     func chatAbout() {
         guard let host, let address else { return Shell.shared.flash("The workbench host is not running") }
         let key = "\(address.registry)/\(address.id)"
         if let tile = Shell.shared.tiles.values.first(where: {
             $0.content.kindId == WorkbenchChatContent.kind.id && $0.uri.authority == projectId && $0.uri.option("aboutHelper") == key
         }) {
-            return Shell.shared.focusTile(tile.id)
+            return Shell.shared.close(tile.id)
         }
         let open: (String) -> Void = { [weak self] who in
             guard let self else { return }
             _ = Shell.shared.open(TileURI.luca(project: self.projectId, tool: "chat", id: "new", options: [
                 .init(name: "assistant", value: who),
                 .init(name: "aboutHelper", value: key),
-            ]), focus: true, near: self.tileId, group: true)
+            ]), focus: true, near: self.tileId, group: true, share: Self.chatShare, sideBySide: true)
         }
         Task { @MainActor [weak self] in
             guard let self else { return }

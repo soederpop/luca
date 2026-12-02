@@ -80,9 +80,11 @@ final class Shell: ObservableObject {
     /// `near` opens it beside that tile (on that tile's workspace), and
     /// `group` puts the two in one group. `onTop` puts a grouped tile above
     /// a tall `near` instead of below it (a canvas over its chat). `frame`
-    /// places a tile that opens alone (the welcome canvas).
+    /// places a tile that opens alone (the welcome canvas). `share` is the
+    /// part of `near`'s space a grouped tile takes, and `sideBySide` puts it
+    /// right of `near` whatever that tile's shape (a helper's chat).
     @discardableResult
-    func open(_ uri: TileURI, workspace index: Int? = nil, focus: Bool = true, near: UUID? = nil, group: Bool = false, onTop: Bool = false, frame given: CGRect? = nil) -> UUID? {
+    func open(_ uri: TileURI, workspace index: Int? = nil, focus: Bool = true, near: UUID? = nil, group: Bool = false, onTop: Bool = false, share: CGFloat = 0.5, sideBySide: Bool = false, frame given: CGRect? = nil) -> UUID? {
         guard let content = makeContent(uri) else {
             flash("No tile '\(uri.kind)' in Luca Desktop")
             return nil
@@ -100,7 +102,7 @@ final class Shell: ObservableObject {
             if let beside = workspaces[ws].frames[near] {
                 if onTop, Workspace.longerSide(beside) == .vertical { toward = .up }
                 if group, workspaces[ws].mode == .free {
-                    let split = Self.splitFrames(beside, onTop: onTop)
+                    let split = Self.splitFrames(beside, onTop: onTop, share: share, sideBySide: sideBySide)
                     frame = split.next
                     anchorFrame = split.anchor
                 } else {
@@ -111,7 +113,8 @@ final class Shell: ObservableObject {
             workspaces[ws].focused = near
         }
         attach(tile, frame: frame)
-        workspaces[ws].add(tile.id, frame: frame)
+        let asked = group && near != nil && nearWs != nil
+        workspaces[ws].add(tile.id, frame: frame, axis: asked && sideBySide ? .horizontal : nil, share: asked && share != 0.5 ? Double(share) : nil)
         if let near, let anchorFrame { workspaces[ws].frames[near] = anchorFrame }
         if let near, nearWs != nil, group {
             workspaces[ws].join(near, with: tile.id, toward: toward)
@@ -206,7 +209,7 @@ final class Shell: ObservableObject {
         tile.controller = nil
         tiles[id] = nil
         letGo(tile.owner)
-        workspaces[ws].remove(id)
+        workspaces[ws].remove(id, reclaim: true)
         // Simple mode ends with its chat.
         if simpleChat == id {
             simpleChat = nil
@@ -268,16 +271,18 @@ final class Shell: ObservableObject {
     /// Split a free-mode frame in two for a grouped companion (`open` with
     /// `group: true`): side by side when the frame is wider than tall (the
     /// companion on the right), else stacked (the companion below, or above
-    /// with `onTop`). Pure.
-    nonisolated static func splitFrames(_ rect: CGRect, onTop: Bool = false) -> (anchor: CGRect, next: CGRect, axis: SplitAxis) {
-        let axis = Workspace.longerSide(rect)
+    /// with `onTop`). `share` is the companion's part of the frame, and
+    /// `sideBySide` puts it on the right of a tall frame too. Pure.
+    nonisolated static func splitFrames(_ rect: CGRect, onTop: Bool = false, share: CGFloat = 0.5, sideBySide: Bool = false) -> (anchor: CGRect, next: CGRect, axis: SplitAxis) {
+        let axis = sideBySide ? .horizontal : Workspace.longerSide(rect)
+        let share = min(max(share, 0.1), 0.9)
         if axis == .horizontal {
-            let half = ((rect.width - gap) / 2).rounded(.down)
+            let half = ((rect.width - gap) * (1 - share)).rounded(.down)
             let anchor = CGRect(x: rect.minX, y: rect.minY, width: half, height: rect.height)
             let next = CGRect(x: rect.minX + half + gap, y: rect.minY, width: rect.width - half - gap, height: rect.height)
             return (anchor.integral, next.integral, axis)
         }
-        let half = ((rect.height - gap) / 2).rounded(.down)
+        let half = ((rect.height - gap) * (onTop ? share : 1 - share)).rounded(.down)
         // AppKit frames: the top half has the larger y.
         let top = CGRect(x: rect.minX, y: rect.maxY - half, width: rect.width, height: half)
         let bottom = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height - half - gap)
@@ -889,8 +894,10 @@ final class Shell: ObservableObject {
             }
         case "layout.zoom": zoom()
         case "layout.close":
+            // A group closes one tile at a time, the newest first: a chat's
+            // canvas before the chat, a helper's chat before the helper.
             guard let id = focused else { return }
-            for m in workspace.members(of: id) { close(m) }
+            close(workspace.closesFirst(from: id))
         case "layout.group":
             guard focused != nil else { return }
             groupPending = true

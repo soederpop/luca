@@ -17,15 +17,29 @@ struct TileChromeView: View {
     private var ownerColor: Color { Theme.ownerColor(tile.owner) }
 
     var body: some View {
+        GeometryReader { geo in
+            chrome(TileCollapse.of(geo.size, minimum: content.minimumSize))
+        }
+    }
+
+    /// A tile too small for its body keeps the body (so its state stays)
+    /// but hides it: a narrow one shows the title down its side, a short
+    /// one the header alone.
+    private func chrome(_ collapse: TileCollapse) -> some View {
         VStack(spacing: 0) {
-            header
-            // Native bodies read the palette when they draw, so a color
-            // change rebuilds them. A web body keeps its page: the host
-            // bridge tells the page instead, with no reload.
-            content.body
-                .id(content.webHost == nil ? theme.revision : -1)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if shell.showsKeys {
+            if collapse != .narrow { header }
+            ZStack {
+                // Native bodies read the palette when they draw, so a color
+                // change rebuilds them. A web body keeps its page: the host
+                // bridge tells the page instead, with no reload.
+                content.body
+                    .id(content.webHost == nil ? theme.revision : -1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .opacity(collapse == .none ? 1 : 0)
+                    .allowsHitTesting(collapse == .none)
+                if collapse == .narrow { sideLabel }
+            }
+            if shell.showsKeys, collapse == .none {
                 KeyStrip(kind: content.kindId, mode: focused ? shell.mode : .normal, ownsEscape: focused && content.passesEscape())
             }
         }
@@ -56,6 +70,34 @@ struct TileChromeView: View {
             }
         }
         .animation(.easeOut(duration: KitTokens.Motion.fast), value: focused)
+    }
+
+    /// A narrow tile: the kind's glyph, then the title read top to bottom.
+    /// It drags the tile as the header does.
+    private var sideLabel: some View {
+        GeometryReader { geo in
+            let glyph: CGFloat = 22
+            let length = max(0, geo.size.height - glyph - KitTokens.Space.s4 * 3)
+            VStack(spacing: KitTokens.Space.s4) {
+                Image(systemName: tile.kind?.glyph ?? "square")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.kindColor(content.kindId))
+                    .frame(height: glyph)
+                Text(content.title)
+                    .font(WorkbenchStyle.ui(KitTokens.TypeScale.sm, weight: focused ? .semibold : .medium))
+                    .foregroundStyle(focused ? palette.text.color : palette.textMuted.color)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(width: length, alignment: .leading)
+                    .rotationEffect(.degrees(90))
+                    .frame(width: geo.size.width, height: length)
+            }
+            .padding(.vertical, KitTokens.Space.s4)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+        }
+        .background(TileDragHandle(tileId: tile.id))
+        .background(ownerColor.opacity(focused ? 0.16 : 0.07))
+        .background(palette.raised.color)
     }
 
     private var header: some View {

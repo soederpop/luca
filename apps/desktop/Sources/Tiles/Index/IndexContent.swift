@@ -53,6 +53,9 @@ class IndexContent: TileContent {
     /// A kind's own keys (`lucaRegistry.take`). False if not ours.
     func performKind(_ action: String) -> Bool { false }
 
+    /// Card stacks need room: narrower than this they are a label.
+    override var minimumSize: CGSize { CGSize(width: 320, height: TileCollapse.floor.height) }
+
     override func makeBody() -> AnyView {
         AnyView(IndexView(model: self))
     }

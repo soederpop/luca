@@ -193,6 +193,28 @@ final class WorkbenchToolsTests: XCTestCase {
         XCTAssertEqual(tall.next.width, 600)
     }
 
+    func testSplitFramesGivesAHelpersChatEightyPercentOnTheRight() {
+        let gap = Shell.gap
+        for rect in [CGRect(x: 100, y: 50, width: 1000, height: 600), CGRect(x: 0, y: 0, width: 600, height: 1000)] {
+            let split = Shell.splitFrames(rect, share: HelperContent.chatShare, sideBySide: true)
+            XCTAssertEqual(split.axis, .horizontal, "side by side, a tall tile too")
+            XCTAssertEqual(split.anchor.minX, rect.minX, "the docs stay on the left")
+            XCTAssertEqual(split.next.minX, split.anchor.maxX + gap)
+            XCTAssertEqual(split.anchor.width + gap + split.next.width, rect.width, "the two fill the tile's own space")
+            XCTAssertEqual(split.next.width / (rect.width - gap), 0.8, accuracy: 0.01)
+            XCTAssertEqual(split.next.height, rect.height)
+        }
+    }
+
+    func testATileUnderItsMinimumSizeIsALabel() {
+        let min = CGSize(width: 320, height: 120)
+        XCTAssertEqual(TileCollapse.of(CGSize(width: 900, height: 600), minimum: min), .none)
+        XCTAssertEqual(TileCollapse.of(CGSize(width: 319, height: 600), minimum: min), .narrow)
+        XCTAssertEqual(TileCollapse.of(CGSize(width: 900, height: 100), minimum: min), .short)
+        XCTAssertEqual(TileCollapse.of(CGSize(width: 100, height: 100), minimum: min), .narrow, "narrow wins")
+        XCTAssertLessThan(TileCollapse.label.width, TileCollapse.floor.width, "a window can get small enough to collapse")
+    }
+
     func testSplitFramesOnTopPutsTheCompanionAboveATallTile() {
         let gap = Shell.gap
         let tall = Shell.splitFrames(CGRect(x: 0, y: 0, width: 600, height: 1000), onTop: true)

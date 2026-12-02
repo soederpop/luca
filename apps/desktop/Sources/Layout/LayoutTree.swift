@@ -136,6 +136,15 @@ indirect enum LayoutNode: Equatable {
         }
     }
 
+    /// Give `id` that share of the split it is a direct side of. Elsewhere
+    /// (a tile alone, in a stack) nothing changes.
+    func settingShare(of id: UUID, to share: Double) -> LayoutNode {
+        guard case .split(let axis, let ratio, let a, let b) = self else { return self }
+        if a == .leaf(id) { return .split(axis, Self.clamp(share), a, b) }
+        if b == .leaf(id) { return .split(axis, Self.clamp(1 - share), a, b) }
+        return .split(axis, ratio, a.settingShare(of: id, to: share), b.settingShare(of: id, to: share))
+    }
+
     private static func pair(_ existing: LayoutNode, _ new: LayoutNode, axis: SplitAxis, after: Bool) -> LayoutNode {
         after ? .split(axis, 0.5, existing, new) : .split(axis, 0.5, new, existing)
     }

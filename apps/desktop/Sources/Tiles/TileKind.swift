@@ -51,6 +51,10 @@ class TileContent: ObservableObject {
     /// (`ZoomSettings`). Nil when the tile has nothing that zooms.
     var zoomScope: ZoomScope? { nil }
 
+    /// The smallest tile the body is drawn in. Under it the tile shows its
+    /// label alone (`TileCollapse`). A kind with wide content asks for more.
+    var minimumSize: CGSize { TileCollapse.floor }
+
     /// Keys a project's tool declared for this tile (`ToolKeys`), already
     /// checked against the app's own. The shell routes them in Normal mode
     /// and the keys view lists them.

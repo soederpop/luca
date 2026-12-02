@@ -342,6 +342,14 @@ export function parseAbout(raw: any): ChatAbout | undefined {
 	return { ...(assistant ? { assistant } : {}), ...(helper ? { helper } : {}) }
 }
 
+/**
+ * The conversation id of the one chat about a helper. A project keeps one
+ * thread per helper and assistant, until the user deletes it. Pure.
+ */
+export function helperChatId(helper: { registry: string; id: string }): string {
+	return `helper-${helper.registry}-${helper.id}`.replace(/[^\w.-]/g, '_')
+}
+
 /** Two `about`s name the same things. Pure. */
 export function sameAbout(a: ChatAbout | undefined, b: ChatAbout | undefined): boolean {
 	return (a?.assistant ?? null) === (b?.assistant ?? null)
@@ -1033,14 +1041,16 @@ export class ChatSessions {
 
 	/**
 	 * Open (or reopen) a conversation. `conversationId` empty or `new` starts
-	 * a fresh one. `target` opens it as the tech support chat of another.
+	 * a fresh one, except about a helper: that reopens the helper's one
+	 * conversation (`helperChatId`). `target` opens it as the tech support chat of another.
 	 */
 	async open(name: string, conversationId?: string, target?: ChatTarget | null, about?: ChatAbout | null): Promise<{ status: number; body: any }> {
 		const manager = await this.manager()
 		if (!manager.list().some((e: any) => e.name === name)) return { status: 404, body: { error: `no assistant ${name}` } }
 		if (about?.assistant && !manager.list().some((e: any) => e.name === about.assistant)) return { status: 404, body: { error: `no assistant ${about.assistant} to talk about` } }
 		if (about?.helper && !this.hasHelper(about.helper.registry, about.helper.id)) return { status: 404, body: { error: `no helper ${about.helper.registry}.${about.helper.id} to talk about` } }
-		const id = conversationId && conversationId !== 'new' ? conversationId : this.freshId()
+		// A new chat about a helper takes that helper's one id, so it is the same thread each time.
+		const id = conversationId && conversationId !== 'new' ? conversationId : about?.helper ? helperChatId(about.helper) : this.freshId()
 		if (!/^[\w.-]+$/.test(id)) return { status: 400, body: { error: 'a conversation id is letters, digits, dot, dash and underscore' } }
 		let s: Session
 		try { s = await this.session(name, id, target, about) } catch (err: any) {

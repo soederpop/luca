@@ -20,6 +20,54 @@ final class GroupTests: XCTestCase {
         ws.visibleTiles().sorted { ws.frames[$0]!.minX < ws.frames[$1]!.minX }
     }
 
+    func testCloseTakesTheNewestMemberAndTheRestTakesItsSpace() {
+        var ws = Workspace()
+        let chat = UUID(), canvas = UUID(), other = UUID()
+        let whole = CGRect(x: 100, y: 100, width: 1000, height: 600)
+        let split = Shell.splitFrames(whole)
+        ws.add(chat, frame: split.anchor)
+        ws.add(other, frame: CGRect(x: 1300, y: 100, width: 300, height: 300))
+        ws.add(canvas, frame: split.next)
+        ws.join(chat, with: canvas, toward: .right)
+        ws.focused = chat
+        XCTAssertEqual(ws.closesFirst(from: chat), canvas, "the canvas goes before its chat")
+        XCTAssertEqual(ws.closesFirst(from: canvas), canvas)
+        XCTAssertEqual(ws.closesFirst(from: other), other, "a tile alone closes itself")
+        ws.remove(canvas, reclaim: true)
+        XCTAssertEqual(ws.frames[chat], whole, "the chat has the group's whole space again")
+        XCTAssertEqual(ws.focused, chat)
+        XCTAssertFalse(ws.isGrouped(chat))
+        XCTAssertEqual(ws.closesFirst(from: chat), chat, "the next close takes the chat")
+    }
+
+    func testClosingTheFocusedMemberKeepsFocusInTheGroup() {
+        var ws = Workspace()
+        let helper = UUID(), other = UUID(), chat = UUID()
+        let whole = CGRect(x: 0, y: 0, width: 1000, height: 600)
+        let split = Shell.splitFrames(whole, share: 0.8, sideBySide: true)
+        ws.add(helper, frame: split.anchor)
+        ws.add(other, frame: CGRect(x: 1300, y: 100, width: 300, height: 300))
+        ws.add(chat, frame: split.next)
+        ws.join(helper, with: chat, toward: .right)
+        XCTAssertEqual(ws.focused, chat)
+        ws.remove(chat, reclaim: true)
+        XCTAssertEqual(ws.focused, helper, "not the tile that happened to open before the chat")
+        XCTAssertEqual(ws.frames[helper], whole)
+    }
+
+    func testACompanionInOrganizedModeTakesItsShareBesideTheTile() {
+        var ws = Workspace()
+        let helper = UUID(), chat = UUID()
+        ws.add(helper, frame: CGRect(x: 0, y: 0, width: 600, height: 1000))
+        ws.toggleMode(in: screen, gap: gap)
+        ws.focused = helper
+        ws.add(chat, frame: .zero, axis: .horizontal, share: 0.8)
+        ws.applyTree(in: screen, gap: gap)
+        XCTAssertLessThan(ws.frames[helper]!.minX, ws.frames[chat]!.minX)
+        XCTAssertEqual(ws.frames[chat]!.width / (screen.width - gap), 0.8, accuracy: 0.01)
+        XCTAssertEqual(ws.frames[chat]!.height, ws.frames[helper]!.height)
+    }
+
     func testJoinInOrganizedModeMakesTheGroupOneSubtree() {
         var (ws, a, b, c) = organizedRow()
         ws.join(a, with: c, toward: .right)

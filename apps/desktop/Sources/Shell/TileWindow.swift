@@ -23,7 +23,8 @@ final class TileWindowController: NSObject, NSWindowDelegate {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true
-        window.minSize = CGSize(width: 220, height: 120)
+        // Smaller than its body needs, a tile shows a label (`TileCollapse`).
+        window.minSize = TileCollapse.label
         window.collectionBehavior = [.managed, .fullScreenNone]
         window.delegate = self
         if AppFocus.quiet { window.level = AppFocus.level(.normal) }

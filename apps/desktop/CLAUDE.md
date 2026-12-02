@@ -562,8 +562,20 @@ path outside the receiving project (or the plugins folder, for a link).
   the companion takes half of that tile's own space (`Shell.splitFrames`,
   pure: right of a wide tile, below a tall one; the tile keeps the other
   half) and the two are grouped; an organized slot splits the same way
-  (`Workspace.add`). Never place a companion by hand; a plain `near:`
-  without `group` still opens beside the tile at full size.
+  (`Workspace.add`). `share:` and `sideBySide:` change the split (a
+  helper's chat: 80% on the right). Never place a companion by hand; a
+  plain `near:` without `group` still opens beside the tile at full size.
+- **Close takes one tile of a group at a time** (`Mod-q`, `:q`): the one
+  that joined last (`Workspace.closesFirst`), so a chat's canvas goes
+  before the chat and a helper's chat before the helper. The rest of the
+  group takes the space back (`Workspace.remove(_, reclaim:)` in free mode,
+  the tree in organized mode) and keeps focus.
+- **A tile too small for its body shows a label** (`TileCollapse`, pure):
+  under `TileContent.minimumSize` in width, the glyph and the title down
+  its side; under it in height, the header alone. The body stays in the
+  view, hidden, so its state is kept. The floor is 220 x 120; card-stack
+  indexes ask for 320 wide, the helper tile for 300. A new kind with wide
+  content overrides `minimumSize`.
 - **Chat** `Space n` (one assistant opens straight away, else the palette
   asks): `luca://p/chat/new?assistant=x` asks the host for an id and the tile
   takes it (`uri.with(id:)`), so a restart reopens the same conversation.
@@ -876,11 +888,15 @@ Notes on the kinds:
   scope per helper, so the next example sees the names the last one set;
   an open console for that helper takes the code instead
   (`ConsoleContent.run`). `:example <id>`, `:eval <code>` do the same. `c`
-  opens lucaArchitect beside the tile (`?aboutHelper=<registry>/<id>`,
-  grouped; one per helper, a second `c` focuses it; without lucaArchitect
-  the palette asks who): the host briefs it on the helper (`POST
-  /chat/open` `about.helper`) and the chat header shows `about
-  features.fs`, a click back to the inspector.
+  opens lucaArchitect in the tile's own space (`?aboutHelper=<registry>/<id>`,
+  grouped, side by side: the chat takes the right 80%,
+  `HelperContent.chatShare`, and the docs keep 20%, a label when that is
+  under 300 wide). A second `c` closes the chat. Without lucaArchitect the
+  palette asks who. The host briefs it on the helper (`POST /chat/open`
+  `about.helper`) and gives a new chat about a helper that helper's one id
+  (`helperChatId`, `helper-<registry>-<id>`), so it is the same thread
+  until the user deletes it (`, D`; `, X` empties it). The chat header
+  shows `about features.fs`, a click back to the inspector.
 - Console: `luca://<project>/console/<session>` is another host scope
   (`ConsoleContent.session`, `default` with no id; the inspector opens one
   per helper); `?run=<code>` runs once the host is there and the option is

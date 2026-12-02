@@ -37,8 +37,9 @@ struct Workspace: Codable, Equatable {
     /// free mode each member's frame before the zoom.
     var zoomed: UUID?
     var zoomRestore: [UUID: CGRect] = [:]
-    /// Tiles that act as one for move, close, zoom and send. A tile is in
-    /// at most one group, and a group has two or more tiles.
+    /// Tiles that act as one for move, zoom and send. Close takes one member
+    /// at a time, the newest first (`closesFirst`). A tile is in at most one
+    /// group, and a group has two or more tiles, in the order they joined.
     var groups: [[UUID]] = []
     /// The display this workspace tiles in organized mode (`NSScreenNumber`).
     var display: UInt32?
@@ -100,14 +101,16 @@ struct Workspace: Codable, Equatable {
     }
 
     /// Add a tile. In organized mode it splits the focused tile's slot and
-    /// ends any zoom, so the new tile is on screen in the tree.
-    mutating func add(_ id: UUID, frame: CGRect) {
+    /// ends any zoom, so the new tile is on screen in the tree. `axis` and
+    /// `share` set that split for a companion that asks (a helper's chat).
+    mutating func add(_ id: UUID, frame: CGRect, axis asked: SplitAxis? = nil, share: Double? = nil) {
         tiles.append(id)
         frames[id] = frame
         if mode == .organized {
             if let tree, let target = focused, tree.contains(target) {
-                let axis = nextSplit ?? Self.longerSide(frames[target] ?? frame)
+                let axis = asked ?? nextSplit ?? Self.longerSide(frames[target] ?? frame)
                 self.tree = tree.inserting(id, beside: target, axis: axis)
+                if let share { self.tree = self.tree?.settingShare(of: id, to: share) }
             } else if let tree, let last = tree.visibleTiles.last {
                 self.tree = tree.inserting(id, beside: last, axis: nextSplit ?? .horizontal)
             } else {
@@ -140,7 +143,15 @@ struct Workspace: Codable, Equatable {
         }
     }
 
-    mutating func remove(_ id: UUID) {
+    /// `reclaim`: the tile is closing, so in free mode the rest of its group
+    /// takes the space the whole group had (the tree does that by itself),
+    /// and focus stays in the group.
+    mutating func remove(_ id: UUID, reclaim: Bool = false) {
+        let mates = reclaim && isGrouped(id) ? members(of: id).filter { $0 != id } : []
+        if mode == .free, !mates.isEmpty, let box = Neighbors.bounds(members(of: id).compactMap { frames[$0] }) {
+            let rest = Dictionary(uniqueKeysWithValues: mates.compactMap { m in frames[m].map { (m, $0) } })
+            for (m, rect) in Neighbors.fit(rest, into: box) { frames[m] = rect }
+        }
         if var loaded = layout {
             loaded.slots = loaded.slots.filter { $0.value != id }
             layout = loaded
@@ -153,7 +164,9 @@ struct Workspace: Codable, Equatable {
         if zoomed == id { zoomed = nil; zoomRestore = [:] }
         zoomRestore[id] = nil
         groups = groups.map { $0.filter { $0 != id } }.filter { $0.count >= 2 }
-        if focused == id {
+        if focused == id, let mate = mates.last {
+            focused = mate
+        } else if focused == id {
             focused = index.flatMap { tiles.indices.contains($0 - 1) ? tiles[$0 - 1] : tiles.first } ?? tiles.last
         }
     }
@@ -167,6 +180,12 @@ struct Workspace: Codable, Equatable {
 
     func isGrouped(_ id: UUID) -> Bool {
         groups.contains { $0.contains(id) }
+    }
+
+    /// The tile a close takes from `id`'s group: the one that joined last
+    /// (a chat's canvas, a helper's chat). A tile alone closes itself.
+    func closesFirst(from id: UUID) -> UUID {
+        members(of: id).last ?? id
     }
 
     /// `Mod-g <dir>`: put `id` and `other` (and their groups) in one group.
