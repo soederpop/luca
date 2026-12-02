@@ -30,11 +30,11 @@ nodes:
       title: Luca
       # The scene types this out. A blank line starts a new paragraph.
       body: |
-        Luca is an AI Agent that builds anything from automations and workflows, to complete web and mobile applications.
+        Luca is an AI Agent that works on Projects for you.
 
-        Luca ships with a large collection of safe, trusted components, so you never need to download untrusted code from the internet. Each component comes with its own instruction manual designed to be easy to learn, for you and your agents. Luca also includes several recipes and suggested combinations that you can try right now.
+        A Project is just a folder on your hard drive, with simple, human readable and editable files in it (mostly markdown). Luca gives these projects superpowers, by building components to help you automatically move the project forward, safely, in a completely auditable way.
 
-        It works with any AI subscription provider you already have, and can even set up your own private AI cluster for you if you have the hardware or a Runpod account.
+        A Luca project can literally be anything in your life. It can fully connect to all computer systems you can and even use your computer for you. You are always in control.
     ask:
       prompt: Are you ready to set up your AI? Or jump right into the docs, or look at recipes?
       choices:
