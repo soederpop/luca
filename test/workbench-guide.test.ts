@@ -3,9 +3,12 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import { Guides, validateGuide, matchChoice, command, fill, guideIdOf, guideFolders, askText, pieces, guideCanvasSetup, holds, visibleChoices } from '../src/workbench/guide'
+import { Guides, validateGuide, matchChoice, command, fill, guideIdOf, guideFolders, askText, pieces, guideCanvasSetup, holds, visibleChoices, guideCanvasId, standaloneConversationId } from '../src/workbench/guide'
 import { NodeContainer } from '../src/node/container'
-import { findBinary, pickDefault, tailscaleFacts } from '../src/workbench/first-run'
+import { findBinary, pickDefault, tailscaleFacts, localModelAdvice, GOOD_LOCAL_MODEL } from '../src/workbench/first-run'
+import { welcomeScene, WELCOME_SCENE } from '../src/workbench/welcome-scene'
+import { endpointEntry, ENDPOINT_PRESETS } from '../src/commands/setup'
+import { CHAT_MODEL_SOURCES, DEFAULT_CHAT_MODEL } from '../src/node/features/llama-server'
 
 const LUCA_ROOT = join(import.meta.dir, '..')
 const CLI = join(LUCA_ROOT, 'src/cli/cli.ts')
@@ -91,6 +94,26 @@ nodes:
     end: true
 `
 
+const SOLO = `id: solo
+title: Solo
+start: hello
+standalone: true
+nodes:
+  hello:
+    scene: luca-welcome
+    say: Hi.
+    card:
+      body: Typed out.
+    ask:
+      prompt: Go on?
+      choices:
+        - label: Yes
+          next: bye
+  bye:
+    say: Bye.
+    end: true
+`
+
 const STUB_CLI = `export async function main(container: any) {
   const providers = container.feature('modelProviders')
   providers.registerLocal('stub', 'http://127.0.0.1:9/v1', 'stub-model')
@@ -106,6 +129,7 @@ function makeProject(): string {
 	mkdirSync(join(dir, 'guides'), { recursive: true })
 	writeFileSync(join(dir, 'guides', 'tour.yml'), TOUR)
 	writeFileSync(join(dir, 'guides', 'branchy.yml'), BRANCHY)
+	writeFileSync(join(dir, 'guides', 'solo.yml'), SOLO)
 	writeFileSync(join(dir, 'guides', 'first-time-user.yml'), readFileSync(join(LUCA_ROOT, 'apps/desktop/assistants/lucaArchitect/guides/first-time-user.yml'), 'utf8'))
 	writeFileSync(join(dir, 'guides', 'broken.yml'), 'id: broken\ntitle: Broken\nstart: nowhere\nnodes: {}\n')
 	writeFileSync(join(dir, 'luca.cli.ts'), STUB_CLI)
@@ -303,7 +327,16 @@ describe('guide helpers', () => {
 		expect([...seen].sort()).toEqual(Object.keys(guide.nodes).sort())
 		// Every terminal it opens is one the app's whitelist knows.
 		const runs = Object.values(guide.nodes).flatMap((n) => n.actions).map((a) => /[?&]run=([\w-]+)/.exec(a.open)?.[1]).filter(Boolean)
-		expect([...new Set(runs)].sort()).toEqual(['chat-model', 'claude', 'codex', 'tailscale'])
+		expect([...new Set(runs)].sort()).toEqual(['chat-model', 'chat-model-e4b', 'claude', 'codex', 'endpoint', 'tailscale'])
+		// It opens as one canvas with no chat: the welcome scene first, and it runs standalone.
+		expect(guide.standalone).toBe(true)
+		expect(guide.start).toBe('welcome')
+		expect(guide.nodes.welcome!.scene).toBe(WELCOME_SCENE)
+		expect(guide.nodes.welcome!.ask!.choices.map((c) => c.next)).toEqual(['looking', 'docs', 'recipes'])
+		// With no chat nothing can be said only in passing: a node with no card of its own never goes straight on,
+		// except the ones that only run a check.
+		const passing = Object.entries(guide.nodes).filter(([, n]) => n.next && !n.task && !n.card && n.say.trim()).map(([id]) => id)
+		expect(passing).toEqual([])
 		const swift = readFileSync(join(LUCA_ROOT, 'apps/desktop/Sources/Tiles/Terminal/TerminalContent.swift'), 'utf8')
 		for (const r of runs) expect(swift).toContain(`"${r}":`)
 	})
@@ -327,9 +360,46 @@ describe('guide helpers', () => {
 		expect(pickDefault({ codexLoggedIn: true, openaiKey: true })).toBe('codex')
 		expect(pickDefault({ openaiKey: true, anthropicKey: true })).toBe('openai')
 		expect(pickDefault({ anthropicKey: true, serverProvider: 'lmstudio-1234' })).toBe('anthropic')
+		// A hosted endpoint the user added (Cloudflare, OpenRouter) comes before a server that happens to run.
+		expect(pickDefault({ endpointProvider: 'cloudflare', serverProvider: 'lmstudio-1234', localReady: true })).toBe('cloudflare')
 		expect(pickDefault({ serverProvider: 'lmstudio-1234', localReady: true })).toBe('lmstudio-1234')
 		expect(pickDefault({ localReady: true })).toBe('local')
 		expect(pickDefault({})).toBeNull()
+	})
+
+	it('sizes the local model to the machine, and warns when only the small one fits', () => {
+		const good = localModelAdvice({ memoryGB: 32, appleSilicon: true, freeDiskGB: 200 })
+		expect(good.localTier).toBe('good')
+		expect(good.localModel).toBe(GOOD_LOCAL_MODEL)
+		expect(CHAT_MODEL_SOURCES[GOOD_LOCAL_MODEL]).toBeTruthy()
+		// A 16 GB Mac reports a little under 16.
+		expect(localModelAdvice({ memoryGB: 15.9, appleSilicon: true }).localTier).toBe('good')
+		const bare = localModelAdvice({ memoryGB: 8, appleSilicon: true, freeDiskGB: 200 })
+		expect(bare.localTier).toBe('bare')
+		expect(bare.localModel).toBe(DEFAULT_CHAT_MODEL)
+		expect(bare.localText).toContain('bare-bones')
+		// No Apple silicon: the small model at most, however much memory.
+		expect(localModelAdvice({ memoryGB: 64, appleSilicon: false }).localTier).toBe('bare')
+		const none = localModelAdvice({ memoryGB: 4, appleSilicon: true })
+		expect(none.localTier).toBe('none')
+		expect(none.localModel).toBe('')
+		expect(none.localText).toContain('4 GB of memory is too little')
+		// A full disk steps down: no room for the better model, then none at all.
+		expect(localModelAdvice({ memoryGB: 32, appleSilicon: true, freeDiskGB: 6 }).localTier).toBe('bare')
+		const full = localModelAdvice({ memoryGB: 32, appleSilicon: true, freeDiskGB: 3 })
+		expect(full.localTier).toBe('none')
+		expect(full.localText).toContain('only 3 GB of disk is free')
+	})
+
+	it('builds a provider entry for a hosted endpoint', () => {
+		expect(ENDPOINT_PRESETS[0]!.id).toBe('cloudflare')
+		const cf = endpointEntry({ id: 'cloudflare', baseURL: ENDPOINT_PRESETS[0]!.baseURL!, account: 'abc123', model: '@cf/zai-org/glm-4.7-flash', apiKey: ' tok ' })
+		expect(cf).toEqual({ id: 'cloudflare', entry: { baseURL: 'https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1', defaultModel: '@cf/zai-org/glm-4.7-flash', apiKey: 'tok' } })
+		expect(endpointEntry({ id: 'box', baseURL: 'http://box:8000/v1/', model: 'm' }).entry).toEqual({ baseURL: 'http://box:8000/v1', defaultModel: 'm' })
+		expect(() => endpointEntry({ id: 'cloudflare', baseURL: ENDPOINT_PRESETS[0]!.baseURL!, account: '', model: 'm' })).toThrow('account id')
+		expect(() => endpointEntry({ id: 'x', baseURL: 'not a url', model: 'm' })).toThrow('is not a URL')
+		expect(() => endpointEntry({ id: 'x', baseURL: 'https://a/v1', model: '' })).toThrow('model name')
+		expect(() => endpointEntry({ id: 'Bad Id', baseURL: 'https://a/v1', model: 'm' })).toThrow('provider id')
 	})
 
 	it('says where Tailscale stands: missing, signed out, stopped or running', () => {
@@ -374,14 +444,21 @@ describe('guide helpers', () => {
 		const name = 'guide:first-time-user'
 
 		// No Tailscale: the pitch, then the steps on a yes, then the end once it is connected.
-		const opened = await reply(() => guides.open(name, 'new'))
+		// It opens on the welcome; "Set up my AI" runs the check.
+		const begin = async () => {
+			const first = await reply(() => guides.open(name, 'new'))
+			expect(first.text).toContain('Are you ready to set up your AI?')
+			const checked = await reply(() => guides.send(name, first.body.conversationId, 'Set up my AI'))
+			return { text: checked.text, id: String(first.body.conversationId) }
+		}
+		const opened = await begin()
 		expect(opened.text).toContain('Luca is ready')
-		const id = opened.body.conversationId
+		const id = opened.id
 		const offer = await reply(() => guides.send(name, id, "I'm done"))
 		expect(offer.text).toContain('does not have **Tailscale**')
 		expect(offer.text).toContain('from your phone')
 		expect(offer.text).toContain('Want to install Tailscale?')
-		expect(offer.text).not.toContain('To learn Luca')
+		expect(offer.text).not.toContain("You're set")
 		const steps = await reply(() => guides.send(name, id, 'yes'))
 		expect(steps.text).toContain('Here are the steps')
 		expect(steps.text).toContain('Connected?')
@@ -389,34 +466,50 @@ describe('guide helpers', () => {
 		tailscale = tailscaleFacts({ installed: true, backendState: 'NeedsLogin' })
 		const again = await reply(() => guides.send(name, id, 'Done, check again'))
 		expect(again.text).toContain('installed, but not signed in')
-		expect(again.text).not.toContain('To learn Luca')
+		expect(again.text).not.toContain("You're set")
 		tailscale = tailscaleFacts({ installed: true, backendState: 'Running', dnsName: 'mac.tail1.ts.net.' })
 		const ready = await reply(() => guides.send(name, id, 'Done, check again'))
 		expect(ready.text).toContain('Tailscale is connected as mac.tail1.ts.net.')
 		expect(ready.text).toContain('luca serve --tailnet')
-		expect(ready.text).toContain('To learn Luca')
+		// It stops there, so a user with no chat tile reads it, then goes on to the end.
+		expect(ready.text).toContain('Ready to go on?')
+		const end = await reply(() => guides.send(name, id, 'Continue'))
+		expect(end.text).toContain("You're set")
 		expect((await guides.open(name, id)).body.guide.ended).toBe(true)
 
 		// A host that cannot check (an older luca) never claims Tailscale is missing.
 		guides.tasks.delete('tailscale-check')
-		const old = (await reply(() => guides.open(name, 'new'))).body.conversationId
+		const old = (await begin()).id
 		const skipped = await reply(() => guides.send(name, old, "I'm done"))
-		expect(skipped.text).toContain('To learn Luca')
+		expect(skipped.text).toContain("You're set")
 		expect(skipped.text).not.toContain('does not have **Tailscale**')
 		guides.tasks.set('tailscale-check', () => tailscale)
 
 		// A no goes straight to the end.
 		tailscale = tailscaleFacts({ installed: false })
-		const second = (await reply(() => guides.open(name, 'new'))).body.conversationId
+		const second = (await begin()).id
 		await reply(() => guides.send(name, second, "I'm done"))
 		const no = await reply(() => guides.send(name, second, 'not now'))
-		expect(no.text).toContain('To learn Luca')
+		expect(no.text).toContain("You're set")
 		expect(no.text).not.toContain('Here are the steps')
 		guides.closeAll()
 	})
 
 	it('builds a card renderer that is plain JavaScript', () => {
 		expect(() => new Function(guideCanvasSetup())).not.toThrow()
+	})
+
+	it('builds a welcome scene that is plain JavaScript and carries the website\'s container', () => {
+		const code = welcomeScene()
+		expect(() => new Function('card', 'emit', code)).not.toThrow()
+		// The same drawing as the website: its file is in the scene, not a copy.
+		expect(code).toContain(readFileSync(join(LUCA_ROOT, 'container-scene.js'), 'utf8'))
+		expect(code).toContain("emit('guide', { choice: i, label })")
+	})
+
+	it('names a guide\'s canvas and its canvas-only conversation', () => {
+		expect(guideCanvasId('first-time-user')).toBe('guide-first-time-user')
+		expect(standaloneConversationId('first-time-user')).toBe('canvas-first-time-user')
 	})
 })
 
@@ -507,6 +600,34 @@ describe('workbench guides', () => {
 		page.ws.close()
 	})
 
+	it('starts a standalone guide when its canvas links with no chat, and draws its scene', async () => {
+		const { ws, list } = await frames(wb)
+		const made = await (await api(wb).post('/canvases', { id: 'guide-solo', open: false })).json()
+		const key = new URL(made.canvas.url).searchParams.get('key')!
+		const page = await fakePage(wb, 'guide-solo', key)
+		// No chat asked: the page linking is what starts it, in the guide's one canvas conversation.
+		await until(() => list.some((f) => f.type === 'chat-done' && f.conversationId === 'canvas-solo'))
+		await until(() => page.got.some((m) => m.type === 'eval' && m.code.includes('lucaContainerScene')))
+		const scene = page.got.filter((m) => m.type === 'eval' && m.code.includes('lucaContainerScene')).pop()
+		expect(scene.code).toContain('const card = {')
+		expect(scene.code).toContain('Typed out.')
+		expect(scene.code).not.toContain('window.guide.show(')
+		// A button on the canvas answers it; the next node is a plain card.
+		list.length = 0
+		page.press({ choice: 0, label: 'Yes' })
+		await until(() => list.some((f) => f.type === 'chat-done' && f.conversationId === 'canvas-solo'))
+		expect(list.find((f) => f.type === 'chat-done').text).toContain('Bye.')
+		await until(() => page.got.some((m) => m.type === 'eval' && m.code.includes('window.guide.show') && m.code.includes('Bye.')))
+		// A guide that is not standalone stays quiet until a chat opens it.
+		const quiet = await (await api(wb).post('/canvases', { id: 'guide-branchy', open: false })).json()
+		const other = await fakePage(wb, 'guide-branchy', new URL(quiet.canvas.url).searchParams.get('key')!)
+		await Bun.sleep(300)
+		expect(other.got.some((m) => m.type === 'eval')).toBe(false)
+		ws.close()
+		page.ws.close()
+		other.ws.close()
+	})
+
 	it('explains itself on a miss and at the end, and starts over', async () => {
 		const { ws, list } = await frames(wb)
 		await api(wb).post('/chat/send', { assistant: 'guide:tour', conversationId, text: 'hello?' })
@@ -562,10 +683,15 @@ describe('workbench guides', () => {
 		const opened = await (await api(wb).post('/chat/open', { assistant: 'guide:first-time-user', conversationId: 'new' })).json()
 		expect(opened.ok).toBe(true)
 		await until(() => list.some((f) => f.type === 'chat-done' && f.conversationId === opened.conversationId), 40_000)
+		expect(list.find((f) => f.type === 'chat-done' && f.conversationId === opened.conversationId).text).toContain('Are you ready to set up your AI?')
+		list.length = 0
+		await api(wb).post('/chat/send', { assistant: 'guide:first-time-user', conversationId: opened.conversationId, text: 'Set up my AI' })
+		await until(() => list.some((f) => f.type === 'chat-done' && f.conversationId === opened.conversationId), 40_000)
 		const done = list.find((f) => f.type === 'chat-done' && f.conversationId === opened.conversationId)
 		expect(done.text).toContain('Here is what I found')
 		expect(done.text).toContain('**Claude Code**')
 		expect(done.text).toContain('**Model server**')
+		expect(done.text).toContain('**Hosted endpoint**')
 		expect(done.text).not.toContain('failed:')
 		ws.close()
 	}, 60_000)

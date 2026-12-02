@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { providersDestinations, mergeProviderConfig } from '../commands/setup.js'
 import { resolveModelPath, DEFAULT_LOCAL_MODEL } from '../node/features/semantic-search.js'
-import { installedBinaryPath, chatModelPath, DEFAULT_CHAT_MODEL, CHAT_MODEL_SOURCES } from '../node/features/llama-server.js'
+import { installedBinaryPath, chatModelPath, resolvedChatModel, CHAT_MODEL_SOURCES } from '../node/features/llama-server.js'
 import { hasDescribeEmbeddings } from '../describe-search.js'
 import { ComputerUse, type ComputerUseView } from './computer-use.js'
 
@@ -188,14 +188,15 @@ export class AiEnvironment {
 	private local(): AiCheck[] {
 		const binary = installedBinaryPath() !== null
 		const embed = existsSync(resolveModelPath(DEFAULT_LOCAL_MODEL))
-		const chat = existsSync(chatModelPath(DEFAULT_CHAT_MODEL))
-		const size = (CHAT_MODEL_SOURCES as any)[DEFAULT_CHAT_MODEL]?.approxSize
+		const chatModel = resolvedChatModel()
+		const chat = existsSync(chatModelPath(chatModel))
+		const size = (CHAT_MODEL_SOURCES as any)[chatModel]?.approxSize
 		let index = false
 		try { index = hasDescribeEmbeddings() } catch {}
 		return [
 			{ id: 'binary', label: 'llama-server', ok: binary, detail: binary ? 'installed: runs local models' : 'not installed', fix: binary ? null : 'luca setup --skip-models' },
 			{ id: 'embeddings', label: 'Embedding model', ok: embed, detail: embed ? `${DEFAULT_LOCAL_MODEL}: semantic search works offline` : `${DEFAULT_LOCAL_MODEL} is not downloaded`, fix: embed ? null : 'luca setup --local-embeddings' },
-			{ id: 'chat', label: 'Local chat model', ok: chat, detail: chat ? `${DEFAULT_CHAT_MODEL}: the "local" provider works` : `${DEFAULT_CHAT_MODEL} is not downloaded${size ? ` (${size})` : ''}`, fix: chat ? null : 'luca setup --chat-model' },
+			{ id: 'chat', label: 'Local chat model', ok: chat, detail: chat ? `${chatModel}: the "local" provider works` : `${chatModel} is not downloaded${size ? ` (${size})` : ''}`, fix: chat ? null : 'luca setup --chat-model' },
 			{ id: 'describe', label: 'Docs search index', ok: index, detail: index ? 'built: luca describe can search by meaning' : 'not built', fix: index ? null : 'luca setup --yes' },
 		]
 	}
@@ -274,7 +275,7 @@ export class AiEnvironment {
 			} else if (server) {
 				status = 'ready'; statusText = `answers with ${server.models.length} model${server.models.length === 1 ? '' : 's'}`
 			} else if (p.id === 'local') {
-				const ok = installedBinaryPath() !== null && existsSync(chatModelPath(DEFAULT_CHAT_MODEL))
+				const ok = installedBinaryPath() !== null && existsSync(chatModelPath(resolvedChatModel()))
 				status = ok ? 'ready' : 'no server'; statusText = ok ? 'local model installed' : 'needs luca setup --chat-model'
 			} else if (!p.baseURL) {
 				status = 'no server'; statusText = 'no base URL'

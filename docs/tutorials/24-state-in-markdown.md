@@ -69,7 +69,7 @@ That `Goal` has exactly **one** frontmatter field (`horizon` — a label you'd f
 
 Here's what makes sections better than "just parse the frontmatter" — a section can be *read by a human as prose and by the machine as structured data at the same time.*
 
-The agentic-loop's `Project` model has a section called **Execution** that authors write as an ordinary bulleted list of links to plans:
+A task runner's `Project` model has a section called **Execution** that authors write as an ordinary bulleted list of links to plans:
 
 ```markdown
 ## Execution
@@ -94,11 +94,11 @@ computed: {
 
 The human edits a to-do list; the machine reads a parallel/sequential DAG. Encode that same information in frontmatter and you'd have an unreadable nested YAML array that no one wants to maintain — and you'd *still* have to write prose explaining it. The section gives you both, with one source of truth.
 
-The same trick powers scheduled work: the agentic-loop's `Play` and `Task` models extract a run-condition from `code[lang=ts]` blocks under a **Conditions** heading — executable logic living in the body, not a frontmatter string.
+The same trick powers scheduled work: a task runner's `Play` and `Task` models extract a run-condition from `code[lang=ts]` blocks under a **Conditions** heading — executable logic living in the body, not a frontmatter string.
 
 ## What it looks like in practice
 
-A real, completed project document from the agentic-loop:
+A completed project document from such a task runner:
 
 ```markdown
 ---
@@ -111,7 +111,7 @@ goal: user-experience-improvements
 ## Overview
 
 Build a new core service that watches shared file systems for changes and
-turns those changes into structured events the Agentic Loop can react to.
+turns those changes into structured events the runner can react to.
 ...
 
 ## Success Criteria
@@ -170,7 +170,7 @@ async function updateSection(doc, heading, md) {
 }
 ```
 
-This is exactly how the agentic-loop's pipeline runs: **cheap `status` flips in frontmatter route the work** (`spark → exploring → ready → promoted`), while **agents accrete substance into the body sections** (research into "Findings", conclusions into "Synthesis"). The index card moves an item through the workflow; the prose is where the value accumulates.
+This is exactly how a task runner's pipeline runs: **cheap `status` flips in frontmatter route the work** (`spark → exploring → ready → promoted`), while **agents accrete substance into the body sections** (research into "Findings", conclusions into "Synthesis"). The index card moves an item through the workflow; the prose is where the value accumulates.
 
 ## When frontmatter *is* the right drawer
 

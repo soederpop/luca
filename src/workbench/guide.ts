@@ -61,6 +61,7 @@ const nodeSchema = z.object({
 		kicker: z.string().optional().describe('A small label over the title'),
 	}).optional().describe('What the canvas shows. Without it the card is made from `say`.'),
 	canvas: z.string().optional().describe('JavaScript to run in the canvas page after the card is drawn (custom visuals)'),
+	scene: z.string().optional().describe('A host scene that draws this node in place of the plain card (`luca-welcome`). Only scenes the host registers draw; with none, the plain card does.'),
 	actions: z.array(actionSchema).default([]).describe('Buttons on the card that open tiles'),
 	ask: askSchema.optional(),
 	when: z.array(whenSchema).default([]).describe('Checked after `say`: the first that holds goes to its node in the same turn. None holds: the node asks, goes on or ends as usual.'),
@@ -74,6 +75,7 @@ export const guideSchema = z.object({
 	description: z.string().default(''),
 	start: z.string().min(1),
 	canvas: z.boolean().default(true).describe('Draw cards on a canvas beside the chat'),
+	standalone: z.boolean().default(false).describe('The guide also runs on its canvas alone: opening the canvas `guide-<id>` with no chat starts it, and its buttons are the only input'),
 	nodes: z.record(z.string(), nodeSchema),
 })
 
@@ -138,6 +140,16 @@ export function visibleChoices(ask: NonNullable<GuideNode['ask']>, vars: Record<
 
 /** A host task: gets the guide's variables, returns variables to set. */
 export type GuideTask = (vars: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>
+
+/** The canvas of a guide: `guide-<id>`. Pure. */
+export function guideCanvasId(id: string): string {
+	return `guide-${id}`.slice(0, 48)
+}
+
+/** The one conversation of a guide that runs on its canvas with no chat. Pure. */
+export function standaloneConversationId(id: string): string {
+	return `canvas-${id}`
+}
 
 /** `{{name}}` → vars.name; unknown names stay as typed. Pure. */
 export function fill(text: string, vars: Record<string, unknown>): string {
@@ -395,6 +407,16 @@ export class Guides {
 	private delayMs: number
 	/** Host code a node's `task` names. Nothing else runs: a guide file cannot name a shell command. */
 	tasks = new Map<string, GuideTask>()
+	/**
+	 * Page code a node's `scene` names. It runs in the canvas with `card` (the
+	 * node's card: title, body, prompt, choices, actions) and `window.guide` in
+	 * scope, and draws the node its own way. Like tasks, a guide file can only
+	 * name one.
+	 */
+	scenes = new Map<string, string>()
+	/** Which conversation draws on a canvas now: the last one that drew. Its buttons answer that one. */
+	private owners = new Map<string, string>()
+	private freshened = new Set<string>()
 	/** Draws on canvases; set by the host. */
 	canvases?: {
 		create(input: { id?: string; title?: string; open?: boolean }): { status: number; body: any }
@@ -605,7 +627,7 @@ export class Guides {
 
 	/** A button on the card: the same as typing its label. */
 	private async fromCanvas(canvasId: string, data: any) {
-		const s = [...this.sessions.values()].find((x) => x.canvasId === canvasId)
+		const s = this.ownerOf(canvasId)
 		if (!s || s.live) return
 		const guide = this.find(s.state.guide)
 		if (!guide) return
@@ -761,7 +783,7 @@ export class Guides {
 	private async ensureCanvas(s: Session, guide: Guide) {
 		if (!guide.canvas || !this.canvases) return
 		if (s.canvasId) return
-		const id = `guide-${guide.id}`.slice(0, 48)
+		const id = guideCanvasId(guide.id)
 		const made = this.canvases.create({ id, title: guide.title })
 		if (made.status !== 200) return
 		s.canvasId = id
@@ -792,18 +814,47 @@ export class Guides {
 		}
 		const setup = await this.canvases.eval(s.canvasId, guideCanvasSetup(), { keep: false, timeoutMs: 15_000 })
 		if (!setup?.ok) { console.error(`[workbench] guide ${guide.id}: could not set the canvas up: ${setup?.error}`); return }
-		const shown = await this.canvases.eval(s.canvasId, `window.guide.show(${JSON.stringify(card)}); return true`, { keep: false, timeoutMs: 15_000 })
-		if (!shown?.ok) console.error(`[workbench] guide ${guide.id}: could not draw the card: ${shown?.error}`)
+		this.owners.set(s.canvasId, s.conversationId)
+		const scene = node.scene ? this.scenes.get(node.scene) : undefined
+		const draw = scene ? `const card = ${JSON.stringify(card)};\n${scene}\nreturn true` : `window.guide.show(${JSON.stringify(card)}); return true`
+		const shown = await this.canvases.eval(s.canvasId, draw, { keep: false, timeoutMs: 15_000 })
+		if (!shown?.ok) console.error(`[workbench] guide ${guide.id}: could not draw the ${scene ? `scene ${node.scene}` : 'card'}: ${shown?.error}`)
 		if (node.canvas) {
 			const answer = await this.canvases.eval(s.canvasId, fill(node.canvas, vars), { keep: false, timeoutMs: 15_000 })
 			if (!answer?.ok) console.error(`[workbench] guide ${guide.id}/${s.state.node}: canvas code failed: ${answer?.error}`)
 		}
 	}
 
+	/** The session whose card is on this canvas: the last that drew, else any that has it. */
+	private ownerOf(canvasId: string): Session | undefined {
+		const owner = this.owners.get(canvasId)
+		const s = owner ? this.sessions.get(owner) : undefined
+		if (s && s.canvasId === canvasId) return s
+		return [...this.sessions.values()].find((x) => x.canvasId === canvasId)
+	}
+
+	/**
+	 * A canvas page linked that no session draws on. When it is the canvas of
+	 * a `standalone` guide, the guide starts (or goes on where it stopped) in
+	 * its one canvas conversation, so the canvas works with no chat tile.
+	 */
+	private async startStandalone(canvasId: string) {
+		const guide = [...this.scan().guides.values()].find((g) => g.standalone && g.canvas && guideCanvasId(g.id) === canvasId)
+		if (!guide) return
+		const conversationId = standaloneConversationId(guide.id)
+		// LUCA_GUIDE_FRESH (Luca Desktop replaying its first launch): from the top, once per host.
+		if (process.env.LUCA_GUIDE_FRESH && !this.freshened.has(guide.id)) {
+			this.freshened.add(guide.id)
+			try { await this.cache.rm(this.storeKey(conversationId)) } catch {}
+		}
+		await this.open(GUIDE_PREFIX + guide.id, conversationId)
+	}
+
 	/** The page loaded again (a reload, a restart): the current card goes back on. */
 	private async redraw(canvasId: string) {
-		const s = [...this.sessions.values()].find((x) => x.canvasId === canvasId)
-		if (!s || s.live) return
+		const s = this.ownerOf(canvasId)
+		if (!s) { await this.startStandalone(canvasId); return }
+		if (s.live) return
 		const guide = this.find(s.state.guide)
 		const node = guide?.nodes[s.state.node]
 		if (guide && node) await this.drawCard(s, guide, node)

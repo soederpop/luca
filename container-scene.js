@@ -1,6 +1,9 @@
-/* Scroll-linked isometric architecture. No rendering library or remote assets. */
+/* Scroll-linked isometric architecture. No rendering library or remote assets.
+   Luca Desktop's welcome canvas runs this same file with no chapters on the
+   page: it builds the scene and drives draw() by time (window.lucaContainerScene). */
 ;(() => {
   const svg = document.getElementById('container-scene')
+  if (!svg) return
   const chapters = [...document.querySelectorAll('[data-chapter]')]
   const links = [...document.querySelectorAll('.chapter-nav a')]
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -347,13 +350,19 @@
     }
     if (stage !== activeIndex) {
       activeIndex = stage
-      document.getElementById('scene-description').textContent =
+      // The caption nodes are the website's; an embedding page may have none.
+      const caption = (id, text) => {
+        const node = document.getElementById(id)
+        if (node) node.textContent = text
+      }
+      caption(
+        'scene-description',
         `${layers[stage].name}: ${layers[stage].items.join(', ')}. ` +
-        `One container with ${layers.length} layers: ${layers.map((layer) => layer.label.toLowerCase()).join(', ')}.`
-      document.getElementById('scene-category').textContent = layers[stage].name
-      document.getElementById('scene-position').textContent =
-        `${pad(stage + 1)} / ${pad(layers.length)}`
-      document.getElementById('scene-features').textContent = layers[stage].items.join(' · ')
+          `One container with ${layers.length} layers: ${layers.map((layer) => layer.label.toLowerCase()).join(', ')}.`,
+      )
+      caption('scene-category', layers[stage].name)
+      caption('scene-position', `${pad(stage + 1)} / ${pad(layers.length)}`)
+      caption('scene-features', layers[stage].items.join(' · '))
       links.forEach((link, index) => {
         if (index === stage) link.setAttribute('aria-current', 'step')
         else link.removeAttribute('aria-current')
@@ -400,13 +409,23 @@
     renderedProgress = NaN
     schedule()
   }
+  buildScene()
+  window.lucaContainerScene = {
+    layers,
+    pitch,
+    draw,
+    parts: () => parts,
+    lid: () => lid,
+    labels: () => labels,
+  }
+  // No chapters: another page embeds the scene and moves it itself.
+  if (!chapters.length) return
   window.addEventListener('scroll', schedule, { passive: true })
   window.addEventListener('resize', resize)
   reduceMotion.addEventListener('change', resize)
   mobile.addEventListener('change', resize)
   window.addEventListener('pageshow', resize)
   if (document.fonts) document.fonts.ready.then(resize)
-  buildScene()
   measure()
   frame()
 })()

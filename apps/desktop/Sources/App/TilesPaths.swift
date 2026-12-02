@@ -17,6 +17,11 @@ enum TilesPaths {
     static var state: URL { root.appendingPathComponent("state.json") }
     static var layouts: URL { root.appendingPathComponent("layouts", isDirectory: true) }
     static func layout(_ name: String) -> URL { layouts.appendingPathComponent("\(name).yml") }
+    /// A file a person makes by hand to see the first launch again: while it
+    /// exists every launch starts at the welcome, and nothing saved is read,
+    /// written or deleted. Remove the file to get the saved layout back.
+    static var firstTimeUser: URL { root.appendingPathComponent("first-time-user") }
+    static var replaysFirstLaunch: Bool { FileManager.default.fileExists(atPath: firstTimeUser.path) }
     static var log: URL { root.appendingPathComponent("logs/luca-desktop.log") }
 
     static func ensureRoot() {

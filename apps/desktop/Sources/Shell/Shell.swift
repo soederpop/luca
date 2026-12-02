@@ -19,6 +19,8 @@ final class Shell: ObservableObject {
     @Published private(set) var mode: InputMode = .normal
     /// The keys view. On at first launch; the choice is saved.
     @Published private(set) var keysView = true
+    /// This launch replays the first one (`TilesPaths.replaysFirstLaunch`): state.json is not written.
+    private(set) var replayingFirstLaunch = false
     @Published private(set) var pendingDisplay = ""
     @Published private(set) var lastKey: LastKey?
     /// A short note in the status line (an error, "next tile opens right").
@@ -77,9 +79,10 @@ final class Shell: ObservableObject {
     /// Open a tile for an address. Returns its id, or nil for an unknown kind.
     /// `near` opens it beside that tile (on that tile's workspace), and
     /// `group` puts the two in one group. `onTop` puts a grouped tile above
-    /// a tall `near` instead of below it (a canvas over its chat).
+    /// a tall `near` instead of below it (a canvas over its chat). `frame`
+    /// places a tile that opens alone (the welcome canvas).
     @discardableResult
-    func open(_ uri: TileURI, workspace index: Int? = nil, focus: Bool = true, near: UUID? = nil, group: Bool = false, onTop: Bool = false) -> UUID? {
+    func open(_ uri: TileURI, workspace index: Int? = nil, focus: Bool = true, near: UUID? = nil, group: Bool = false, onTop: Bool = false, frame given: CGRect? = nil) -> UUID? {
         guard let content = makeContent(uri) else {
             flash("No tile '\(uri.kind)' in Luca Desktop")
             return nil
@@ -87,7 +90,7 @@ final class Shell: ObservableObject {
         let tile = Tile(id: UUID(), content: content)
         let nearWs = near.flatMap { workspaceIndex(of: $0) }
         let ws = nearWs ?? index ?? current
-        var frame = newTileFrame(in: ws)
+        var frame = given ?? newTileFrame(in: ws)
         // A grouped companion (a chat about the tile, its console) takes half
         // of the tile's own space in a free workspace: right of a wide tile,
         // below a tall one. The tile keeps the other half.
@@ -1179,7 +1182,7 @@ final class Shell: ObservableObject {
         case "projects": openOrFocus(TileURI.app("projects"))
         case "portfolio": openPortfolioChat()
         case "first-time-user", "welcome":
-            _ = open(PortfolioProject.firstTimeUser, near: focusedId)
+            openOrFocus(PortfolioProject.firstTimeUser)
         case "file", "f":
             withProject("a file of which project") { [weak self] project in
                 if rest.isEmpty { self?.pickFile(in: project) } else { self?.openOrFocus(FileContent.address(project: project, path: rest)) }
@@ -1288,6 +1291,8 @@ final class Shell: ObservableObject {
 
     func saveNow() {
         saveTask?.cancel()
+        // A replayed first launch leaves the saved layout as it was.
+        guard !replayingFirstLaunch else { return }
         let saved = SavedState(
             current: current,
             keysView: keysView,
@@ -1299,14 +1304,19 @@ final class Shell: ObservableObject {
     }
 
     func restore() {
-        guard let saved = StateStore.load() else {
-            // First launch: keys view on, the projects tile, which says how
-            // to open a project, and beside it the first-time-user guide,
-            // which gets the new user to a working model.
-            keysView = true
-            let projects = open(TileURI.app("projects"))
-            if PortfolioProject.welcomesOnFirstLaunch(environment: ProcessInfo.processInfo.environment) {
-                _ = open(PortfolioProject.firstTimeUser, near: projects)
+        // `~/.luca/desktop/first-time-user` exists: show the first launch again (for trying it out).
+        replayingFirstLaunch = TilesPaths.replaysFirstLaunch
+        guard !replayingFirstLaunch, let saved = StateStore.load() else {
+            // First launch: one canvas in the middle of the screen, the
+            // welcome, which gets the new user to a working model. Nothing
+            // else: no projects tile, no keys panel (`?` shows it). A check
+            // run (no welcome) gets the projects tile and the keys view.
+            if replayingFirstLaunch || PortfolioProject.welcomesOnFirstLaunch(environment: ProcessInfo.processInfo.environment) {
+                keysView = false
+                open(PortfolioProject.firstTimeUser, frame: PortfolioProject.welcomeFrame(in: Self.primaryArea))
+            } else {
+                keysView = true
+                open(TileURI.app("projects"))
             }
             return
         }

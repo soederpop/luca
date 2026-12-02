@@ -15,6 +15,7 @@ import { ServerControl } from './servers.js'
 import { ChatServiceControl } from './chat-services.js'
 import { AiEnvironment } from './ai.js'
 import { FirstRun } from './first-run.js'
+import { WELCOME_SCENE, welcomeScene } from './welcome-scene.js'
 import { CommandRuns, buildArgs } from './runs.js'
 import { runTools, mergeTools } from './run-tools.js'
 import { OriginIndex } from './origins.js'
@@ -30,9 +31,6 @@ import { fileView, saveFile, listFiles } from './files.js'
 import { ToolIndex, plainParams } from './tools.js'
 import { CanvasHost } from './canvas.js'
 import { Guides } from './guide.js'
-// A side-effect import too: the module registers the `manuals` and `manualSession` features.
-import './manual.js'
-import type { Manuals } from './manual.js'
 import { AssistantEditor } from './assistant-editor.js'
 import { helperSourceView, saveHelperSource } from './helper-source.js'
 import { helperBrief } from './helper-brief.js'
@@ -217,16 +215,8 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	guides.attach(canvases)
 	// The first-time-user guide checks this Mac for a way to reach a model and picks the default.
 	for (const [name, task] of Object.entries(new FirstRun(container, ai).tasks())) guides.tasks.set(name, task)
+	guides.scenes.set(WELCOME_SCENE, welcomeScene())
 	chats.extraAssistants = (firstSlot) => guides.entries(firstSlot)
-	// Manuals: each one is an assistant named `manual:<id>` that holds the booklet and hands each step to the architect.
-	const manuals = container.feature('manuals') as Manuals
-	manuals.watchCanvases()
-	await manuals.refresh().catch((err: any) => console.error(`[workbench] could not read the manuals: ${err?.message}`))
-	chats.sessionTools = (assistant, conversationId) => manuals.toolsFor(assistant, conversationId) as any
-	// The build button on the booklet is a message in its chat.
-	manuals.on('buildRequested', (ask) => { void chats.send(ask.assistant, ask.conversation, ask.text).catch(() => {}) })
-	// The architect a manual starts is not a chat of its own: give it the run tools a chat would have.
-	manuals.on('architectStarted', (architect, where) => { try { architect.use(runToolsFor(where.conversation)) } catch {} })
 	// The assistant editor: one assistant's folder for the editor tile, and the brief and tools of a chat about an assistant.
 	const editor = new AssistantEditor(container, {
 		manager: () => chats.manager(),
@@ -703,21 +693,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 
 		// --- Assistants and chat ---
 		if (method === 'GET' && path === '/assistants') {
-			await manuals.refresh().catch(() => {})
-			const view = await chats.assistantsView()
-			manuals.decorate(view.assistants)
-			return sendJson(res, 200, view)
-		}
-		// The manuals, and where each conversation's build is.
-		if (method === 'GET' && path === '/manuals') {
-			await manuals.refresh().catch(() => {})
-			return sendJson(res, 200, { manuals: manuals.list(), errors: manuals.errors, folders: manuals.folders() })
-		}
-		if (method === 'GET' && seg[0] === 'manuals' && seg.length === 2) {
-			const manual = manuals.find(seg[1]!)
-			if (!manual) return sendJson(res, 404, { error: `no manual ${seg[1]}` })
-			const conversationId = url.searchParams.get('conversationId') || ''
-			return sendJson(res, 200, { manual, assistant: `manual:${manual.id}`, ...(conversationId ? { place: await manuals.session(manual.id, conversationId).manualStatus() } : {}) })
+			return sendJson(res, 200, await chats.assistantsView())
 		}
 
 		// The assistant editor: `/assistant/<name>`, its files, pure edits, copy and rollback.
@@ -782,9 +758,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 				const answer = await chats.send(assistant, conversationId, typeof body?.text === 'string' ? body.text : '')
 				return sendJson(res, answer.status, answer.body)
 			}
-			// A manual's step runs in the architect, not in the chat's own assistant: stop that too.
-			const stoppedStep = manuals.stop(assistant, conversationId)
-			return sendJson(res, 200, { ok: true, stopped: chats.stop(assistant, conversationId) || stoppedStep })
+			return sendJson(res, 200, { ok: true, stopped: chats.stop(assistant, conversationId) })
 		}
 
 		// Computer use for one conversation: its own cua-driver, on or off.

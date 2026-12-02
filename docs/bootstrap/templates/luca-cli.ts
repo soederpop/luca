@@ -40,18 +40,18 @@ export async function main(container: any) {
   // llama.cpp, a LAN GPU box) are easiest to declare in YAML — no code needed:
   //   ~/.luca/model-providers.yml        (this machine, every project)
   //   assistants/options.yml  providers:  (this project only)
-  // e.g.  chief: http://chief:1234/v1   or   writer: chief/gemma4
+  // e.g.  gpu-box: http://gpu-box:1234/v1   or   writer: gpu-box/gemma4
   // → luca describe modelProviders
   //
   // Or register them here in code, then reference them by id from any
-  // assistant's CORE.md frontmatter:  provider: chief
+  // assistant's CORE.md frontmatter:  provider: gpu-box
   // registerLocal defaults to the openai-chat-completions dialect and no auth —
   // you just give it a base URL and a default model. For a server that needs a
   // key, pass { apiKeyEnv: 'MY_KEY' } (read from the environment at call time).
   // → luca describe modelProviders.registerLocal
   //
   // const models = container.feature('modelProviders')
-  // models.registerLocal('chief', 'http://chief:1234/v1', 'qwen2.5-32b')
+  // models.registerLocal('gpu-box', 'http://gpu-box:1234/v1', 'qwen2.5-32b')
   // models.registerLocal('dgx',   'http://192.168.1.50:8000/v1', 'llama-3.3-70b')
 
   // 2) Extra skill locations ──────────────────────────────────────────────────
@@ -81,7 +81,7 @@ export async function main(container: any) {
   // container.start() before relying on the plugin's helpers. You can also load
   // plugins without editing this file via the LUCA_PLUGINS=name1,name2 env var.
   //
-  // container.use('agentic-loop')  // resolves ~/.luca/plugins/agentic-loop
+  // container.use('my-plugin')  // resolves ~/.luca/plugins/my-plugin
   // container.use(container.paths.resolve(container.os.homedir, 'dev', 'my-plugin'))
   // await container.start()
 }

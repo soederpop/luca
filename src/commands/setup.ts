@@ -7,7 +7,7 @@ import { lucaHome } from '../setup/paths.js'
 import type { DiscoveredModelServer, ModelProviderConfigSuggestion } from '../agi/features/model-providers'
 import { writeProjectTypes, TYPES_DIR } from '../setup/write-types.js'
 import { resolveModelPath, DEFAULT_LOCAL_MODEL } from '../node/features/semantic-search.js'
-import { installedBinaryPath, chatModelPath, DEFAULT_CHAT_MODEL, CHAT_MODEL_SOURCES, resolvedReleaseTag } from '../node/features/llama-server.js'
+import { installedBinaryPath, chatModelPath, DEFAULT_CHAT_MODEL, CHAT_MODEL_SOURCES, resolvedReleaseTag, resolvedChatModel, saveChatModel } from '../node/features/llama-server.js'
 import { hasDescribeEmbeddings, buildDescribeEmbeddings } from '../describe-search.js'
 import { installBundledAssistants, describeInstall } from '../bootstrap/install-assistants.js'
 
@@ -21,6 +21,8 @@ export const argsSchema = CommandOptionsSchema.extend({
 	yes: z.boolean().default(false).describe('Non-interactive: llama-server binary + embedding model + describe index + project types (the chat model needs --chat-model, it is a multi-GB download)'),
 	'local-embeddings': z.boolean().default(false).describe('Download the llama-server binary and the local embedding model weights'),
 	'chat-model': z.boolean().default(false).describe(`Download the llama-server binary and the local chat model (${DEFAULT_CHAT_MODEL}, ${CHAT_MODEL_SOURCES[DEFAULT_CHAT_MODEL]?.approxSize})`),
+	'chat-model-name': z.string().optional().describe(`Which local chat model this machine uses, kept in ~/.luca/store/local-model.json, then downloaded as --chat-model does. One of: ${Object.keys(CHAT_MODEL_SOURCES).join(', ')}`),
+	endpoint: z.boolean().default(false).describe('Add a hosted OpenAI-compatible endpoint as a provider: Cloudflare Workers AI (free daily allowance), OpenRouter, or any base URL. Asks for the key and writes ~/.luca/model-providers.yml'),
 	'skip-models': z.boolean().default(false).describe('Install the llama-server binary and write project types, but skip all model weight downloads'),
 	types: z.boolean().default(false).describe('Only write TypeScript declarations + tsconfig.json into the current project'),
 	providers: z.boolean().default(false).describe('Scan for running OpenAI-compatible servers (localhost + tailscale) and offer to write ~/.luca/model-providers.yml or assistants/options.yml'),
@@ -47,7 +49,7 @@ async function scanState(container: NodeContainer, fs: any): Promise<SetupState>
 	const home = lucaHome()
 	const projectRoot = container.paths.resolve('.')
 	const embedWeightsPath = resolveModelPath(DEFAULT_LOCAL_MODEL)
-	const chatModel = DEFAULT_CHAT_MODEL
+	const chatModel = resolvedChatModel()
 	return {
 		home,
 		releaseTag: resolvedReleaseTag(),
@@ -458,12 +460,166 @@ async function setupProviders(
 }
 
 
+// ── `luca setup --endpoint` ─────────────────────────────────────────────────
+
+/** A hosted OpenAI-compatible service `luca setup --endpoint` knows how to add. */
+export interface EndpointPreset {
+	id: string
+	label: string
+	/** The base URL, with `{account}` where the service wants an account id. */
+	baseURL?: string
+	defaultModel?: string
+	/** Where a person makes the key. */
+	keyURL?: string
+	note?: string
+}
+
+/**
+ * The services the wizard offers, cheapest first. Cloudflare Workers AI has a
+ * daily allowance that needs no payment card, so it is the one to start with.
+ */
+export const ENDPOINT_PRESETS: EndpointPreset[] = [
+	{
+		id: 'cloudflare',
+		label: 'Cloudflare Workers AI (free daily allowance, no card)',
+		baseURL: 'https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1',
+		defaultModel: '@cf/zai-org/glm-4.7-flash',
+		keyURL: 'https://dash.cloudflare.com/?to=/:account/ai/workers-ai',
+		note: 'In the dashboard: Workers AI, then "Use REST API". Copy the Account ID and create a Workers AI API token.',
+	},
+	{
+		id: 'openrouter',
+		label: 'OpenRouter (one key, many models)',
+		baseURL: 'https://openrouter.ai/api/v1',
+		defaultModel: 'openrouter/auto',
+		keyURL: 'https://openrouter.ai/keys',
+	},
+	{ id: 'endpoint', label: 'Another OpenAI-compatible endpoint' },
+]
+
+/**
+ * The provider entry for `~/.luca/model-providers.yml` from the wizard's
+ * answers. Throws with one line when an answer is missing or not a URL. Pure.
+ */
+export function endpointEntry(answers: { id: string; baseURL: string; account?: string; model: string; apiKey?: string }): { id: string; entry: Record<string, string> } {
+	const id = String(answers.id || '').trim()
+	if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(id)) throw new Error('A provider id is lowercase letters, digits and dashes')
+	let baseURL = String(answers.baseURL || '').trim().replace(/\/+$/, '')
+	if (baseURL.includes('{account}')) {
+		const account = String(answers.account || '').trim()
+		if (!/^[\w-]+$/.test(account)) throw new Error('The account id is letters and digits')
+		baseURL = baseURL.replace('{account}', account)
+	}
+	try {
+		const url = new URL(baseURL)
+		if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('not http')
+	} catch {
+		throw new Error(`"${baseURL}" is not a URL. It looks like https://host/v1`)
+	}
+	const model = String(answers.model || '').trim()
+	if (!model) throw new Error('A model name is needed')
+	const apiKey = String(answers.apiKey || '').trim()
+	return { id, entry: { baseURL, defaultModel: model, ...(apiKey ? { apiKey } : {}) } }
+}
+
+/** One tiny chat completion, so a wrong key or model shows now and not in the first chat. */
+async function tryEndpoint(entry: Record<string, string>): Promise<string | null> {
+	try {
+		const res = await fetch(`${entry.baseURL}/chat/completions`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', ...(entry.apiKey ? { authorization: `Bearer ${entry.apiKey}` } : {}) },
+			body: JSON.stringify({ model: entry.defaultModel, messages: [{ role: 'user', content: 'Say ok.' }], max_tokens: 8 }),
+			signal: AbortSignal.timeout(30_000),
+		})
+		if (res.ok) return null
+		const text = (await res.text()).replace(/\s+/g, ' ').slice(0, 240)
+		return `${res.status} ${res.statusText}${text ? `: ${text}` : ''}`
+	} catch (err: any) {
+		return String(err?.message ?? err)
+	}
+}
+
+/** The wizard behind `luca setup --endpoint`. Needs a terminal: a key is typed, never passed as a flag. */
+async function setupEndpoint(container: NodeContainer, ui: any): Promise<void> {
+	if (!process.stdin.isTTY) {
+		ui.print.red('  ✗ `luca setup --endpoint` asks for a key, so it needs a terminal.')
+		return
+	}
+	const fs = container.feature('fs')
+	const yaml = container.feature('yaml')
+	ui.print('  A hosted model that speaks the OpenAI API. The cheapest way to start is')
+	ui.print('  Cloudflare Workers AI: a free account gets a daily allowance, no card needed.')
+	ui.print.dim('  More free and low-cost options: https://github.com/soederpop/luca/blob/main/docs/free-inference.md\n')
+	const { which } = await ui.wizard([{ type: 'list', name: 'which', message: 'Which service?', choices: ENDPOINT_PRESETS.map((p) => ({ name: p.label, value: p.id })), default: ENDPOINT_PRESETS[0]!.id }])
+	const preset = ENDPOINT_PRESETS.find((p) => p.id === which) ?? ENDPOINT_PRESETS[ENDPOINT_PRESETS.length - 1]!
+	if (preset.note) ui.print(`\n  ${preset.note}`)
+	if (preset.keyURL) ui.print.dim(`  ${preset.keyURL}\n`)
+	const answers = await ui.wizard([
+		...(preset.baseURL ? [] : [
+			{ type: 'input', name: 'id', message: 'A short name for this provider:', default: 'endpoint' },
+			{ type: 'input', name: 'baseURL', message: 'Base URL (ends in /v1):' },
+		]),
+		...(preset.baseURL?.includes('{account}') ? [{ type: 'input', name: 'account', message: 'Account ID:' }] : []),
+		{ type: 'password', name: 'apiKey', message: preset.id === 'cloudflare' ? 'API token:' : 'API key (empty for none):', mask: '*' },
+		{ type: 'input', name: 'model', message: 'Model:', ...(preset.defaultModel ? { default: preset.defaultModel } : {}) },
+	])
+	let made: ReturnType<typeof endpointEntry>
+	try {
+		made = endpointEntry({ id: answers.id ?? preset.id, baseURL: answers.baseURL ?? preset.baseURL!, account: answers.account, model: answers.model, apiKey: answers.apiKey })
+	} catch (err: any) {
+		ui.print.red(`  ✗ ${err?.message ?? err}`)
+		return
+	}
+	ui.print.dim('\n  Asking the model for one word ...')
+	const problem = await tryEndpoint(made.entry)
+	if (problem) {
+		ui.print.yellow(`  The endpoint did not answer: ${problem}`)
+		if (!(await confirm(ui, 'Save it anyway?', false))) { ui.print.dim('  Nothing written.\n'); return }
+	} else {
+		ui.print.green('  ✓ It answered')
+	}
+	const dest = providersDestinations(container).find((d) => d.kind === 'machine')!
+	let doc: any = {}
+	if (fs.exists(dest.path)) {
+		try { doc = yaml.parse(String(fs.readFileSync(dest.path, 'utf8'))) ?? {} } catch { ui.print.red(`  ✗ ${dest.path} does not parse as YAML. Fix it first.`); return }
+	}
+	if (!isPlainObject(doc)) doc = {}
+	const section = isPlainObject(doc.providers) ? doc.providers : doc
+	section[made.id] = made.entry
+	fs.ensureFolder(lucaHome())
+	fs.writeFileSync(dest.path, yaml.stringify(doc))
+	// The file now holds a key: only this user reads it.
+	try { (await import('node:fs')).chmodSync(dest.path, 0o600) } catch {}
+	ui.print.green(`  ✓ Provider ${made.id} saved in ${dest.path}`)
+	if (await confirm(ui, `Use ${made.id} for Luca assistants by default?`, true)) {
+		writeDefaultProvider(container, made.id)
+		ui.print.green(`  ✓ Assistants use ${made.id} unless they name a provider\n`)
+	} else {
+		try { (container.feature('modelProviders') as any).loadConfigFiles() } catch {}
+		ui.print.dim(`  Use it with \`provider: ${made.id}\` in an assistant, or \`luca setup --default-provider ${made.id}\`.\n`)
+	}
+}
+
 export async function setup(options: z.infer<typeof argsSchema>, context: ContainerContext) {
 	const container = context.container as unknown as NodeContainer
 	const fs = container.feature('fs')
 	const ui = container.feature('ui')
 
 	ui.print.cyan('\n  luca setup — one-time machine and project setup\n')
+
+	if (options.endpoint) return setupEndpoint(container, ui)
+
+	// A named local chat model becomes this machine's choice before anything reads it.
+	const chatModelName = options['chat-model-name']?.trim()
+	if (chatModelName) {
+		try {
+			saveChatModel(chatModelName)
+		} catch (err: any) {
+			ui.print.red(`  ✗ ${err?.message ?? err}`)
+			return
+		}
+		options['chat-model'] = true
+	}
 
 	const state = await scanState(container, fs)
 	printStateReport(ui, state)

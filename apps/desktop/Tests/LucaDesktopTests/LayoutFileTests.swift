@@ -193,6 +193,8 @@ final class PageOpenPolicyTests: XCTestCase {
     func testAnotherProjectOrTheAppIsRefused() {
         XCTAssertNil(WebTileHost.address("luca://other/console", project: "shop"))
         XCTAssertNil(WebTileHost.address("app://desktop/file/keymap.yml", project: "shop"))
+        // The projects tile only lists projects: any page may show it (the welcome's last card does).
+        XCTAssertEqual(WebTileHost.address("app://desktop/projects", project: "shop"), TileURI.app("projects"))
         XCTAssertNil(WebTileHost.address("other://shop/ideas", project: "shop"))
         XCTAssertNil(WebTileHost.address("", project: "shop"))
     }

@@ -219,10 +219,19 @@ owner colors). Colors are kit tokens only, so every theme (`Space T`) and
   nothing restored, the projects tile opens. `LayoutFile.resolve` returns
   `[TileURI?]`: a slot that does not parse is nil and `Shell.apply` skips it
   with a log line; a layout of only unknown tiles changes nothing.
-- First launch (no `state.json`): the projects tile, which says how to open
-  a project, and beside it the first-time-user guide (`:first-time-user`).
-  `LUCA_DESKTOP_NO_WELCOME=1` leaves the guide out (check runs start with an
-  empty app folder, so they look like a first launch).
+- First launch (no `state.json`): one tile, the welcome canvas
+  (`PortfolioProject.firstTimeUser`, `luca://luca-portfolio/canvas/guide-first-time-user`),
+  in the middle of the screen at 80% of its width and height
+  (`PortfolioProject.welcomeFrame`, pure). No projects tile, and the keys
+  view is off (`?` shows it). `LUCA_DESKTOP_NO_WELCOME=1` opens the projects
+  tile with the keys view instead (check runs start with an empty app
+  folder, so they look like a first launch).
+- **Seeing the first launch again**: `touch ~/.luca/desktop/first-time-user`
+  (`TilesPaths.firstTimeUser`). While the file exists every launch starts
+  at the welcome, `state.json` is neither read nor written
+  (`Shell.replayingFirstLaunch`), and the host gets `LUCA_GUIDE_FRESH=1`,
+  so the guide starts from the top. Delete the file to get the saved
+  layout back.
 
 ## Projects and the workbench host
 
@@ -1021,15 +1030,44 @@ A scripted chat with no model (`src/workbench/guide.ts`, tests in
   first-time-user ones are `src/workbench/first-run.ts`.
 - `:guide [id]` (`onboarding` by default) opens one beside the tile in
   focus.
-- **`:first-time-user`** (or `:welcome`) opens `guide:first-time-user` on
+- **A standalone guide runs on its canvas with no chat.** `standalone: true`
+  in the file: when the canvas `guide-<id>` links and no conversation draws
+  on it, the host starts the guide in its one canvas conversation
+  (`canvas-<id>`, saved like any other, so a restart goes on where it was).
+  The card's buttons are the only input. The last conversation that drew on
+  a canvas owns its buttons (`Guides.owners`), so a chat of the same guide
+  still works. Nothing may be said only in `say` there: a node that tells
+  the user something stops with an `ask`.
+- **A scene draws a node its own way.** `scene: <name>` on a node names page
+  code the host registers (`Guides.scenes`, like tasks); it gets the card
+  as `card` and draws in place of `guide.show`. The one scene is
+  `luca-welcome` (`src/workbench/welcome-scene.ts`): the website's
+  container builds tray by tray, the page splits, the card's body is typed
+  out, then the choices show as buttons. It runs the website's own
+  `container-scene.js` (imported as text, so the two cannot drift; the file
+  leaves `window.lucaContainerScene` when the page has no chapters). "Skip",
+  Enter, Space or Escape go to the end. To see it alone in a browser:
+  make a page with `#stage`, `#guide`,
+  `emit` and `card`, then the scene's code.
+- **`:first-time-user`** (or `:welcome`) opens the guide's canvas on
   the portfolio host (`PortfolioProject.firstTimeUser`), so it needs no
-  project. It checks for Claude Code and Codex (installed, signed in with
-  `claude auth status` / `codex login status`), API keys, running model
+  project; `:guide first-time-user` is the same guide as a chat. It starts
+  with the welcome: set up AI, the docs (the registry tile, the tour), or
+  recipes. The AI part checks for Claude Code and Codex (installed, signed in with
+  `claude auth status` / `codex login status`), API keys, a hosted endpoint
+  from a config file, running model
   servers (LM Studio, Ollama) and the local model, then writes the best as
   `default:` in `~/.luca/model-providers.yml`. With none, it offers to
   install and sign in to Claude Code or Codex in a terminal tile
-  (`?run=claude`, `?run=codex`), start LM Studio's server, download the
-  local model (`?run=chat-model`), or skip. Then it offers Tailscale
+  (`?run=claude`, `?run=codex`), add Cloudflare Workers AI (the free path),
+  OpenRouter or any OpenAI-compatible endpoint (`?run=endpoint`, which is
+  `luca setup --endpoint`: the key is typed in the terminal, never in the
+  page), start LM Studio's server, run a local model, or skip. The local
+  model is sized to the Mac (`localModelAdvice`, pure: Apple silicon with
+  16 GB gets `gemma-4-E4B` through `?run=chat-model-e4b`, 8 GB gets the
+  small default with a warning, less gets none). `docs/free-inference.md`
+  in the luca repo is the page the guide links for free options: keep its
+  dates and numbers current. Then it offers Tailscale
   (`network` node, task `tailscale-check`): connected says so and goes on;
   missing gets the pitch and, on a yes, numbered install steps with a
   terminal tile (`?run=tailscale`: the app, else Homebrew's cask, else the

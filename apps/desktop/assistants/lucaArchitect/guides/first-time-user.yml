@@ -1,37 +1,118 @@
-# The first-time-user guide: get a new user to a working model.
+# The first-time-user guide: the welcome a new user sees, then a working model.
 #
-# Open it in Luca Desktop with `:first-time-user` (it runs in the portfolio
-# project, so it needs no project of its own). The `ai-check`, `ai-use-best`
-# and `tailscale-check` tasks are host code in src/workbench/first-run.ts;
-# installs and sign-ins run in terminal tiles from TerminalContent.startCommands.
+# Luca Desktop opens it on a first launch as one canvas with no chat
+# (`standalone`), and again with `:first-time-user`. It runs in the portfolio
+# project, so it needs no project of its own. The `ai-check`, `ai-use-best`
+# and `tailscale-check` tasks are host code in src/workbench/first-run.ts; the
+# `luca-welcome` scene is src/workbench/welcome-scene.ts; installs and
+# sign-ins run in terminal tiles from TerminalContent.startCommands.
 #
-# Two parts: get a model working, then offer Tailscale (the `network` node).
-# Every way out of the first part goes through `network` before `finish`.
+# Parts: the welcome (set up AI, docs, or recipes), get a model working, then
+# offer Tailscale (the `network` node). Every way out of the model part goes
+# through `network` before `finish`.
+#
+# It has no chat on a first launch, so nothing may be said only in `say`: a
+# node that tells the user something they need stops with an `ask`.
 # Format: apps/desktop/docs/writing-guides.md.
 
 id: first-time-user
 title: Set up Luca
-description: Checks this Mac for Claude Code, Codex, API keys and model servers, helps you get one working, then offers Tailscale. Scripted, no model.
+description: The welcome, then checks this Mac for Claude Code, Codex, API keys and model servers, helps you get one working, and offers Tailscale. Scripted, no model.
 start: welcome
+standalone: true
 
 nodes:
   welcome:
-    say: |
-      Welcome to Luca. Assistants in Luca need a model to talk to. I'll check what this Mac already has.
+    scene: luca-welcome
+    say: Welcome to Luca.
     card:
-      title: Welcome to Luca
+      kicker: Welcome
+      title: Luca
+      # The scene types this out. A blank line starts a new paragraph.
       body: |
-        Luca's assistants need a way to reach a model. The best ways, in order:
+        Luca is an AI Agent that builds anything from automations and workflows, to complete web and mobile applications.
 
-        - **Claude Code**, signed in with your Claude account
-        - **Codex**, signed in with your ChatGPT account
-        - an **OpenAI** or **Anthropic** API key
-        - a model server you already run, like **LM Studio** or **Ollama**
-        - a small **local model** on this Mac (last resort)
-    next: looking
+        Luca ships with a large collection of safe, trusted components, so you never need to download untrusted code from the internet. Each component comes with its own instruction manual designed to be easy to learn, for you and your agents. Luca also includes several recipes and suggested combinations that you can try right now.
+
+        It works with any AI subscription provider you already have, and can even set up your own private AI cluster for you if you have the hardware or a Runpod account.
+    ask:
+      prompt: Are you ready to set up your AI? Or jump right into the docs, or look at recipes?
+      choices:
+        - label: Set up my AI
+          match: [setup, set, ai, ready, yes, model]
+          next: looking
+        - label: Read the docs
+          match: [docs, documentation, manual, manuals, read]
+          next: docs
+        - label: Look at recipes
+          match: [recipes, recipe, examples]
+          next: recipes
+
+  docs:
+    say: Every component in Luca has its own manual, and you can read them all right here.
+    card:
+      kicker: Docs
+      title: Every piece has a manual
+      body: |
+        Luca is built from components: features, clients, servers and commands. Each one comes with its own manual: what it does, its options, and examples you can run.
+
+        - **Browse the components** lists all of them. Open one to read its manual and try it.
+        - **Take the tour** walks you through the app.
+        - **Open the docs** has the tutorials and longer guides.
+    actions:
+      - label: Browse the components
+        open: registry
+      - label: Take the tour
+        open: chat/new?assistant=guide:onboarding
+      - label: Open the docs
+        open: page/https://github.com/soederpop/luca/tree/main/docs
+    ask:
+      prompt: Where next?
+      choices:
+        - label: Set up my AI
+          match: [setup, set, ai, model]
+          next: looking
+        - label: Look at recipes
+          match: [recipes, recipe, examples]
+          next: recipes
+
+  recipes:
+    say: A recipe shows a few of Luca's components put together into something that works.
+    card:
+      kicker: Recipes
+      title: Things you can build today
+      body: |
+        A recipe starts from pieces Luca already has and puts them together, one step at a time.
+
+        - **A full-stack slice**: a database, an API and a page that talk to each other.
+        - **A job queue** on SQLite that survives a restart.
+        - **A data pipeline**: read files, search them, store what you find.
+        - **Search by meaning** over your own documents.
+        - **An assistant that runs your processes** and reports back.
+
+        With your AI set up, lucaArchitect builds any of them with you.
+    actions:
+      - label: Open the recipes
+        open: page/https://github.com/soederpop/luca/tree/main/docs/examples
+      - label: Build one with lucaArchitect
+        open: chat/new?assistant=lucaArchitect
+    ask:
+      prompt: Where next?
+      choices:
+        - label: Set up my AI
+          match: [setup, set, ai, model]
+          next: looking
+        - label: Read the docs
+          match: [docs, documentation, manual, manuals, read]
+          next: docs
 
   looking:
     say: Looking at this Mac…
+    card:
+      kicker: Set up your AI
+      title: Looking at this Mac…
+      body: |
+        Checking for Claude Code, Codex, API keys, hosted endpoints, model servers and a local model. This takes a few seconds.
     next: check
 
   check:
@@ -80,7 +161,22 @@ nodes:
       - if: "!chosen"
         next: choose
     say: Luca will use {{chosenText}}
-    next: network
+    card:
+      kicker: Ready
+      title: Your AI is set up
+      body: |
+        {{found}}
+
+        Luca will use {{chosenText}}
+    ask:
+      prompt: Ready to go on?
+      choices:
+        - label: Continue
+          match: [continue, next, ok, yes, done]
+          next: network
+        - label: Pick something else
+          match: [else, other, different]
+          next: choose
 
   choose:
     say: There's no way to reach a model on this Mac yet. Pick one and I'll walk you through it.
@@ -92,7 +188,9 @@ nodes:
 
         **Claude Code** or **Codex** is the easiest: install it, sign in with the account you already have, and Luca uses it.
 
-        Have an API key instead? Add `export OPENAI_API_KEY=…` (or `ANTHROPIC_API_KEY`) to your `~/.zshrc`, quit and reopen Luca Desktop, then check again.
+        No subscription? **Cloudflare Workers AI** is free to start and needs no payment card. **OpenRouter** or any OpenAI-compatible endpoint works too.
+
+        Have an OpenAI or Anthropic key? Add `export OPENAI_API_KEY=…` (or `ANTHROPIC_API_KEY`) to your `~/.zshrc`, quit and reopen Luca Desktop, then check again.
     ask:
       prompt: What would you like to do?
       choices:
@@ -112,12 +210,18 @@ nodes:
           if: codexInstalled
           match: [codex, chatgpt, openai]
           next: codex
+        - label: Use a free hosted model (Cloudflare)
+          match: [free, cloudflare, workers, budget]
+          next: free
+        - label: Use OpenRouter or another endpoint
+          match: [openrouter, endpoint, compatible, key]
+          next: endpoint
         - label: Use LM Studio
           if: lmstudioApp
           match: [lm, studio, lmstudio]
           next: lmstudio
-        - label: Download a local model (slow)
-          match: [local, download, offline]
+        - label: Run a model on this Mac
+          match: [local, download, offline, mac]
           next: local
         - label: Check again
           match: [check, again, rescan]
@@ -207,23 +311,85 @@ nodes:
           match: [else, other, different]
           next: choose
 
-  local:
+  free:
     say: |
-      This downloads llama-server and a small chat model, a few GB. It runs on this Mac with no account, but it is slower and much less capable than the others, so tool use and long tasks may not work well.
+      Cloudflare Workers AI gives a free account a daily allowance of model use, with no payment card. Make the account, copy two values, and the terminal does the rest.
     card:
-      kicker: Local model
-      title: Download a local model
+      kicker: Free to start
+      title: Cloudflare Workers AI
       body: |
-        The terminal runs:
+        A free Cloudflare account includes 10,000 Neurons of Workers AI use a day. It resets every day, and it needs no payment card. When a day's allowance is used up, requests fail until the reset.
 
-        ```
-        luca setup --chat-model
-        ```
+        1. **Make an account.** Press **Open Cloudflare** and sign up.
+        2. **Get your two values.** In the dashboard, open **Workers AI**, then **Use REST API**. Copy the **Account ID**, then press **Create a Workers AI API Token** and copy the token.
+        3. **Give them to Luca.** Press **Open the terminal**, pick Cloudflare, and paste both. The token is typed into the terminal, not into this page.
 
-        Good for trying Luca offline. For real work, Claude Code or Codex is a lot better.
+        The terminal asks the model for one word, so you know it works, then makes it Luca's default.
+    actions:
+      - label: Open Cloudflare
+        open: page/https://dash.cloudflare.com/sign-up
+      - label: Open the terminal
+        open: terminal/endpoint?run=endpoint
+      - label: Other free options
+        open: page/https://github.com/soederpop/luca/blob/main/docs/free-inference.md
+    ask:
+      prompt: Added?
+      choices:
+        - label: Done, check again
+          match: [done, check, again, yes, added]
+          next: looking
+        - label: Pick something else
+          match: [else, other, different]
+          next: choose
+
+  endpoint:
+    say: |
+      Any service that speaks the OpenAI API works. Press **Open the terminal**, pick OpenRouter or type your own base URL, and paste the key there.
+    card:
+      kicker: Hosted endpoint
+      title: OpenRouter or any OpenAI-compatible endpoint
+      body: |
+        - **OpenRouter** gives one key for many models. Make a key at **openrouter.ai/keys**.
+        - **Any other endpoint**: you need its base URL (it ends in `/v1`), a key, and a model name.
+
+        Press **Open the terminal**. It asks for the values, asks the model for one word so you know it works, then saves the provider in `~/.luca/model-providers.yml` and makes it Luca's default. The key is typed into the terminal, not into this page.
     actions:
       - label: Open the terminal
-        open: terminal/local-model?run=chat-model
+        open: terminal/endpoint?run=endpoint
+      - label: Get an OpenRouter key
+        open: page/https://openrouter.ai/keys
+    ask:
+      prompt: Added?
+      choices:
+        - label: Done, check again
+          match: [done, check, again, yes, added]
+          next: looking
+        - label: Pick something else
+          match: [else, other, different]
+          next: choose
+
+  # A local model, sized to this Mac (`localTier` from ai-check).
+  local:
+    when:
+      - if: localTier=good
+        next: local-good
+      - if: localTier=bare
+        next: local-bare
+    next: local-none
+
+  local-good:
+    say: |
+      {{localText}}
+    card:
+      kicker: Local model
+      title: This Mac can run a local model
+      body: |
+        {{localText}}
+
+        It runs on this Mac with no account and nothing leaves the machine. The download is {{localSize}}.
+    actions:
+      - label: Open the terminal
+        open: terminal/local-model?run=chat-model-e4b
     ask:
       prompt: Downloaded?
       choices:
@@ -234,10 +400,66 @@ nodes:
           match: [else, other, different]
           next: choose
 
+  local-bare:
+    say: |
+      {{localText}}
+    card:
+      kicker: Local model
+      title: A small model only
+      body: |
+        {{localText}}
+
+        It is fine for trying Luca offline. For real work, a hosted model is a lot better, and Cloudflare Workers AI is free to start.
+    actions:
+      - label: Open the terminal
+        open: terminal/local-model?run=chat-model
+    ask:
+      prompt: What would you like to do?
+      choices:
+        - label: Done, check again
+          match: [done, check, again, yes]
+          next: looking
+        - label: Use a free hosted model instead
+          match: [free, cloudflare, hosted, instead]
+          next: free
+        - label: Pick something else
+          match: [else, other, different]
+          next: choose
+
+  local-none:
+    say: |
+      {{localText}}
+    card:
+      kicker: Local model
+      title: Not on this Mac
+      body: |
+        {{localText}}
+    ask:
+      prompt: What would you like to do?
+      choices:
+        - label: Use a free hosted model
+          match: [free, cloudflare, hosted]
+          next: free
+        - label: Pick something else
+          match: [else, other, different]
+          next: choose
+
   skip:
     say: |
       That's fine. You have the `luca` CLI already, and everything that needs no model works now. Come back with `:first-time-user` when you have Claude Code, Codex, a key or a model server.
-    next: network
+    card:
+      kicker: Skipped
+      title: No model for now
+      body: |
+        That's fine. Everything that needs no model works now: the components, their manuals, the docs.
+
+        Come back any time: type `:` then `first-time-user`.
+    ask:
+      prompt: Ready to go on?
+      choices:
+        - label: Continue
+          match: [continue, next, ok, yes, done]
+          next: network
 
   # ------------------------------------------------------------------
   # Tailscale: open this Mac's projects from a phone, share them privately
@@ -260,7 +482,19 @@ nodes:
       Tailscale is {{tailscaleText}}. So `luca serve --tailnet` in a project gives it a private HTTPS address that your phone and your other devices can open.
 
       The first time, Tailscale may ask you to turn on HTTPS for your network. The command prints the link.
-    next: finish
+    card:
+      kicker: Tailscale
+      title: Your phone can reach this Mac
+      body: |
+        Tailscale is {{tailscaleText}}. So `luca serve --tailnet` in a project gives it a private HTTPS address that your phone and your other devices can open.
+
+        The first time, Tailscale may ask you to turn on HTTPS for your network. The command prints the link.
+    ask:
+      prompt: Ready to go on?
+      choices:
+        - label: Continue
+          match: [continue, next, ok, yes, done]
+          next: finish
 
   tailscale-offer:
     say: |
@@ -344,22 +578,26 @@ nodes:
 
   finish:
     say: |
-      To learn Luca:
+      You're set. From here:
 
-      - the website: https://luca-js.soederpop.com
-      - the source and docs: https://github.com/soederpop/luca
-      - in a terminal, `luca describe features` lists what's built in
+      - **Your projects** lists the Luca projects on this Mac and makes new ones
+      - **Browse the components** shows every piece Luca ships with, each with its manual
+      - press `?` at any time to see every key
     card:
       kicker: Next
-      title: Learn Luca
+      title: Start building
       body: |
-        - **luca-js.soederpop.com**, the website
-        - **github.com/soederpop/luca**, the source and docs
-        - `luca describe features` in a terminal lists what's built in
-        - `:guide` in Luca Desktop is a guided tour
+        - **Your projects** lists the Luca projects on this Mac, and makes a new one.
+        - **Talk to lucaArchitect**: say what you want to build, and it builds it with you.
+        - **Browse the components** shows every piece Luca ships with, each with its manual.
+        - Press `?` at any time to see every key.
     actions:
+      - label: Your projects
+        open: app://desktop/projects
+      - label: Talk to lucaArchitect
+        open: chat/new?assistant=lucaArchitect
+      - label: Browse the components
+        open: registry
       - label: Open the website
         open: page/https://luca-js.soederpop.com
-      - label: Open the repo
-        open: page/https://github.com/soederpop/luca
     end: true

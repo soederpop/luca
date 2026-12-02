@@ -367,6 +367,8 @@ final class ProjectHub: ObservableObject {
         var env = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         env["PATH"] = HostCommand.searchPath(loginPath: loginPath, environmentPath: env["PATH"], home: home).joined(separator: ":")
+        // A replayed first launch starts the welcome guide from the top, not where it was left.
+        if TilesPaths.replaysFirstLaunch { env["LUCA_GUIDE_FRESH"] = "1" }
         return env
     }
 

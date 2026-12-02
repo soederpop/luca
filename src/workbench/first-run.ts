@@ -13,12 +13,13 @@
  * Last, `tailscale-check` says whether this Mac is on a tailnet, so the guide
  * can offer Tailscale to a user who does not have it.
  */
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, mkdirSync, statfsSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { homedir } from 'node:os'
+import { homedir, totalmem, arch, platform } from 'node:os'
 import type { AiEnvironment } from './ai.js'
 import type { GuideTask } from './guide.js'
 import { providersDestinations } from '../commands/setup.js'
+import { CHAT_MODEL_SOURCES, DEFAULT_CHAT_MODEL, resolvedChatModel } from '../node/features/llama-server.js'
 
 const CHECK_MS = 8000
 /** Built-in profiles whose model is a stand-in, not one the server has. */
@@ -63,6 +64,7 @@ export function pickDefault(found: {
 	codexLoggedIn?: boolean
 	openaiKey?: boolean
 	anthropicKey?: boolean
+	endpointProvider?: string
 	serverProvider?: string
 	localReady?: boolean
 }): string | null {
@@ -70,9 +72,40 @@ export function pickDefault(found: {
 	if (found.codexLoggedIn) return 'codex'
 	if (found.openaiKey) return 'openai'
 	if (found.anthropicKey) return 'anthropic'
+	if (found.endpointProvider) return found.endpointProvider
 	if (found.serverProvider) return found.serverProvider
 	if (found.localReady) return 'local'
 	return null
+}
+
+/** The local chat model for a Mac with room for it: better at conversation than the default. */
+export const GOOD_LOCAL_MODEL = 'gemma-4-E4B-it-Q4_K_M'
+
+/**
+ * Which local chat model this machine can run, from its memory, chip and free
+ * disk. `good` is a model that holds a conversation, `bare` is the small
+ * default (it runs, but tool use and long tasks are weak), `none` means a
+ * local model is not worth the download here. Pure.
+ */
+export function localModelAdvice(machine: { memoryGB: number; appleSilicon: boolean; freeDiskGB?: number }) {
+	const memory = Math.round(machine.memoryGB)
+	const chip = machine.appleSilicon ? 'Apple silicon' : 'no Apple silicon'
+	const sizeOf = (model: string) => String(CHAT_MODEL_SOURCES[model]?.approxSize ?? '').replace('~', 'about ').replace('GB', ' GB')
+	let tier: 'good' | 'bare' | 'none' = machine.appleSilicon && machine.memoryGB >= 15.5 ? 'good' : machine.memoryGB >= 7.5 ? 'bare' : 'none'
+	let model = tier === 'good' ? GOOD_LOCAL_MODEL : tier === 'bare' ? DEFAULT_CHAT_MODEL : ''
+	let why = ''
+	// The weights plus llama-server need room, and a full disk makes the whole Mac slow.
+	const needs = (name: string) => Number.parseFloat(String(CHAT_MODEL_SOURCES[name]?.approxSize ?? '').replace(/[^\d.]/g, '')) + 2
+	const free = machine.freeDiskGB
+	if (free !== undefined && tier === 'good' && free < needs(GOOD_LOCAL_MODEL)) { tier = 'bare'; model = DEFAULT_CHAT_MODEL }
+	if (free !== undefined && tier === 'bare' && free < needs(DEFAULT_CHAT_MODEL)) { tier = 'none'; model = ''; why = `only ${Math.floor(free)} GB of disk is free` }
+	if (tier === 'none' && !why) why = `${memory} GB of memory is too little`
+	const text = {
+		good: `This Mac (${memory} GB, ${chip}) can run **${model}** (${sizeOf(model)}). It holds a conversation and handles simple tool use. It is still well behind Claude Code or Codex on long tasks.`,
+		bare: `This Mac (${memory} GB, ${chip}) can run only the small model, **${model}** (${sizeOf(model)}). **Expect a bare-bones experience**: short answers work, but tool use and multi-step tasks often fail.`,
+		none: `A local model is not a good idea on this Mac: ${why}. Use a hosted model instead. Cloudflare Workers AI is free to start.`,
+	}[tier]
+	return { localTier: tier, localModel: model, localSize: model ? sizeOf(model) : '', localText: text, memoryGB: memory }
 }
 
 /** Where the Tailscale app lives when its CLI is not on PATH. */
@@ -140,6 +173,8 @@ export class FirstRun {
 	 * `defaultProvider` (what works today, or '') and `found` (a markdown list).
 	 */
 	check: GuideTask = async () => {
+		// A terminal tile may have written a provider or a default since the host started.
+		try { this.mp.loadConfigFiles() } catch {}
 		const [claude, codex, view] = await Promise.all([this.claude(), this.codex(), this.ai.discover()])
 		const key = (env: string) => view.keys.find((k) => k.env === env)?.set === true && process.env[env] !== 'set-your-own'
 		const openaiKey = key('OPENAI_API_KEY')
@@ -148,6 +183,9 @@ export class FirstRun {
 		const servers = [...view.servers].sort((a, b) => Number(b.source === 'localhost') - Number(a.source === 'localhost'))
 		const server = servers.find((s) => s.models.length > 0)
 		const lmstudio = servers.find((s) => s.source === 'localhost' && s.port === 1234)
+		// A hosted endpoint added with `luca setup --endpoint`: a provider from a config file that has a key.
+		const configured = new Set<string>((this.mp.configuredProviderIds as string[] | undefined) ?? [])
+		const endpoint = view.providers.find((p: any) => configured.has(String(p.id)) && /^https:/.test(String(p.baseURL ?? '')) && p.status === 'ready')
 		const localReady = view.local.find((c) => c.id === 'binary')?.ok === true && view.local.find((c) => c.id === 'chat')?.ok === true
 		const lmstudioApp = existsSync('/Applications/LM Studio.app') || existsSync(`${homedir()}/Applications/LM Studio.app`)
 		const defaultProvider = view.defaultProvider ?? ''
@@ -156,9 +194,11 @@ export class FirstRun {
 			`${mark(claude.loggedIn)} **Claude Code**: ${claude.detail}`,
 			`${mark(codex.loggedIn)} **Codex**: ${codex.detail}`,
 			`${mark(openaiKey || anthropicKey)} **API keys**: ${[openaiKey && 'OPENAI_API_KEY', anthropicKey && 'ANTHROPIC_API_KEY'].filter(Boolean).join(', ') || 'none set'}`,
+			`${mark(!!endpoint)} **Hosted endpoint**: ${endpoint ? `${endpoint.id} (${String(endpoint.baseURL).replace(/^https:\/\//, '').split('/')[0]})` : 'none added'}`,
 			`${mark(!!server)} **Model server**: ${server ? `${server.title}, ${server.models.length} model${server.models.length === 1 ? '' : 's'}` : lmstudioApp ? 'LM Studio is installed but its server is not running' : 'none running'}`,
-			`${mark(localReady)} **Local model**: ${localReady ? 'installed' : 'not installed'}`,
+			`${mark(localReady)} **Local model**: ${localReady ? `installed (${resolvedChatModel()})` : 'not installed'}`,
 		]
+		const advice = this.hardware()
 		return {
 			claudeInstalled: claude.installed,
 			claudeLoggedIn: claude.loggedIn,
@@ -174,10 +214,20 @@ export class FirstRun {
 			lmstudioRunning: !!lmstudio,
 			lmstudioApp,
 			localReady,
+			...advice,
+			endpointReady: !!endpoint,
+			endpointProvider: endpoint ? String(endpoint.id) : '',
 			defaultProvider,
-			aiReady: claude.loggedIn || codex.loggedIn || openaiKey || anthropicKey || !!server || localReady,
+			aiReady: claude.loggedIn || codex.loggedIn || openaiKey || anthropicKey || !!endpoint || !!server || localReady,
 			found: lines.map((l) => `- ${l}`).join('\n'),
 		}
+	}
+
+	/** What this machine can run locally: memory, chip and the free disk under the home folder. */
+	private hardware() {
+		let freeDiskGB: number | undefined
+		try { const st = statfsSync(homedir()); freeDiskGB = (Number(st.bavail) * Number(st.bsize)) / 1024 ** 3 } catch {}
+		return localModelAdvice({ memoryGB: totalmem() / 1024 ** 3, appleSilicon: platform() === 'darwin' && arch() === 'arm64', freeDiskGB })
 	}
 
 	/**
@@ -206,8 +256,10 @@ export class FirstRun {
 			openai: 'OpenAI, with OPENAI_API_KEY',
 			anthropic: 'Anthropic, with ANTHROPIC_API_KEY',
 			local: 'the local model on this Mac',
+			cloudflare: 'Cloudflare Workers AI, with your API token',
+			openrouter: 'OpenRouter, with your API key',
 		}
-		return { ...found, serverProvider, chosen, chosenText: `${label[chosen] ?? `${found.serverTitle} (${chosen})`}. Saved as \`default: ${chosen}\` in \`${file}\`.`, defaultProvider: chosen }
+		return { ...found, serverProvider, chosen, chosenText: `${label[chosen] ?? (chosen === found.endpointProvider ? `the hosted endpoint ${chosen}` : `${found.serverTitle} (${chosen})`)}. Saved as \`default: ${chosen}\` in \`${file}\`.`, defaultProvider: chosen }
 	}
 
 	/**

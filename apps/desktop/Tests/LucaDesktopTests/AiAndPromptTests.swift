@@ -113,10 +113,25 @@ final class SetupTerminalTests: XCTestCase {
         XCTAssertFalse(PortfolioProject.welcomesOnFirstLaunch(environment: ["LUCA_DESKTOP_NO_WELCOME": "1"]))
     }
 
-    func testFirstTimeUserRunsTheGuideOnThePortfolioHost() {
+    func testFirstTimeUserIsTheGuidesCanvasOnThePortfolioHost() {
+        // The host starts a standalone guide when its canvas (`guide-<id>`) links: no chat tile.
         let uri = PortfolioProject.firstTimeUser
         XCTAssertEqual(uri.authority, PortfolioProject.id)
-        XCTAssertEqual(uri.kindKey, "luca-chat")
-        XCTAssertEqual(uri.option("assistant"), "guide:first-time-user")
+        XCTAssertEqual(uri.kindKey, "luca-canvas")
+        XCTAssertEqual(uri.id, "guide-first-time-user")
+    }
+
+    func testTheWelcomeCanvasIsCenteredAtEightyPercent() {
+        let area = CGRect(x: 0, y: 30, width: 1440, height: 870)
+        let frame = PortfolioProject.welcomeFrame(in: area)
+        XCTAssertEqual(frame.width, 1152)
+        XCTAssertEqual(frame.height, 696)
+        XCTAssertEqual(frame.midX, area.midX)
+        XCTAssertEqual(frame.midY, area.midY)
+    }
+
+    func testTheGuidesNewTerminalCommandsAreKnown() {
+        XCTAssertEqual(TerminalContent.startCommands["endpoint"], "luca setup --endpoint")
+        XCTAssertEqual(TerminalContent.startCommands["chat-model-e4b"], "luca setup --chat-model-name gemma-4-E4B-it-Q4_K_M")
     }
 }

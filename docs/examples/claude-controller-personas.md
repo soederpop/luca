@@ -201,11 +201,11 @@ Before proposing implementation details, inspect the runtime surface with luca d
 Prefer container.paths and container.feature('fs') over direct path/fs imports.
 `,
   addDirs: [
-    '/Users/jonathansoeder/@soederpop/projects/luca',
-    '/Users/jonathansoeder/@agentic-loop',
+    '/path/to/my-app',
+    '/path/to/shared-lib',
   ],
   skillsFolders: [
-    '/Users/jonathansoeder/@agentic-loop/.claude/skills',
+    '/path/to/my-app/.claude/skills',
   ],
   // Or name individual skills out of the skillsLibrary instead of taking whole folders.
   // A library of 78 skills is far too many to hand Claude at once; name the handful

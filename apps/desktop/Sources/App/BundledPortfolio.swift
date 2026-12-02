@@ -127,10 +127,19 @@ enum PortfolioProject {
         (environment["LUCA_DESKTOP_NO_WELCOME"] ?? "").isEmpty
     }
 
-    /// The first-time-user guide. It runs here so a new user needs no project:
-    /// it checks the Mac for a model and helps install and sign in to one.
-    static var firstTimeUser: TileURI {
-        TileURI.luca(project: id, tool: "chat", id: "new", options: [TileURI.Option(name: "assistant", value: "guide:first-time-user")])
+    /// The first-time-user guide, as its canvas alone: the welcome, then a
+    /// working model. The guide is `standalone`, so the host starts it when
+    /// this canvas links; there is no chat tile. It runs here so a new user
+    /// needs no project.
+    nonisolated static var firstTimeUser: TileURI {
+        TileURI.luca(project: id, tool: "canvas", id: "guide-first-time-user")
+    }
+
+    /// Where the welcome canvas opens on a first launch: the middle of the
+    /// screen, 80% of its width and height. Pure.
+    nonisolated static func welcomeFrame(in area: CGRect) -> CGRect {
+        let size = CGSize(width: area.width * 0.8, height: area.height * 0.8)
+        return CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height).integral
     }
 }
 

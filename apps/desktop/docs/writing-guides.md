@@ -41,6 +41,7 @@ title: Welcome to Luca      # the chat's title and the card's kicker
 description: One line for the assistants list.
 start: welcome              # the first node
 canvas: true                # draw cards beside the chat (default true)
+standalone: false           # true: also runs on its canvas alone, with no chat
 
 nodes:
   welcome:
@@ -116,8 +117,13 @@ A guide can look at the machine and go different ways:
 The tasks the workbench host has (`src/workbench/first-run.ts`):
 
 - `ai-check`: `claudeInstalled`, `claudeLoggedIn`, `codexInstalled`,
-  `codexLoggedIn`, `openaiKey`, `anthropicKey`, `serverRunning`,
+  `codexLoggedIn`, `openaiKey`, `anthropicKey`, `endpointReady` and
+  `endpointProvider` (a hosted endpoint from a config file, with a key),
+  `serverRunning`,
   `serverTitle`, `lmstudioRunning`, `lmstudioApp`, `localReady`,
+  `localTier` (`good`, `bare` or `none`: what local model this machine can
+  run), `localModel`, `localSize`, `localText` (one paragraph, with the
+  warning for `bare`), `memoryGB`,
   `defaultProvider` (what works today, or empty), `aiReady`, and `found`
   (a markdown list of all of it). Scans this Mac and the tailnet for model
   servers.
@@ -135,7 +141,30 @@ The tasks the workbench host has (`src/workbench/first-run.ts`):
 To run a command for the person, open a terminal tile with
 `open: terminal/<id>?run=<name>`. Only names in
 `TerminalContent.startCommands` run (`setup`, `claude`, `codex`,
-`chat-model`, `tailscale`); add one there for a new command.
+`chat-model`, `chat-model-e4b`, `endpoint`, `tailscale`); add one there for a new command.
+
+## A guide with no chat
+
+`standalone: true` lets the guide run on its canvas alone. Open the canvas
+`guide-<id>` (in Luca Desktop, `:canvas guide-<id>`): when the page links
+and no chat draws on it, the host starts the guide there. The card's
+buttons are the only input, so:
+
+- every node the person must read stops with an `ask` (a "Continue" choice
+  is enough). A node that only has `say` and `next` flashes by.
+- give such nodes a `card`, since nobody sees the chat text.
+- free text (`ask.free`) has no field on the card. Use choices.
+
+The same guide still opens as a chat with `:guide <id>`.
+
+## Scenes
+
+`scene: <name>` on a node draws it with page code the host registers, in
+place of the plain card. A file cannot carry a scene, only name one. The
+host has one, `luca-welcome`: the Luca container builds itself, then the
+card's `body` is typed out (a blank line starts a paragraph), then the
+`prompt` and the choices show as buttons. With a host that has no such
+scene, the plain card is drawn.
 
 ## How answers match
 

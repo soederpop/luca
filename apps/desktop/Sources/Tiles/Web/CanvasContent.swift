@@ -126,6 +126,9 @@ final class CanvasContent: WorkbenchContent {
                 let shot = await self?.web.snapshotPNG()
                 try? await client.answerCanvasSnapshot(id, requestId: requestId, png: shot?.data, width: shot?.width ?? 0, height: shot?.height ?? 0)
             }
+        case "canvas-open":
+            // The host names the canvas again when a guide takes one this tile's address made.
+            if let text = event.text, !text.isEmpty { title = text }
         case "canvas-closed":
             url = nil
             problem = "The host removed this canvas"

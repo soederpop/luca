@@ -971,6 +971,12 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 			this.adopt(c)
 			this.save(c)
 		}
+		// A canvas a tile's address made has its id for a title: the first real title names it.
+		if (!created && input.title && c.title !== title && (c.title === c.id || c.title === 'Canvas')) {
+			c.title = title
+			this.save(c)
+			this.touch(c)
+		}
 		if (input.open !== false) this.broadcastOpen(c, input.chat)
 		return { status: 200, body: { ok: true, created, canvas: this.view(c) } }
 	}

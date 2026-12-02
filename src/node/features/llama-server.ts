@@ -102,6 +102,38 @@ function releaseAssetName(tag: string): string {
 	return asset
 }
 
+/** Where this machine's choice of local chat model is kept (`luca setup --chat-model-name`). */
+export function chatModelChoicePath(): string {
+	return join(lucaHome(), 'store', 'local-model.json')
+}
+
+/** The local chat model this machine chose, when it is one Luca can download. */
+export function savedChatModel(): string | undefined {
+	try {
+		const name = JSON.parse(readFileSync(chatModelChoicePath(), 'utf8'))?.chatModel
+		return typeof name === 'string' && CHAT_MODEL_SOURCES[name] ? name : undefined
+	} catch {
+		return undefined
+	}
+}
+
+/** Keep `name` as this machine's local chat model. Throws for a model Luca has no source for. */
+export function saveChatModel(name: string): string {
+	if (!CHAT_MODEL_SOURCES[name]) throw new Error(`Unknown chat model "${name}". Supported models: ${Object.keys(CHAT_MODEL_SOURCES).join(', ')}`)
+	const path = chatModelChoicePath()
+	mkdirSync(dirname(path), { recursive: true })
+	writeFileSync(path, JSON.stringify({ chatModel: name }, null, 2) + '\n')
+	return path
+}
+
+/**
+ * The local chat model in use: the option given, then `LUCA_CHAT_MODEL`, then
+ * the machine's saved choice, then the default.
+ */
+export function resolvedChatModel(option?: string): string {
+	return option || process.env.LUCA_CHAT_MODEL || savedChatModel() || DEFAULT_CHAT_MODEL
+}
+
 /** Model weights live in the same cache dir the embedding weights use. */
 export function chatModelPath(modelName: string): string {
 	const source = CHAT_MODEL_SOURCES[modelName]
@@ -426,7 +458,7 @@ export class LlamaServer extends Feature<LlamaServerState, LlamaServerOptions> {
 
 	/** The configured local chat model name. */
 	get chatModel(): string {
-		return this.options.chatModel || DEFAULT_CHAT_MODEL
+		return resolvedChatModel(this.options.chatModel)
 	}
 
 	/** Directory the release archive is extracted into (binary + its shared libraries). */
