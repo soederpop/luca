@@ -665,7 +665,12 @@ spoken. One chat has the mic at a time.
   its status and the one in use, and the engines to get
   (`VOICE_ENGINE_GUIDES` in `voice-providers.ts`: ElevenLabs, Telnyx,
   VoiceBox, Kokoro and Whisper servers, whisper.cpp, OpenAI). `t` / `s`
-  choose, `v` the voice (`GET /voice/voices`, or typed), `p` plays a sample
+  choose (a new text-to-speech engine goes on to its voices), `v` the
+  voice from the engine's own list (`GET /voices`: Kokoro and other
+  OpenAI-compatible servers, ElevenLabs, OpenAI, Telnyx, VoiceBox
+  profiles; a typed id is the last row). The tile also shows that list
+  under the header (60 at a time, `/` filters, each with a play button
+  that speaks a line in it), `p` plays a sample
   (`AVAudioPlayer`), `k` a key (hidden field), `a` a server (kind, URL,
   name, model), `x` removes one, `g` opens a key or download page, or the
   `whisper-cpp` terminal installer. It warns when `settings.yml` `voice:`
