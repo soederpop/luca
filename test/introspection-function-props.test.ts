@@ -84,4 +84,94 @@ describe('introspection scanner: function-valued properties', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('reads @param tags for arrow-function properties and names destructured parameters', async () => {
+    const dir = join(tmpdir(), `luca-scan-params-${process.pid}-${Date.now()}`)
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, 'param-docs.ts')
+
+    writeFileSync(file, `
+      import { Feature } from '../feature.js'
+
+      type SearchOpts = { query: string; limit?: number }
+      type Runner = (task: string, retries?: number) => Promise<void>
+
+      /** A fixture feature for parameter documentation */
+      export class ParamDocs extends Feature {
+        static override shortcut = "features.paramDocs" as const
+
+        /**
+         * Search with a destructured parameter
+         * @param options - The search options
+         * @param options.query - The text to search for
+         */
+        search({ query, limit }: SearchOpts) { return [query, limit] }
+
+        /**
+         * Same, documented with the opts alias
+         * @param opts - The lookup options
+         * @param {number} extra - A normal parameter
+         */
+        lookup({ query }: SearchOpts, extra: number) { return [query, extra] }
+
+        /** Destructured parameter without a @param tag */
+        bare({ query }: SearchOpts) { return query }
+
+        /** Two destructured parameters next to one named options */
+        merge(options: SearchOpts, { query }: SearchOpts, [first]: string[] = []) { return [options, query, first] }
+
+        /**
+         * Run a task
+         * @param task - The task to run
+         * @param {number} [retries=0] - How many times to retry
+         */
+        run: Runner = async (task, retries = 0) => {}
+
+        /**
+         * Arrow property with a destructured parameter
+         * @param options - The find options
+         */
+        find = ({ query }: SearchOpts) => query
+
+        /** Arrow property without @param tags */
+        plain = (name: string) => name
+      }
+    `)
+
+    try {
+      const scanner = container.feature('introspectionScanner', { src: [file] })
+      const results = await scanner.scan()
+      const methods = results.find((r: any) => r.id === 'features.paramDocs')!.methods
+
+      // Destructured parameter: named `options`, matched by @param options
+      expect(Object.keys(methods.search.parameters)).toEqual(['options'])
+      expect(methods.search.parameters.options.type).toBe('SearchOpts')
+      expect(methods.search.parameters.options.description).toBe('The search options')
+      expect(methods.search.parameters.options.properties.query.description).toBe('The text to search for')
+      expect(methods.search.required).toEqual(['options'])
+
+      // ...or by @param opts; normal named parameters are unchanged
+      expect(Object.keys(methods.lookup.parameters)).toEqual(['options', 'extra'])
+      expect(methods.lookup.parameters.options.description).toBe('The lookup options')
+      expect(methods.lookup.parameters.extra).toEqual({ type: 'number', description: 'A normal parameter' })
+      expect(methods.lookup.required).toEqual(['options', 'extra'])
+
+      // No tag: generic fallback under the stable name
+      expect(methods.bare.parameters.options.description).toBe('Parameter options')
+
+      // Name collisions fall back to the 1-based position
+      expect(Object.keys(methods.merge.parameters)).toEqual(['options', 'options2', 'options3'])
+      expect(methods.merge.required).toEqual(['options', 'options2'])
+
+      // Arrow-function properties read @param tags from the property's JSDoc
+      expect(methods.run.parameters.task.description).toBe('The task to run')
+      expect(methods.run.parameters.retries.description).toBe('How many times to retry')
+      expect(methods.run.required).toEqual(['task'])
+      expect(methods.find.parameters.options.description).toBe('The find options')
+      expect(methods.find.required).toEqual(['options'])
+      expect(methods.plain.parameters.name).toEqual({ type: 'string', description: 'Parameter name' })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

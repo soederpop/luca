@@ -477,7 +477,7 @@ export class IntrospectionScannerFeature extends Feature<IntrospectionScannerSta
     return null;
   }
 
-  private extractJSDocParamDescriptions(method: ts.MethodDeclaration): {
+  private extractJSDocParamDescriptions(method: ts.Node): {
     params: Record<string, string>,
     subProps: Record<string, Record<string, string>>
   } {
@@ -599,17 +599,16 @@ export class IntrospectionScannerFeature extends Feature<IntrospectionScannerSta
     if (!fn) return null;
 
     const description = this.extractJSDocFromNode(member, member.getSourceFile()) || '';
-    const parameters: Record<string, { type: string, description: string }> = {};
+    // The JSDoc block (and its @param tags) sits on the property, not on the function expression
+    const parameters = this.extractParameters(fn, member);
+    const paramNames = this.parameterNames(fn.parameters);
     const required: string[] = [];
 
-    for (const param of fn.parameters) {
-      const paramName = param.name.getText();
-      const type = param.type ? param.type.getText() : 'any';
-      parameters[paramName] = { type, description: `Parameter ${paramName}` };
+    fn.parameters.forEach((param, index) => {
       if (!param.questionToken && !param.initializer && !param.dotDotDotToken) {
-        required.push(paramName);
+        required.push(paramNames[index]!);
       }
-    }
+    });
 
     const returns = fn.type ? fn.type.getText() : (member.type ? member.type.getText() : 'any');
     const examples = this.extractJSDocExamples(member);
@@ -884,19 +883,39 @@ export class IntrospectionScannerFeature extends Feature<IntrospectionScannerSta
     'never', 'unknown', 'object', 'bigint', 'symbol',
   ]);
 
-  private extractParameters(method: ts.MethodDeclaration): Record<string, { type: string, description: string, properties?: Record<string, { type: string, description: string }> }> {
+  /**
+   * Names for a parameter list. A destructured parameter (`{ query, limit }: SearchOpts`)
+   * has no name of its own, and its source text can never match a JSDoc `@param` tag,
+   * so it is named `options` (or `options<position>`, 1-based, when `options` is taken).
+   */
+  private parameterNames(params: ts.NodeArray<ts.ParameterDeclaration>): string[] {
+    const named = params.filter(param => ts.isIdentifier(param.name)).map(param => param.name.getText());
+
+    return params.map((param, index) => {
+      if (ts.isIdentifier(param.name)) return param.name.getText();
+      const name = named.includes('options') ? `options${index + 1}` : 'options';
+      named.push(name);
+      return name;
+    });
+  }
+
+  private extractParameters(method: ts.SignatureDeclaration, docNode: ts.Node = method): Record<string, { type: string, description: string, properties?: Record<string, { type: string, description: string }> }> {
     const parameters: Record<string, { type: string, description: string, properties?: Record<string, { type: string, description: string }> }> = {};
 
     // Extract JSDoc parameter descriptions (including sub-property descriptions)
-    const { params: paramDescriptions, subProps } = this.extractJSDocParamDescriptions(method);
+    const { params: paramDescriptions, subProps } = this.extractJSDocParamDescriptions(docNode);
     const sourceFile = method.getSourceFile();
+    const paramNames = this.parameterNames(method.parameters);
 
-    for (const param of method.parameters) {
-      const paramName = param.name.getText();
+    for (const [index, param] of method.parameters.entries()) {
+      const paramName = paramNames[index]!;
       const type = param.type ? param.type.getText() : 'any';
 
+      // A destructured parameter named `options` may also be documented as `@param opts`
+      const docName = paramName === 'options' && !ts.isIdentifier(param.name) && !(paramName in paramDescriptions) && !subProps[paramName] ? 'opts' : paramName;
+
       // Use JSDoc description if available, otherwise fallback to generic description
-      const description = paramDescriptions[paramName] || `Parameter ${paramName}`;
+      const description = paramDescriptions[docName] || `Parameter ${paramName}`;
 
       const entry: { type: string, description: string, properties?: Record<string, { type: string, description: string }> } = { type, description };
 
@@ -911,7 +930,7 @@ export class IntrospectionScannerFeature extends Feature<IntrospectionScannerSta
 
       // Merge JSDoc sub-property descriptions (e.g. @param {boolean} [options.cached] - ...)
       // into the resolved type properties
-      const jsdocSubProps = subProps[paramName];
+      const jsdocSubProps = subProps[docName];
       if (jsdocSubProps) {
         if (!entry.properties) entry.properties = {};
         for (const [propName, propDesc] of Object.entries(jsdocSubProps)) {
@@ -1178,9 +1197,11 @@ export class IntrospectionScannerFeature extends Feature<IntrospectionScannerSta
   }
 
   private extractRequiredParameters(method: ts.MethodDeclaration): string[] {
-    return method.parameters
-      .filter(param => !param.questionToken && !param.initializer)
-      .map(param => param.name.getText());
+    const paramNames = this.parameterNames(method.parameters);
+    return paramNames.filter((_, index) => {
+      const param = method.parameters[index]!;
+      return !param.questionToken && !param.initializer;
+    });
   }
 
   private extractReturnType(method: ts.MethodDeclaration): string {
