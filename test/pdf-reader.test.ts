@@ -6,7 +6,7 @@ import { NodeContainer } from '../src/node/container'
  * Each entry in pageTexts is one page; null makes a page with no text layer,
  * which is how a scanned page looks to a text extractor.
  */
-function makePdf(pageTexts: (string | null)[], title?: string): Uint8Array {
+function makePdf(pageTexts: (string | null | { raw: string })[], title?: string): Uint8Array {
   const objects: string[] = []
   const add = (body: string) => { objects.push(body); return objects.length }
 
@@ -17,7 +17,7 @@ function makePdf(pageTexts: (string | null)[], title?: string): Uint8Array {
 
   const pageIds: number[] = []
   for (const text of pageTexts) {
-    const stream = text === null ? '' : `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`
+    const stream = text === null ? '' : typeof text === 'object' ? text.raw : `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`
     const contentId = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`)
     pageIds.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${contentId} 0 R >>`))
   }
@@ -91,5 +91,27 @@ describe('pdfReader', () => {
     expect(out).toContain('--- page 3 ---')
     expect(out).toContain('No text layer on pages 3')
     expect(await handlers.readPdf({ path: 'nope.pdf' })).toStartWith('Error:')
+  })
+})
+
+describe('pdfReader text runs', () => {
+  const pdf = new NodeContainer().feature('pdfReader')
+
+  // Each word is its own text run with no space in the string, the way many
+  // generated PDFs draw words and table cells.
+  it('puts a space between separate runs on one line', async () => {
+    const raw = 'BT /F1 12 Tf 72 700 Td (Web) Tj ET BT /F1 12 Tf 110 700 Td (fonts) Tj ET'
+    expect(await pdf.text(makePdf([{ raw }]))).toBe('Web fonts')
+  })
+
+  it('puts a space when a run starts left of the previous one', async () => {
+    // A form that draws the value before its label on the same baseline.
+    const raw = 'BT /F1 12 Tf 200 700 Td (HSBC) Tj ET BT /F1 12 Tf 72 700 Td (Swift Code:) Tj ET'
+    expect(await pdf.text(makePdf([{ raw }]))).toBe('HSBC Swift Code:')
+  })
+
+  it('breaks the line when the baseline changes', async () => {
+    const raw = 'BT /F1 12 Tf 72 700 Td (First) Tj ET BT /F1 12 Tf 72 680 Td (Second) Tj ET'
+    expect(await pdf.text(makePdf([{ raw }]))).toBe('First\nSecond')
   })
 })

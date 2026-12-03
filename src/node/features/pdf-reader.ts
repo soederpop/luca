@@ -237,7 +237,8 @@ export class PdfReader extends Feature<PdfReaderState, PdfReaderOptions> {
     try {
       // Loaded lazily: pdf.js is large and most processes never read a PDF.
       const unpdf = await import('unpdf')
-      doc = await unpdf.getDocumentProxy(await this.toBytes(source))
+      // verbosity 0: pdf.js otherwise prints font warnings straight to the console.
+      doc = await unpdf.getDocumentProxy(await this.toBytes(source), { verbosity: 0 })
       const result = await fn(doc, unpdf)
       this.setState({ lastPath: typeof source === 'string' ? source : undefined, lastPageCount: doc.numPages, lastError: undefined })
       this.emit('read', label, doc.numPages)
@@ -247,7 +248,8 @@ export class PdfReader extends Feature<PdfReaderState, PdfReaderOptions> {
       this.emit('error', err)
       throw err
     } finally {
-      await doc?.destroy?.()
+      // pdf.js 5 moved destroy() from the document to its loading task.
+      await doc?.loadingTask?.destroy()
     }
   }
 
@@ -269,17 +271,47 @@ function clamp(n: number, min: number, max: number) {
 }
 
 /**
- * pdf.js returns positioned text runs. hasEOL marks where a line ends, so
- * join the runs and break lines there.
+ * pdf.js returns positioned text runs. hasEOL marks only some line ends, and
+ * many PDFs draw each word or table cell as its own run with no space in the
+ * string. Gluing the strings gives "opensans13px". So use the run positions:
+ * a change in baseline is a new line, and a horizontal gap is a space.
  */
-function joinTextItems(items: Array<{ str?: string; hasEOL?: boolean }>): string {
+function joinTextItems(items: Array<{ str?: string; hasEOL?: boolean; transform?: number[]; width?: number; height?: number }>): string {
   let out = ''
+  let prev: { x: number; y: number; end: number; size: number; eol: boolean } | null = null
   for (const item of items) {
     if (typeof item.str !== 'string') continue
+    const t = item.transform ?? [1, 0, 0, 1, 0, 0]
+    const x = t[4] ?? 0
+    const y = t[5] ?? 0
+    const size = Math.abs(t[3] ?? 0) || item.height || 10
+
+    if (prev && !prev.eol && item.str) {
+      const tail = out.slice(-1)
+      if (Math.abs(y - prev.y) > Math.min(size, prev.size) * 0.5) {
+        if (tail !== '\n') out += '\n'
+      } else if (isWordGap(x - prev.end, Math.min(size, prev.size)) && !/\s/.test(tail) && !/^\s/.test(item.str)) {
+        out += ' '
+      }
+    }
+
     out += item.str
     if (item.hasEOL) out += '\n'
+    // Empty runs carry no position worth keeping, except a line break.
+    if (item.str || item.hasEOL || !prev) {
+      prev = { x, y, end: x + (item.width ?? 0), size, eol: !!item.hasEOL }
+    }
   }
   return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+/**
+ * A forward gap wider than a tenth of the font size separates words. A big
+ * backward jump also does: forms and tables often draw a value before its
+ * label on the same baseline, so the next run starts left of the last one.
+ */
+function isWordGap(gap: number, size: number): boolean {
+  return gap > size * 0.1 || gap < -size
 }
 
 export default PdfReader
