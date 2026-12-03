@@ -180,9 +180,22 @@ export class ContainerLink extends Feature<ContainerLinkState, ContainerLinkOpti
   }
 
   /**
-   * Start the WebSocket server and begin accepting connections.
+   * Start the WebSocket server and begin accepting connections. The port
+   * comes from the `port` option (default 8089). A second call does nothing.
    *
    * @returns This feature instance for chaining
+   *
+   * @example
+   * ```typescript
+   * // (no-run) opens a port
+   * const link = container.feature('containerLink', { port: 8089 })
+   * await link.start()
+   * link.isListening        // true
+   * link.state.get('port')  // 8089
+   * link.on('connection', (uuid, meta) => {
+   *   // meta => { url, capabilities, meta } as the web container sent them
+   * })
+   * ```
    */
   async start(): Promise<this> {
     if (this._wss) return this
@@ -207,6 +220,18 @@ export class ContainerLink extends Feature<ContainerLinkState, ContainerLinkOpti
    * `wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req))`.
    *
    * @returns The noServer-mode WebSocketServer
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs an HTTP server to attach to
+   * const link = container.feature('containerLink')
+   * const wss = link.attachNoServer()
+   * httpServer.on('upgrade', (req, socket, head) => {
+   *   if (req.url !== '/link') return socket.destroy()
+   *   wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req))
+   * })
+   * // state.listening is true, state.port stays undefined
+   * ```
    */
   attachNoServer(): WebSocketServer {
     if (this._wss) return this._wss
@@ -251,9 +276,18 @@ export class ContainerLink extends Feature<ContainerLinkState, ContainerLinkOpti
   }
 
   /**
-   * Stop the WebSocket server and disconnect all clients.
+   * Stop the WebSocket server and disconnect all clients. Evals that still
+   * wait for an answer reject with "ContainerLink stopped".
    *
    * @returns This feature instance for chaining
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a started link
+   * await link.stop()
+   * link.isListening     // false
+   * link.connectionCount // 0
+   * ```
    */
   async stop(): Promise<this> {
     this.stopHeartbeat()
@@ -297,6 +331,20 @@ export class ContainerLink extends Feature<ContainerLinkState, ContainerLinkOpti
    * @param context - Optional context variables to inject
    * @param timeout - Timeout in ms (default 10000)
    * @returns The eval result
+   *
+   * `containerId` is the uuid the web container registered with: take it
+   * from the `connection` event or from getConnections(). The promise rejects
+   * when the id is unknown, when the page code throws, or on timeout.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a connected web container
+   * const [first] = link.getConnections()
+   * const title = await link.eval<string>(first.uuid, 'document.title')
+   * // 'Bicycle Shop'
+   * const sum = await link.eval<number>(first.uuid, 'a + b', { a: 2, b: 3 }, 5000)
+   * // 5
+   * ```
    */
   async eval<T = any>(containerId: string, code: string, context?: Record<string, any>, timeout = 10000): Promise<T> {
     const conn = this._connections.get(containerId)
@@ -332,6 +380,19 @@ export class ContainerLink extends Feature<ContainerLinkState, ContainerLinkOpti
    * @param context - Optional context variables to inject
    * @param timeout - Timeout in ms (default 10000)
    * @returns Map of containerId → result or Error
+   *
+   * This never rejects. A container that fails or times out has an Error as
+   * its value, so test each value with `instanceof Error`.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs connected web containers
+   * const results = await link.broadcast<string>('location.href')
+   * for (const [uuid, value] of results) {
+   *   if (value instanceof Error) console.log(uuid, 'failed:', value.message)
+   *   else console.log(uuid, value)
+   * }
+   * ```
    */
   async broadcast<T = any>(code: string, context?: Record<string, any>, timeout = 10000): Promise<Map<string, T | Error>> {
     const results = new Map<string, T | Error>()
@@ -353,6 +414,14 @@ export class ContainerLink extends Feature<ContainerLinkState, ContainerLinkOpti
    * Get metadata of all connected containers.
    *
    * @returns Array of connection metadata (without ws reference)
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a connected web container
+   * link.getConnections()
+   * // [{ uuid: 'tab-1', url: 'http://localhost:3000/', capabilities: ['dom'], meta: { page: 'home' }, missedHeartbeats: 0 }]
+   * // url, capabilities and meta are what the web container sent and can be undefined
+   * ```
    */
   getConnections(): Array<Omit<ConnectedContainer, 'ws' | 'token'>> {
     return Array.from(this._connections.values()).map(({ ws, token, ...rest }) => rest)
@@ -363,6 +432,13 @@ export class ContainerLink extends Feature<ContainerLinkState, ContainerLinkOpti
    *
    * @param containerId - UUID of the container to disconnect
    * @param reason - Optional reason string
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a connected web container
+   * link.on('disconnection', (uuid, reason) => console.log(uuid, reason)) // 'tab-1' 'page retired'
+   * link.disconnect('tab-1', 'page retired') // an unknown id is ignored
+   * ```
    */
   disconnect(containerId: string, reason?: string): void {
     const conn = this._connections.get(containerId)
@@ -508,7 +584,16 @@ export class ContainerLink extends Feature<ContainerLinkState, ContainerLinkOpti
     }
   }
 
-  /** Generate a cryptographically random token for connection auth. */
+  /**
+   * Generate a cryptographically random token for connection auth. The link
+   * calls this for each web container that registers. You rarely need it.
+   *
+   * @example
+   * ```typescript
+   * const token = container.feature('containerLink').generateToken()
+   * token.length // 64 (32 random bytes as hex)
+   * ```
+   */
   generateToken(): string {
     return randomBytes(32).toString('hex')
   }
@@ -535,6 +620,17 @@ export class ContainerLink extends Feature<ContainerLinkState, ContainerLinkOpti
    *
    * @param containerId - UUID of the target container
    * @param msg - The message to send
+   *
+   * This is the raw channel: you build the whole envelope. The stock web
+   * container acts only on `eval`, `ping` and `disconnect` and drops every
+   * other type, so to push data to a page use eval(). An unknown id is ignored.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a connected web container
+   * link.sendTo('tab-1', { type: 'ping', id: container.utils.uuid(), timestamp: Date.now() })
+   * // the web container answers with a pong, which resets its missed heartbeats
+   * ```
    */
   sendTo(containerId: string, msg: LinkMessage): void {
     const conn = this._connections.get(containerId)

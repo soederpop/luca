@@ -344,6 +344,25 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
    *
    * @param name - Unique tool name
    * @param options - Tool schema, description, and handler
+   * @returns This server, so calls chain
+   *
+   * @example
+   * ```typescript
+   * const mcp = container.server('mcp', { serverName: 'bike-shop', serverVersion: '1.0.0' })
+   * // `z` is zod. In a script it is a global; in a module, import it from 'zod'.
+   * mcp.tool('stock_count', {
+   *   description: 'How many bikes of a model are in stock',
+   *   schema: z.object({ model: z.string().describe('The bike model') }),
+   *   // args are already validated; ctx is { container }
+   *   handler: async (args, ctx) => `${args.model}: 3 in stock`,
+   * })
+   * // The client receives { content: [{ type: 'text', text: 'Roadster: 3 in stock' }] }
+   * // Return a STRING. A plain object is sent as it is, with no text content,
+   * // so use JSON.stringify(data) for structured data.
+   * // Arguments that fail the schema, and a handler that throws, come back to
+   * // the client as { isError: true } with the message. The server keeps running.
+   * console.log(mcp.state.get('toolCount')) // 1
+   * ```
    */
   override tool(name: string, options: ToolRegistrationOptions): this {
     let jsonSchema: Record<string, any> | undefined
@@ -379,6 +398,13 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
    *
    * @param name - Name of the tool to remove
    * @returns true when a tool with that name existed
+   * @example
+   * ```typescript
+   * const mcp = container.server('mcp', { serverName: 'bike-shop', serverVersion: '1.0.0' })
+   * mcp.tool('stock_count', { description: 'Count stock', handler: async () => '3' })
+   * console.log(mcp.removeTool('stock_count')) // true
+   * console.log(mcp.removeTool('stock_count')) // false (already gone)
+   * ```
    */
   removeTool(name: string): boolean {
     const removed = this._tools.delete(name)
@@ -425,6 +451,24 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
    *
    * @param uri - Unique resource URI (e.g. "project://readme")
    * @param handlerOrOptions - Handler function or options object with handler
+   * @returns This server, so calls chain
+   *
+   * @example
+   * ```typescript
+   * const mcp = container.server('mcp', { serverName: 'bike-shop', serverVersion: '1.0.0' })
+   * // Short form: the handler returns the resource text
+   * mcp.resource('shop://hours', () => 'Open 9 to 5')
+   *
+   * // Long form, with metadata. The handler gets (uri, ctx) and returns a string.
+   * mcp.resource('shop://prices', {
+   *   name: 'Price list',
+   *   description: 'Current prices',
+   *   mimeType: 'application/json', // default: text/plain
+   *   handler: async (uri, ctx) => JSON.stringify({ roadster: 450 }),
+   * })
+   * // A client that reads shop://prices gets
+   * // { contents: [{ uri: 'shop://prices', mimeType: 'application/json', text: '{"roadster":450}' }] }
+   * ```
    */
   resource(
     uri: string,
@@ -457,6 +501,21 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
    *
    * @param name - Unique prompt name
    * @param options - Prompt handler, optional args schema, and description
+   * @returns This server, so calls chain
+   *
+   * @example
+   * ```typescript
+   * const mcp = container.server('mcp', { serverName: 'bike-shop', serverVersion: '1.0.0' })
+   * mcp.prompt('repair_quote', {
+   *   description: 'Write a repair quote',
+   *   args: { part: z.string() }, // a record of zod types, NOT z.object(); values arrive as strings
+   *   handler: (args, ctx) => [
+   *     { role: 'user', content: `Write a quote to repair the ${args.part}.` },
+   *   ],
+   * })
+   * // A client that gets the prompt with { part: 'chain' } receives
+   * // { messages: [{ role: 'user', content: { type: 'text', text: 'Write a quote to repair the chain.' } }] }
+   * ```
    */
   prompt(name: string, options: PromptRegistrationOptions): this {
     const registered: RegisteredPrompt = {
@@ -476,6 +535,17 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
   /**
    * Configure the MCP protocol server and register all protocol handlers.
    * Called automatically before start() if not already configured.
+   * You do not need to call it: `start()` does. Tools, resources and prompts
+   * can be registered before or after.
+   *
+   * @returns This server
+   *
+   * @example
+   * ```typescript
+   * const mcp = container.server('mcp', { serverName: 'bike-shop', serverVersion: '1.0.0' })
+   * await mcp.configure()
+   * console.log(mcp.isConfigured) // true
+   * ```
    */
   override async configure(): Promise<this> {
     if (this.isConfigured) return this
@@ -512,6 +582,24 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
    * @param options - Transport configuration. Defaults to stdio.
    * @param options.transport - 'stdio' for CLI integration, 'http' for remote access
    * @param options.port - Port for HTTP transport (default 3001)
+   * @param options.host - Not used by the HTTP transport today
+   * @param options.mcpCompat - `'standard'` or `'codex'` (HTTP quirks of the Codex client)
+   * @param options.stdioCompat - `'standard'`, `'codex'` or `'auto'`
+   * @returns This server
+   *
+   * @example
+   * ```typescript
+   * const mcp = container.server('mcp', { serverName: 'bike-shop', serverVersion: '1.0.0' })
+   * mcp.tool('stock_count', { description: 'Count stock', handler: async () => '3 in stock' })
+   *
+   * // HTTP: clients connect to http://localhost:3001/mcp (the path is always /mcp)
+   * await mcp.start({ transport: 'http', port: 3001 })
+   * console.log(mcp.state.get('transport'), mcp.state.get('listening')) // 'http' true
+   *
+   * // stdio (the default) is for a process that an MCP client launches. It takes
+   * // over stdin and stdout, so the program must not console.log after this:
+   * // await mcp.start()
+   * ```
    */
   override async start(options?: {
     transport?: 'stdio' | 'http'
@@ -547,6 +635,18 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
 
   /**
    * Stop the MCP server and close all connections.
+   * With the HTTP transport the listener itself stays bound to the port after
+   * stop(): end the process to free it.
+   *
+   * @returns This server
+   *
+   * @example
+   * ```typescript
+   * const mcp = container.server('mcp', { serverName: 'bike-shop', serverVersion: '1.0.0' })
+   * await mcp.start({ transport: 'http', port: 3001 })
+   * await mcp.stop()
+   * console.log(mcp.state.get('listening'), mcp.state.get('stopped')) // false true
+   * ```
    */
   override async stop(): Promise<this> {
     if (this.isStopped) return this

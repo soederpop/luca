@@ -64,13 +64,55 @@ export type ExtractorKind = 'text' | 'list' | 'code'
  * first, so they win a prefix overlap unless the workspace model has a
  * `match` function or the document sets `_model` in its frontmatter.
  *
- * contentDb installs this on load, so every project gets it.
+ * contentDb installs this on load, so every project gets it. You do not
+ * call `install` or `apply` in normal use: write the model file, then
+ * `await container.docs.load()` (or `reload()`).
+ *
+ * `docs/models.md` is also a document of the collection, with the id `'models'`.
  *
  * @example
  * ```typescript
- * await container.docs.load()
- * const m = container.feature('markdownModels')
- * console.log(m.state.get('models'), m.state.get('errors'))
+ * // docs/models.md holds:
+ * //
+ * //   ## Guide
+ * //
+ * //   A how-to for the workshop.
+ * //
+ * //   ```ts
+ * //   ({
+ * //     prefix: 'guides',
+ * //     meta: z.object({ title: z.string().optional() }),
+ * //     sections: { brakes: section('Brakes', { extract: extract.text }) },
+ * //   })
+ * //   ```
+ * //   // docs/models.md: a `## Name` heading, a description, then one ts fence.
+ * //   const fs = container.feature('fs')
+ * //   const fence = '`'.repeat(3)
+ * //   await fs.ensureFolder('docs/guides')
+ * //   await fs.writeFileAsync('docs/models.md', `## Guide
+ * //
+ * //   A how-to for the workshop.
+ * //
+ * //   ${fence}ts
+ * //   ({
+ * //     prefix: 'guides',
+ * //     meta: z.object({ title: z.string().optional() }),
+ * //     sections: { brakes: section('Brakes', { extract: extract.text }) },
+ * //   })
+ * //   ${fence}
+ * //   `)
+ * //   await fs.writeFileAsync('docs/guides/repairs.md', '# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable tension.\n')
+ * //
+ * //
+ * //   await container.docs.reload()
+ * //   const m = container.feature('markdownModels')
+ * //   console.log(m.state.get('models'))  // ['Guide']
+ * //   console.log(m.state.get('sources')) // { Guide: '/path/to/project/docs/models.md' }
+ * //   console.log(m.state.get('errors'))  // [] or [{ file, model, message }]
+ * //
+ * //   const guides = await container.docs.query(container.docs.models.Guide).fetchAll()
+ * //   console.log(guides[0].id, guides[0].sections.brakes)
+ * //   // guides/repairs Adjust the brake cable tension.
  * ```
  */
 export class MarkdownModels extends Feature<MarkdownModelsState, MarkdownModelsOptions> {
@@ -91,6 +133,18 @@ export class MarkdownModels extends Feature<MarkdownModelsState, MarkdownModelsO
    * and refresh. Every caller of `docs.load()`, `docs.reload()` and
    * `collection.load({ refresh: true })` goes through `collection.load`.
    * A second install on the same collection does nothing.
+   * contentDb calls this from `load()` and `reload()`, so you only need it
+   * for a contentDb instance you made yourself and have not loaded.
+   *
+   * @param docs - The contentDb instance to hook (default: `container.docs`)
+   * @returns This feature
+   * @example
+   * ```typescript
+   * const docs = container.feature('contentDb', { rootPath: './docs' })
+   * const m = await container.feature('markdownModels').install(docs)
+   * await docs.load()
+   * console.log(m.state.get('installed'), m.state.get('models')) // true ['Guide']
+   * ```
    */
   async install(docs: any = (this.container as any).docs): Promise<this> {
     const collection = docs.collection
@@ -113,19 +167,82 @@ export class MarkdownModels extends Feature<MarkdownModelsState, MarkdownModelsO
     return this
   }
 
-  /** The extractors in scope as `extract`. The same function objects every time. */
+  /**
+   * The extractors in scope as `extract`. The same function objects every time.
+   * Each one takes a section query (or `doc.astQuery`) and returns plain data.
+   *
+   * @param docs - The contentDb instance (default: `container.docs`)
+   * @returns `{ text, list, code }`: `text` gives the paragraphs as one string, `list` gives one string per list item, `code` gives the value of each code block
+   * @example
+   * ```typescript
+   * const fs = container.feature('fs')
+   * await fs.ensureFolder('docs/guides')
+   * await fs.writeFileAsync('docs/guides/repairs.md', '# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable tension.\n')
+   *
+   * await container.docs.reload()
+   * const extract = container.feature('markdownModels').extractors()
+   * const doc = container.docs.collection.document('guides/repairs')
+   * console.log(extract.text(doc.querySection('Brakes'))) // 'Adjust the brake cable tension.'
+   * console.log(extract.list(doc.astQuery))               // [] (the document has no list)
+   * ```
+   */
   extractors(docs: any = (this.container as any).docs) {
     return this._extractors ??= makeExtractors(docs.contentbase.toString)
   }
 
-  /** Which ready-made extractor a section uses, or null for its own function. */
+  /**
+   * Which ready-made extractor a section uses, or null for its own function.
+   * The test is identity, so pass the function from the model definition.
+   *
+   * @param fn - A section's `extract` function
+   * @param docs - The contentDb instance (default: `container.docs`)
+   * @returns `'text'`, `'list'`, `'code'` or null
+   * @example
+   * ```typescript
+   * // docs/models.md: a `## Name` heading, a description, then one ts fence.
+   * const fs = container.feature('fs')
+   * const fence = '`'.repeat(3)
+   * await fs.ensureFolder('docs/guides')
+   * await fs.writeFileAsync('docs/models.md', `## Guide
+   *
+   * A how-to for the workshop.
+   *
+   * ${fence}ts
+   * ({
+   *   prefix: 'guides',
+   *   meta: z.object({ title: z.string().optional() }),
+   *   sections: { brakes: section('Brakes', { extract: extract.text }) },
+   * })
+   * ${fence}
+   * `)
+   * await fs.writeFileAsync('docs/guides/repairs.md', '# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable tension.\n')
+   *
+   *
+   * await container.docs.reload()
+   * const m = container.feature('markdownModels')
+   * const guide = container.docs.models.Guide
+   * console.log(m.extractorKind(guide.sections.brakes.extract)) // 'text'
+   * console.log(m.extractorKind(() => 1))                       // null
+   * ```
+   */
   extractorKind(fn: unknown, docs: any = (this.container as any).docs): ExtractorKind | null {
     const all = this.extractors(docs) as Record<string, unknown>
     for (const [kind, f] of Object.entries(all)) if (f === fn) return kind as ExtractorKind
     return null
   }
 
-  /** Absolute paths of the workspace model files, `models.md` first. */
+  /**
+   * Absolute paths of the workspace model files, `models.md` first, then
+   * `models/*` by name. Template files and `.d.ts` files are left out.
+   * `docs/models.ts` is not in the list: contentbase loads that one itself.
+   *
+   * @param docs - The contentDb instance (default: `container.docs`)
+   * @example
+   * ```typescript
+   * const files = container.feature('markdownModels').sourceFiles()
+   * // ['/path/to/project/docs/models.md', '/path/to/project/docs/models/Invoice.md']
+   * ```
+   */
   sourceFiles(docs: any = (this.container as any).docs): string[] {
     const fs = this.container.feature('fs') as any
     const { paths } = this.container as any
@@ -146,7 +263,20 @@ export class MarkdownModels extends Feature<MarkdownModelsState, MarkdownModelsO
   /**
    * Parse the workspace model files and register what they define. Never
    * throws: a broken block is recorded in `state.errors` and the other
-   * models still load.
+   * models still load. It does nothing when the files did not change.
+   * `docs.reload()` runs it for you; call it directly to pick up an edited
+   * model file without a reload of the documents.
+   *
+   * @param docs - The contentDb instance (default: `container.docs`)
+   * @example
+   * ```typescript
+   * await container.docs.load()
+   * const m = container.feature('markdownModels')
+   * // ...append a "## Shop Notice" model to docs/models.md, then:
+   * await m.apply()
+   * console.log(m.state.get('models')) // ['Guide', 'ShopNotice']
+   * console.log(m.state.get('errors')) // [] when every block ran
+   * ```
    */
   async apply(docs: any = (this.container as any).docs): Promise<void> {
     if (this._applying) return this._applying

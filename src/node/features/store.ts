@@ -361,7 +361,20 @@ export class Store extends Feature<z.infer<typeof FeatureStateSchema>, StoreFeat
       .sort()
   }
 
-  /** The directory a scope's store files live in. */
+  /**
+   * The directory a scope's store files live in. The folder exists only after the first write.
+   *
+   * @param scope - 'project' (default), 'machine' or 'tmp'
+   * @returns The absolute directory path
+   *
+   * @example
+   * ```typescript
+   * const stores = container.feature('store')
+   * stores.dirFor()          // => '<cwd>/.luca/store'
+   * stores.dirFor('machine') // => '<home>/.luca/store' (shared by every project of this user)
+   * stores.dirFor('tmp')     // => '<os tmpdir>/luca-store'
+   * ```
+   */
   dirFor(scope: StoreScope = 'project'): string {
     const { paths } = this.container
     const os = this.container.feature('os')

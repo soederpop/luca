@@ -310,6 +310,7 @@ export function fromSystemOneAnswer(
  *
  * @example
  * ```typescript
+ * // (no-run) needs a local model
  * const d = container.feature('decisions', { model: 'nimble' })
  * const r = await d.decide('Checkout has returned 500 errors since 9am.', {
  *   label: d.choice('Which label fits this ticket?', {

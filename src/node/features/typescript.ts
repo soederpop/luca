@@ -342,8 +342,11 @@ export class TypeScriptAst extends Feature {
    *
    * @example
    * ```typescript
-   * const fns = container.feature('typescript').functionExports(await fs.readFile('tools.ts'))
-   * console.log(fns.map(f => f.name))
+   * const fs = container.feature('fs')
+   * await fs.writeFileAsync('tools.ts', 'export const schemas = {}\nexport async function findBike(args: { id: string }) { return args.id }\nexport const listBikes = () => []\n')
+   *
+   * const fns = container.feature('typescript').functionExports(await fs.readFileAsync('tools.ts'))
+   * console.log(fns.map(f => f.name)) // ['findBike', 'listBikes']
    * ```
    */
   functionExports(source: SourceInput): TsExportInfo[] {

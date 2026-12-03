@@ -189,7 +189,14 @@ export class Scheduler extends Feature<SchedulerState, SchedulerOptions> {
    * one-shots and stopped tasks (check `active`).
    * @example
    * ```typescript
+   * const scheduler = container.feature('scheduler')
+   * scheduler.cron('0 9 * * mon-fri', () => console.log('digest'), { name: 'digest' })
+   * console.log(scheduler.tasks)
+   * // [{ name: 'digest', type: 'cron', spec: '0 9 * * mon-fri', active: true,
+   * //    running: false, runs: 0, errors: 0, nextRun: 1796310000000 }]
+   * // lastRun and lastError appear after the first run and the first error.
    * const stuck = scheduler.tasks.filter(t => t.active && t.errors > 0)
+   * scheduler.stopAll()
    * ```
    */
   get tasks(): ScheduledTaskInfo[] {
@@ -245,6 +252,10 @@ export class Scheduler extends Feature<SchedulerState, SchedulerOptions> {
    *   name: 'sync',
    *   immediate: true,
    * })
+   * console.log(poll.name) // 'sync'
+   * console.log(poll.info)
+   * // { name: 'sync', type: 'every', spec: '30s', active: true, running: false,
+   * //   runs: 1, errors: 0, lastRun: 1796260136181, nextRun: 1796260166181 }
    * // later
    * poll.stop() // or scheduler.stop('sync')
    * ```
@@ -365,7 +376,9 @@ export class Scheduler extends Feature<SchedulerState, SchedulerOptions> {
    * @returns true if an active task was stopped, false otherwise
    * @example
    * ```typescript
-   * scheduler.stop('sync')
+   * scheduler.every('30s', () => console.log('tick'), { name: 'sync' })
+   * scheduler.stop('sync') // true
+   * scheduler.stop('sync') // false, it is already stopped
    * ```
    */
   stop(name: string): boolean {
@@ -401,6 +414,9 @@ export class Scheduler extends Feature<SchedulerState, SchedulerOptions> {
    * Keep the process alive until a shutdown signal arrives, then stop all
    * tasks and resolve. This is the daemon lifecycle for long-running
    * commands — no `await new Promise(() => {})` needed.
+   *
+   * Schedule the tasks first, then call run(). run() takes no job list: it
+   * only waits. Nothing after `await scheduler.run()` executes until the signal.
    * @param options - Signals to listen for (default SIGINT/SIGTERM) and an onShutdown cleanup hook
    * @returns The name of the signal that triggered shutdown
    * @example

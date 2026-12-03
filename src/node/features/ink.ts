@@ -50,37 +50,32 @@ export const InkEventsSchema = FeatureEventsSchema.extend({
  *   block registry for rendering components inline in document flow ("poor man's MDX",
  *   used by `luca run` for markdown files with a `## Blocks` section)
  *
- * **Quick start:**
- * ```tsx
+ * Two things to get right: `ink.components`, `ink.hooks` and `ink.React` throw until
+ * `await ink.loadModules()` has run, and `ink.render()` is async, so await it.
+ *
+ * In a .tsx file you can write JSX in place of `React.createElement`:
+ * `await ink.render(<Box flexDirection="column"><Text color="green">hello</Text></Box>)`
+ *
+ * @extends Feature
+ *
+ * @example
+ * ```typescript
  * const ink = container.feature('ink', { enable: true })
+ * await ink.loadModules() // first: the getters below throw before this
  * const { Box, Text } = ink.components
  * const { React } = ink
  *
- * ink.render(
+ * await ink.render(
  *   React.createElement(Box, { flexDirection: 'column' },
  *     React.createElement(Text, { color: 'green' }, 'hello from ink'),
  *     React.createElement(Text, { dimColor: true }, 'powered by luca'),
  *   )
  * )
  *
- * await ink.waitUntilExit()
+ * // An interactive app: `await ink.waitUntilExit()` here, and call useApp().exit() inside it.
+ * // A static one: unmount when you are done.
+ * ink.unmount()
  * ```
- *
- * Or if you're in a .tsx file:
- * ```tsx
- * import React from 'react'
- * const ink = container.feature('ink', { enable: true })
- * const { Box, Text } = ink.components
- *
- * ink.render(
- *   <Box flexDirection="column">
- *     <Text color="green">hello from ink</Text>
- *     <Text dimColor>powered by luca</Text>
- *   </Box>
- * )
- * ```
- *
- * @extends Feature
  */
 export class Ink extends Feature<InkState, InkOptions> {
   static override shortcut = 'features.ink' as const
@@ -269,6 +264,20 @@ export class Ink extends Feature<InkState, InkOptions> {
    * @param node - A React element (JSX or React.createElement)
    * @param options - Ink render options (stdout, stdin, debug, etc.)
    * @returns The Ink instance with rerender, unmount, waitUntilExit, clear
+   *
+   * This is async: await it before you call `rerender`, `unmount` or `waitUntilExit`, which throw or do nothing when no app is mounted.
+   *
+   * @example
+   * ```typescript
+   * const ink = container.feature('ink', { enable: true })
+   * const { React } = await ink.loadModules()
+   * const { Text } = ink.components
+   *
+   * const app = await ink.render(React.createElement(Text, { color: 'green' }, 'Saved 3 files'))
+   * // app => { rerender, unmount, waitUntilExit, cleanup, clear }
+   * ink.state.get('mounted') // => true
+   * app.unmount()
+   * ```
    */
   async render(node: any, options: Record<string, any> = {}): Promise<any> {
     const ink = await this._getInk()

@@ -101,13 +101,17 @@ class FileDocument extends Document {
  * @extends Feature
  * @example
  * ```typescript
+ * const fs = container.feature('fs')
+ * await fs.ensureFolder('docs/guides')
+ * await fs.writeFileAsync('docs/guides/repairs.md', '---\ntitle: Repairs\ntags: [workshop]\n---\n\n# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable tension.\n')
+ * await fs.writeFileAsync('docs/README.md', '# Bicycle Shop\n\nNotes for the workshop.\n')
+ *
  * const contentDb = container.feature('contentDb', { rootPath: './docs' })
  * await contentDb.load()
- * console.log(contentDb.modelNames) // ['Article', 'Base']
+ * console.log(contentDb.modelNames) // ['Base'] (add docs/models.ts for your own models)
  *
  * // Every document id, README included
- * console.log(contentDb.available)
- * // ['README', 'articles/spring-sale', 'articles/winter-hours', 'guides/repairs']
+ * console.log(contentDb.available) // ['README', 'guides/repairs']
  *
  * // One document: title, frontmatter and body
  * const doc = contentDb.collection.document('guides/repairs')
@@ -407,17 +411,20 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    * @returns The tree as one string
    * @example
    * ```typescript
+   * const fs = container.feature('fs')
+   * await fs.ensureFolder('docs/guides')
+   * await fs.writeFileAsync('docs/guides/repairs.md', '---\ntitle: Repairs\ntags: [workshop]\n---\n\n# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable tension.\n')
+   * await fs.writeFileAsync('docs/README.md', '# Bicycle Shop\n')
+   *
    * const contentDb = container.feature('contentDb', { rootPath: './docs' })
    * console.log(contentDb.renderTree())
    * // docs
    * // ├── README.md
-   * // ├── articles
-   * // │   ├── spring-sale.md
-   * // │   └── winter-hours.md
-   * // ├── guides
-   * // │   └── repairs.md
-   * // └── models.ts
+   * // └── guides
+   * //     └── repairs.md
    * console.log(contentDb.renderTree({ depth: 1, dirsOnly: true }))
+   * // docs
+   * // └── guides
    * ```
    */
   renderTree(options?: { depth?: number; dirsOnly?: boolean }): string {
@@ -463,13 +470,15 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    * @returns One match object per matching line: `{ file, line, column, content }`. `file` is relative to the project folder, not to rootPath
    * @example
    * ```typescript
+   * const fs = container.feature('fs')
+   * await fs.ensureFolder('docs/guides')
+   * await fs.writeFileAsync('docs/guides/repairs.md', '---\ntitle: Repairs\ntags: [workshop]\n---\n\n# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable tension.\n')
+   *
    * const contentDb = container.feature('contentDb', { rootPath: './docs' })
    * const matches = await contentDb.grep('bicycle')
-   * // [
-   * //   { file: 'docs/guides/repairs.md', line: 8, column: 14, content: 'How we fix a bicycle.' },
-   * //   { file: 'docs/articles/spring-sale.md', line: 8, column: 7, content: 'Every bicycle is ten percent off in April.' },
-   * // ]
-   * await contentDb.grep({ pattern: 'todo|fixme', ignoreCase: true, maxResults: 20 })
+   * // [{ file: 'docs/guides/repairs.md', line: 8, column: 14, content: 'How we fix a bicycle.' }]
+   * const loose = await contentDb.grep({ pattern: 'BRAKE|todo', ignoreCase: true, maxResults: 20 })
+   * console.log(matches.length, loose.length) // 1 2
    * ```
    */
   async grep(options: string | GrepOptions) {
@@ -734,9 +743,13 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    * @returns This ContentDb instance for chaining
    * @example
    * ```typescript
+   * const fs = container.feature('fs')
+   * await fs.ensureFolder('docs/guides')
+   * await fs.writeFileAsync('docs/guides/repairs.md', '---\ntitle: Repairs\ntags: [workshop]\n---\n\n# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable tension.\n')
+   *
    * const contentDb = container.feature('contentDb', { rootPath: './docs' })
    * await contentDb.load()
-   * await container.fs.writeFileAsync('docs/guides/wheels.md', '# Wheels\n\nTrue the wheel.\n')
+   * await fs.writeFileAsync('docs/guides/wheels.md', '# Wheels\n\nTrue the wheel.\n')
    * console.log(contentDb.available.includes('guides/wheels')) // false
    * await contentDb.reload()
    * console.log(contentDb.available.includes('guides/wheels')) // true
@@ -1421,6 +1434,10 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    *
    * @example
    * ```typescript
+   * const fs = container.feature('fs')
+   * await fs.ensureFolder('docs/guides')
+   * await fs.writeFileAsync('docs/guides/repairs.md', '---\ntitle: Repairs\ntags: [workshop]\n---\n\n# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable tension.\n')
+   *
    * const contentDb = container.feature('contentDb', { rootPath: './docs' })
    * console.log(contentDb.searchIndexStatus.exists) // false until an index is built
    * // After a search or a build:
@@ -1553,15 +1570,20 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    * @returns `{ rootPath, totalDocuments, models, tree, hasSearchIndex }`
    * @example
    * ```typescript
+   * const fs = container.feature('fs')
+   * await fs.ensureFolder('docs/guides')
+   * await fs.writeFileAsync('docs/guides/repairs.md', '---\ntitle: Repairs\ntags: [workshop]\n---\n\n# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable tension.\n')
+   *
    * const contentDb = container.feature('contentDb', { rootPath: './docs' })
    * const overview = await contentDb.getCollectionOverview()
    * // {
    * //   rootPath: '/path/to/project/docs',
-   * //   totalDocuments: 4,
-   * //   models: { Article: 2, Base: 1 },
-   * //   tree: 'docs\n├── README.md\n├── articles\n│   ├── spring-sale.md\n...',
+   * //   totalDocuments: 1,
+   * //   models: { Base: 1 },
+   * //   tree: 'docs\n└── guides\n    └── repairs.md',
    * //   hasSearchIndex: false,
    * // }
+   * console.log(overview.totalDocuments, overview.models)
    * ```
    */
   async getCollectionOverview() {
@@ -1633,6 +1655,10 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    * @returns The document as a markdown string
    * @example
    * ```typescript
+   * const fs = container.feature('fs')
+   * await fs.ensureFolder('docs/guides')
+   * await fs.writeFileAsync('docs/guides/repairs.md', '---\ntitle: Repairs\ntags: [workshop]\n---\n\n# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable tension.\n')
+   *
    * const contentDb = container.feature('contentDb', { rootPath: './docs' })
    * const text = await contentDb.readDocument({ id: 'guides/repairs', include: ['Brakes'] })
    * // '# Repairs\n\nHow we fix a bicycle.\n\n# Brakes\n\nAdjust the brake cable tension.\n'
@@ -1654,15 +1680,23 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    * @returns One string: each document between `<!-- BEGIN: id -->` and `<!-- END: id -->` lines
    * @example
    * ```typescript
+   * const fs = container.feature('fs')
+   * await fs.ensureFolder('docs/guides')
+   * await fs.writeFileAsync('docs/guides/repairs.md', '---\ntitle: Repairs\ntags: [workshop]\n---\n\n# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable tension.\n')
+   * await fs.writeFileAsync('docs/guides/wheels.md', '# Wheels\n\nTrue the wheel.\n')
+   *
    * const contentDb = container.feature('contentDb', { rootPath: './docs' })
-   * const text = await contentDb.readMultipleDocuments({
-   *   ids: ['articles/spring-sale', 'articles/winter-hours'],
-   * })
-   * // <!-- BEGIN: articles/spring-sale -->
+   * const text = await contentDb.readMultipleDocuments({ ids: ['guides/repairs', 'guides/wheels'] })
+   * // <!-- BEGIN: guides/repairs -->
    * //
-   * // # Spring Sale
+   * // # Repairs
    * // ...
-   * // <!-- END: articles/spring-sale -->
+   * // <!-- END: guides/repairs -->
+   * //
+   * // <!-- BEGIN: guides/wheels -->
+   * // # Wheels
+   * // ...
+   * // <!-- END: guides/wheels -->
    * ```
    */
   async readMultipleDocuments(args: { ids: string[]; include?: string[]; exclude?: string[]; meta?: boolean }) {
@@ -1798,9 +1832,13 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    * @returns One `{ file, line, column, content }` object per matching line
    * @example
    * ```typescript
+   * const fs = container.feature('fs')
+   * await fs.ensureFolder('docs/guides')
+   * await fs.writeFileAsync('docs/guides/repairs.md', '---\ntitle: Repairs\ntags: [workshop]\n---\n\n# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable tension.\n')
+   *
    * const contentDb = container.feature('contentDb', { rootPath: './docs' })
    * await contentDb.searchContent({ pattern: 'brake' })
-   * // [{ file: 'docs/guides/repairs.md', line: 16, column: 12, content: 'Adjust the brake cable tension.' }]
+   * // [{ file: 'docs/guides/repairs.md', line: 12, column: 12, content: 'Adjust the brake cable tension.' }]
    * ```
    */
   async searchContent(args: { pattern: string; caseSensitive?: boolean }) {
@@ -1820,13 +1858,17 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    * @returns With an embedding provider: the `hybridSearch` array of `{ pathId, title, meta, score, snippet, ... }`. With none: `{ results, note }`, where `results` are keyword matches of the same shape (the words of the query, any of them, best match first)
    * @example
    * ```typescript
+   * const fs = container.feature('fs')
+   * await fs.ensureFolder('docs/guides')
+   * await fs.writeFileAsync('docs/guides/repairs.md', '---\ntitle: Repairs\ntags: [workshop]\n---\n\n# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable tension.\n')
+   *
    * const contentDb = container.feature('contentDb', { rootPath: './docs' })
-   * const found = await contentDb.semanticSearch({ query: 'when does the shop close', limit: 3 })
+   * const found = await contentDb.semanticSearch({ query: 'how do I adjust the brakes', limit: 3 })
    * if (Array.isArray(found)) {
-   *   for (const r of found) console.log(r.pathId, r.title) // articles/winter-hours Winter Hours
+   *   for (const r of found) console.log(r.pathId, r.title) // guides/repairs Repairs
    * } else {
    *   console.log(found.note)    // 'Semantic search unavailable (no embedding provider) ...'
-   *   console.log(found.results) // keyword matches: [{ pathId, title, meta, score, snippet }, ...]
+   *   console.log(found.results) // grep matches, often [] for a whole sentence
    * }
    * ```
    */

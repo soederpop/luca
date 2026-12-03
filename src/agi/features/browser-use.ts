@@ -84,12 +84,25 @@ const openedTabs = new Set<string>()
  *   Allow the connection; it is held for the life of the process.
  * - `cdp`: any Chrome at `cdpUrl`.
  *
+ * Every command returns `{ success, data }` and does not throw. A failure is
+ * `{ success: false, data: { error } }`, so check `success` before you read
+ * `data`. An element `index` is a number from the last `getState()` text, not
+ * a CSS selector. Indices change when the page changes, so call `getState()`
+ * again after each action that changes the page.
+ *
  * @example
  * ```typescript
- * const browser = container.feature('browserUse')
- * await browser.open('https://example.com')
+ * // (no-run) needs Chrome
+ * const browser = container.feature('browserUse', { headed: true })
+ * const opened = await browser.open('https://example.com')
+ * if (!opened.success) throw new Error(opened.data.error)
  * const state = await browser.getState()
  * console.log(state.data._raw_text)
+ * // viewport: 1280x900
+ * // page: 1280x900
+ * // scroll: (0, 0)
+ * // [12]<a />
+ * //     Learn more
  * await browser.click('12')
  * await browser.close()
  * ```
@@ -578,7 +591,10 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
    *
    * @example
    * ```typescript
-   * await browserUse.open('example.com')
+   * // (no-run) needs Chrome
+   * const r = await browserUse.open('example.com')
+   * // r => { success: true, data: { url: 'https://example.com' } }
+   * // failure => { success: false, data: { error: 'Navigation failed: net::ERR_NAME_NOT_RESOLVED' } }
    * ```
    */
   async open(url: string): Promise<BrowserUseResult> {
@@ -603,7 +619,15 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
     })
   }
 
-  /** Go back in browser history */
+  /**
+   * Go back in browser history. Does nothing on the first page of the tab.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * await browserUse.back() // { success: true, data: { back: true } }
+   * ```
+   */
   async back(): Promise<BrowserUseResult> {
     return this.guard(async () => {
       const h = await this.send('Page.getNavigationHistory')
@@ -619,6 +643,13 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
    * Scroll the page
    * @param direction - 'up' or 'down'
    * @param amount - Pixels to scroll (default 500)
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * await browserUse.scroll('down', 800) // { success: true, data: { scrolled: 'down', amount: 800 } }
+   * await browserUse.getState()          // read the elements that are now in view
+   * ```
    */
   async scroll(direction: 'up' | 'down' = 'down', amount?: number): Promise<BrowserUseResult> {
     return this.guard(async () => {
@@ -632,12 +663,17 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
 
   /**
    * Get the page state: viewport info and every interactive element with its
-   * index. The text matches browser-use's `state` output.
+   * index. The text matches browser-use's `state` output. The index methods
+   * (click, input, getText, select, upload, hover) only know the elements of
+   * the last getState call, so call it first and again after the page changes.
+   * Only http and https pages are read: a `file://` or blank page gives a
+   * state with no elements.
    *
    * @example
    * ```typescript
+   * // (no-run) needs Chrome
    * const state = await browserUse.getState()
-   * console.log(state.data._raw_text)
+   * console.log(state.data._raw_text) // the only field: one string, with one "[index]<tag ... />" line for each element
    * ```
    */
   async getState(): Promise<BrowserUseResult> {
@@ -683,6 +719,17 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
    * Take a screenshot
    * @param options - Optional path and full-page flag
    * @returns Base64 PNG data, or the saved path
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const shot = await browserUse.screenshot({ path: 'shots/home.png', full: true })
+   * // shot.data => { saved: '/abs/path/shots/home.png', size: 48211 }
+   * // A relative path is resolved from container.cwd.
+   *
+   * const inline = await browserUse.screenshot()
+   * // inline.data => { screenshot: '<base64 PNG, no data: prefix>', size: 48211 }
+   * ```
    */
   async screenshot(options: { path?: string; full?: boolean } = {}): Promise<BrowserUseResult> {
     return this.guard(async () => {
@@ -703,6 +750,19 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
   /**
    * Execute JavaScript in the page context
    * @param js - JavaScript expression to evaluate. Promises are awaited
+   *
+   * The value comes back by value, so return strings, numbers, arrays or plain
+   * objects. A DOM element does not survive the trip: map it to its fields.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const r = await browserUse.evaluate(`[...document.querySelectorAll('a')].map(a => a.href)`)
+   * // r => { success: true, data: { result: ['https://example.org/'] } }
+   *
+   * const bad = await browserUse.evaluate('nope()')
+   * // bad => { success: false, data: { error: 'ReferenceError: nope is not defined ...' } }
+   * ```
    */
   async evaluate(js: string): Promise<BrowserUseResult> {
     return this.guard(async () => ok({ result: await this.js(js) }))
@@ -713,6 +773,16 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
    * can answer it. browser-use's own `extract` was never implemented, so this
    * hands the text back instead of calling a second LLM.
    * @param query - What to find on the page
+   *
+   * The query does not filter anything. You get the whole page text (first
+   * 50,000 characters) and the query is echoed back.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const { data } = await browserUse.extract('bicycle names and prices')
+   * // data => { query: 'bicycle names and prices', url: 'https://example.com/', content: 'Example Domain ...', truncated: false }
+   * ```
    */
   async extract(query: string): Promise<BrowserUseResult> {
     return this.guard(async () => {
@@ -722,7 +792,15 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
     })
   }
 
-  /** Get the current page title */
+  /**
+   * Get the current page title
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const { data } = await browserUse.getTitle() // data => { title: 'Example Domain' }
+   * ```
+   */
   async getTitle(): Promise<BrowserUseResult> {
     return this.guard(async () => ok({ title: (await this.js('document.title')) || '' }))
   }
@@ -730,6 +808,16 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
   /**
    * Get the page HTML, or one element's outerHTML
    * @param selector - Optional CSS selector
+   *
+   * This one takes a CSS selector, not an element index. A selector that
+   * matches nothing gives `html: ''` with `success: true`.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const page = await browserUse.getHtml()            // page.data.html => '<html>...</html>'
+   * const part = await browserUse.getHtml('main h1')   // part.data.html => '<h1>Example Domain</h1>'
+   * ```
    */
   async getHtml(selector?: string): Promise<BrowserUseResult> {
     return this.guard(async () => {
@@ -741,8 +829,18 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
   }
 
   /**
-   * Get text content of an element
-   * @param index - Element index
+   * Get the text of an element. The text is read from the last getState()
+   * snapshot, not from the live page.
+   * @param index - Element index from getState (not a CSS selector)
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * await browserUse.getState()
+   * const r = await browserUse.getText('12')
+   * // r => { success: true, data: { index: 12, text: 'Learn more' } }
+   * // unknown index => { success: false, data: { error: 'Element index 99 not found - page may have changed' } }
+   * ```
    */
   async getText(index: string): Promise<BrowserUseResult> {
     const node = this.node(index)
@@ -753,6 +851,12 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
   /**
    * Get the value of an input or textarea element
    * @param index - Element index
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const r = await browserUse.getValue('7') // r.data => { index: 7, value: 'hello@example.com' }
+   * ```
    */
   async getValue(index: string): Promise<BrowserUseResult> {
     const node = this.node(index)
@@ -766,8 +870,15 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
   }
 
   /**
-   * Get all attributes of an element
+   * Get all attributes of an element, as of the last getState()
    * @param index - Element index
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const r = await browserUse.getAttributes('12')
+   * // r.data => { index: 12, attributes: { href: 'https://example.org', class: 'more' } }
+   * ```
    */
   async getAttributes(index: string): Promise<BrowserUseResult> {
     const node = this.node(index)
@@ -779,6 +890,17 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
    * Wait for a CSS selector to become visible
    * @param selector - CSS selector
    * @param timeoutMs - Give up after this long (default 30000)
+   *
+   * A timeout is not a failure: the result is `success: true` with
+   * `found: false`. Check `data.found`.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const r = await browserUse.waitForSelector('#results', 5000)
+   * // r.data => { selector: '#results', found: true }
+   * if (!r.data.found) throw new Error('results did not show in 5 seconds')
+   * ```
    */
   async waitForSelector(selector: string, timeoutMs = 30_000): Promise<BrowserUseResult> {
     const s = JSON.stringify(selector)
@@ -795,6 +917,16 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
    * Wait for text to appear on the page
    * @param text - Text to wait for
    * @param timeoutMs - Give up after this long (default 30000)
+   *
+   * The match is case-sensitive, against the visible text of the page. A
+   * timeout gives `success: true` with `found: false`.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const r = await browserUse.waitForText('Order confirmed', 10000)
+   * // r.data => { text: 'Order confirmed', found: true }
+   * ```
    */
   async waitForText(text: string, timeoutMs = 30_000): Promise<BrowserUseResult> {
     return this.poll(`document.body ? document.body.innerText.includes(${JSON.stringify(text)}) : false`, timeoutMs, { text })
@@ -816,11 +948,13 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
 
   /**
    * Click an element by index (from getState) or by "x y" coordinates.
+   * A select or a file input is refused: use select() or upload() for those.
    *
    * @example
    * ```typescript
-   * await browserUse.click('21')       // element 21
-   * await browserUse.click('100 200')  // coordinates
+   * // (no-run) needs Chrome
+   * await browserUse.click('21')       // { success: true, data: { clicked: 21 } }
+   * await browserUse.click('100 200')  // { success: true, data: { clicked_coordinate: { x: 100, y: 200 } } }
    * ```
    */
   async click(target: string): Promise<BrowserUseResult> {
@@ -844,6 +978,12 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
   /**
    * Hover over an element
    * @param index - Element index
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * await browserUse.hover('14') // { success: true, data: { hovered: 14 } }
+   * ```
    */
   async hover(index: string): Promise<BrowserUseResult> {
     return this.atElement(index, 'hover', async (x, y) => {
@@ -994,8 +1134,17 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
   // --- Keyboard -----------------------------------------------------------------
 
   /**
-   * Type text at the current focus
+   * Type text at the current focus. It does not pick a field and does not
+   * clear it: click the field first, or use input(index, text).
    * @param text - Text to type
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * await browserUse.click('7')
+   * await browserUse.type('road bike') // { success: true, data: { typed: 'road bike' } }
+   * await browserUse.keys('Enter')
+   * ```
    */
   async type(text: string): Promise<BrowserUseResult> {
     return this.guard(async () => {
@@ -1009,6 +1158,14 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
    * Click an element, clear it, and type into it. Pass "" to clear only.
    * @param index - Element index
    * @param text - Text to enter
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const r = await browserUse.input('7', 'hello@example.com')
+   * // r.data => { input: 'hello@example.com', element: 7 }
+   * // r.data.actual_value is set only when the field ended with other text (a formatter changed it)
+   * ```
    */
   async input(index: string, text: string): Promise<BrowserUseResult> {
     return this.guard(async () => {
@@ -1151,6 +1308,13 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
   /**
    * Send keyboard keys
    * @param keys - A key or combination, e.g. "Enter", "Escape", "Control+a", "cmd+shift+k"
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * await browserUse.keys('Enter')     // { success: true, data: { sent: 'Enter' } }
+   * await browserUse.keys('Control+a') // a combination: modifiers, then the key
+   * ```
    */
   async keys(keys: string): Promise<BrowserUseResult> {
     return this.guard(async () => {
@@ -1194,6 +1358,14 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
    * Works on native selects, ARIA listboxes/menus, and Semantic UI dropdowns.
    * @param index - Element index of the dropdown
    * @param value - Option text or value to select
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const r = await browserUse.select('9', 'Large')
+   * // r => { success: true, data: { selected: 'Large', element: 9, message: '...' } }
+   * // no such option => { success: false, data: { error: '...', availableOptions: ['Small', 'Medium', 'Large'] } }
+   * ```
    */
   async select(index: string, value: string): Promise<BrowserUseResult> {
     return this.guard(async () => {
@@ -1223,6 +1395,14 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
    * nearby element (a styled "Choose file" button), as in browser-use.
    * @param index - Element index of the file input, or an element near it
    * @param path - Local file path to upload
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const r = await browserUse.upload('15', 'notes/receipt.pdf')
+   * // r => { success: true, data: { uploaded: '/abs/path/notes/receipt.pdf', element: 15 } }
+   * // A missing or empty file fails before the page is touched: data.error is 'File not found: notes/receipt.pdf'
+   * ```
    */
   async upload(index: string, path: string): Promise<BrowserUseResult> {
     return this.guard(async () => {
@@ -1255,9 +1435,14 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
   /**
    * List open tabs, with the one this session drives marked.
    *
+   * This lists every page tab in that Chrome, not only the tabs browserUse
+   * opened. In `profile` mode that includes your own tabs.
+   *
    * @example
    * ```typescript
+   * // (no-run) needs Chrome
    * const { data } = await browserUse.tabs()
+   * // data.tabs => [{ index: 0, url: 'https://example.com/', title: 'Example Domain', current: true }]
    * ```
    */
   async tabs(): Promise<BrowserUseResult> {
@@ -1271,6 +1456,14 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
   /**
    * Make this session drive another tab, by index from tabs().
    * @param tab - Tab index (0-based)
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const r = await browserUse.switchTab('1')
+   * // r => { success: true, data: { switched: 1, url: 'https://example.org/' } }
+   * await browserUse.getState() // indices from the old tab are gone
+   * ```
    */
   async switchTab(tab: string): Promise<BrowserUseResult> {
     return this.guard(async () => {
@@ -1288,6 +1481,13 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
   /**
    * Close a tab
    * @param tab - Tab index (closes this session's tab if omitted)
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * await browserUse.closeTab('1') // { success: true, data: { closed: [1] } }
+   * await browserUse.closeTab()    // this session's own tab. data.closed is [0] here whatever its real index
+   * ```
    */
   async closeTab(tab?: string): Promise<BrowserUseResult> {
     return this.guard(async () => {
@@ -1316,6 +1516,16 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
   /**
    * Close this session's tab and the CDP connection. Chrome keeps running.
    * @param all - Also close every other tab opened by browserUse in this process
+   *
+   * The argument is a plain boolean, not an options object. The next command
+   * after close() connects again and opens a new tab.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * await browserUse.close()     // { success: true, data: { closed: true, tabs: 1 } }
+   * await browserUse.close(true) // also the tabs of other sessions in this process
+   * ```
    */
   async close(all?: boolean): Promise<BrowserUseResult> {
     const conn = this.conn
@@ -1340,7 +1550,21 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
     return ok({ closed: true, tabs: targets.length })
   }
 
-  /** List open tabs. Kept as `sessions` for the browserSessions tool; see tabs(). */
+  /**
+   * List open tabs. Kept as `sessions` for the browserSessions tool; see tabs().
+   * It does not list browserUse sessions. For a second session, make a second
+   * instance with its own name.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * const shop = container.feature('browserUse', { session: 'shop' })
+   * const docs = container.feature('browserUse', { session: 'docs' })
+   * await shop.open('https://example.com')
+   * await docs.open('https://example.org') // its own tab, the shop tab stays where it is
+   * const { data } = await shop.sessions() // data.tabs, same as shop.tabs()
+   * ```
+   */
   async sessions(): Promise<BrowserUseResult> {
     return this.tabs()
   }
@@ -1350,6 +1574,13 @@ export class BrowserUse extends Feature<BrowserUseState, BrowserUseOptions> {
    * switch, so a Chrome this instance launched is restarted in the new mode
    * on the next command. Sign-ins survive, since the profile is kept.
    * @param headed - true for a visible window, false for headless
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs Chrome
+   * await browserUse.setHeaded(true) // { success: true, headed: true }, no data wrapper here
+   * await browserUse.open('https://example.com') // Chrome comes back with a window
+   * ```
    */
   async setHeaded(headed: boolean): Promise<{ success: boolean; headed: boolean; note?: string }> {
     this.state.set('headed', headed)

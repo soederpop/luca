@@ -73,6 +73,23 @@ type ColoredPrintFunction = PrintFunction & {
  * figlet (ASCII art), and inquirer (interactive prompts). Provides rich color management,
  * automatic color assignment, text gradients, banner generation, padding utilities,
  * markdown rendering, and interactive wizards.
+ *
+ * @example
+ * ```typescript
+ * const ui = container.feature('ui')
+ *
+ * // Print to the terminal. ui.print.<color>() writes at once and returns undefined.
+ * ui.print('plain text')
+ * ui.print.green('Saved 3 files')
+ * ui.print.error('Could not reach the server')
+ *
+ * // Build a styled string with ui.colors (it returns the string)
+ * const title = ui.colors.bold.cyan('Bicycle Shop')
+ * ui.print(`Report for ${title}`)
+ *
+ * // Render markdown for the terminal
+ * console.log(ui.markdown('## Today\n\n- 3 repairs\n- 2 sales\n'))
+ * ```
  */
 export class UI<T extends UIState = UIState> extends Feature<T> {
   static { Feature.register(this, 'ui') }
@@ -395,6 +412,17 @@ export class UI<T extends UIState = UIState> extends Feature<T> {
    *
    * @param question - The question message to display
    * @returns Promise resolving to the answers object with a `question` key
+   *
+   * For more than one question, or for choices, use `wizard()`.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) waits for a person to type an answer
+   * const ui = container.feature('ui')
+   * const { question: name } = await ui.askQuestion('What is the name of your shop?')
+   * // The answer is under the key `question`: { question: 'Bicycle Shop' }
+   * // With no terminal attached (a script, CI) it resolves at once with { question: '' }
+   * ```
    */
   askQuestion(question: string): Promise<any> {
     // Without a TTY there is nobody to answer — inquirer would busy-spin on
@@ -689,6 +717,14 @@ export class UI<T extends UIState = UIState> extends Feature<T> {
    *
    * @param name - The capability name to check
    * @returns true when a registered detector exists and reports support
+   *
+   * @example
+   * ```typescript
+   * const ui = container.feature('ui')
+   * ui.registerCapability('trueColor', () => process.env.COLORTERM === 'truecolor')
+   * if (ui.hasCapability('trueColor')) ui.print('24-bit color is available')
+   * ui.hasCapability('not-registered') // => false
+   * ```
    */
   hasCapability(name: string): boolean {
     if (_capabilityResults.has(name)) return _capabilityResults.get(name)!;
@@ -844,6 +880,21 @@ export class UI<T extends UIState = UIState> extends Feature<T> {
    *
    * @param args - Tagged template literal arguments
    * @returns The dedented string
+   *
+   * A multi-line value keeps the indentation of the line it is placed on.
+   *
+   * @example
+   * ```typescript
+   * const ui = container.feature('ui')
+   * const name = 'Bicycle Shop'
+   * // Call it as a template tag (no parentheses)
+   * const text = ui.endent`
+   *     Report for ${name}
+   *       - 3 repairs
+   *       - 2 sales
+   * `
+   * // => 'Report for Bicycle Shop\n  - 3 repairs\n  - 2 sales'
+   * ```
    */
   endent(...args: any[]): string {
     // @ts-ignore

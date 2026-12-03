@@ -80,6 +80,10 @@ export const GoogleCalendarEventsSchema = FeatureEventsSchema.extend({
  * Provides convenience methods for today's events and upcoming days alongside
  * the full `listEvents()` for custom time ranges.
  *
+ * READ-ONLY. This feature cannot create, change, move or delete events, and cannot
+ * answer invitations. It has no method for any of those, and the default scope is
+ * `calendar.readonly`.
+ *
  * Event `start` and `end` are objects: timed events have `dateTime`, all-day
  * events have `date`. Pass a `timeZone` option (e.g. "America/Chicago") to
  * control the timezone used when rendering event times in queries.
@@ -183,8 +187,15 @@ export class GoogleCalendar extends Feature<GoogleCalendarState, GoogleCalendarO
    * Defaults: maxResults 250, orderBy 'startTime', singleEvents true (recurring
    * events are expanded into instances). Paginate via the returned nextPageToken.
    *
-   * @param options - Filtering options including timeMin, timeMax, query, maxResults
-   * @returns Events array with optional nextPageToken and timeZone
+   * `timeMin` and `timeMax` are RFC 3339 strings WITH a timezone (`'2026-03-01T00:00:00Z'`,
+   * `'2026-03-01T00:00:00-06:00'`, or `new Date().toISOString()`). A bare date such as
+   * `'2026-03-01'` is rejected by Google. An event is returned when it ends after `timeMin`
+   * and starts before `timeMax`, so an event in progress is included. With no `timeMin` the
+   * list starts at the oldest event in the calendar. `singleEvents: false` needs
+   * `orderBy: 'updated'`, because Google refuses the default `'startTime'` order for it.
+   *
+   * @param options - Filtering options: calendarId, timeMin, timeMax, query, maxResults, orderBy, pageToken, singleEvents
+   * @returns An object `{ events, nextPageToken, timeZone }`. It is not an array.
    *
    * @example
    * ```typescript
@@ -197,6 +208,19 @@ export class GoogleCalendar extends Feature<GoogleCalendarState, GoogleCalendarO
    *   orderBy: 'startTime',
    * })
    * console.log(`March events: ${events.length}`)
+   * // events[0] => {
+   * //   id: '4k2j9s8d7f6g5h4j3k2l1m0n9b', summary: 'Bike fitting', status: 'confirmed',
+   * //   description: 'Bring the road bike', location: '12 Main St',
+   * //   start: { dateTime: '2026-03-04T10:00:00-06:00', date: undefined, timeZone: 'America/Chicago' },
+   * //   end:   { dateTime: '2026-03-04T11:00:00-06:00', date: undefined, timeZone: 'America/Chicago' },
+   * //   htmlLink: 'https://www.google.com/calendar/event?eid=...',
+   * //   creator: { email: 'hello@example.com', displayName: undefined },
+   * //   organizer: { email: 'hello@example.com', displayName: undefined },
+   * //   attendees: [{ email: 'ada@example.com', displayName: 'Ada', responseStatus: 'accepted' }],
+   * //   recurrence: undefined,
+   * // }
+   * // An all-day event has start: { date: '2026-03-04' } and end: { date: '2026-03-05' } (end is the day after).
+   * // description, location, creator, organizer, attendees, recurrence are undefined when not set.
    * ```
    */
   async listEvents(options: ListEventsOptions = {}): Promise<CalendarEventList> {
@@ -292,11 +316,25 @@ export class GoogleCalendar extends Feature<GoogleCalendarState, GoogleCalendarO
   }
 
   /**
-   * Get a single event by ID.
+   * Get a single event by ID. Throws (404) when the id is not in that calendar, so pass
+   * the same `calendarId` the event was listed from.
    *
-   * @param eventId - The event ID
-   * @param calendarId - Calendar ID
-   * @returns The calendar event
+   * @param eventId - The event ID, as in `event.id` from `listEvents()`. For one instance of a recurring event it looks like `<id>_20260304T160000Z`.
+   * @param calendarId - Calendar ID (defaults to options.defaultCalendarId or 'primary')
+   * @returns The calendar event, with the same fields as the events from `listEvents()`
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const calendar = container.feature('googleCalendar')
+   * const [next] = await calendar.getUpcoming(7)
+   * const event = await calendar.getEvent(next.id)
+   * // event => { id, summary, description, location, start, end, status, htmlLink,
+   * //            creator, organizer, attendees, recurrence }
+   * const when = event.start.dateTime || event.start.date   // timed event, or all-day
+   * const going = (event.attendees || []).filter(a => a.responseStatus === 'accepted')
+   * console.log(event.summary, when, going.map(a => a.email))
+   * ```
    */
   async getEvent(eventId: string, calendarId?: string): Promise<CalendarEvent> {
     const cid = calendarId || this.defaultCalendarId

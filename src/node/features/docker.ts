@@ -325,6 +325,17 @@ export class Docker extends Feature<DockerState, DockerOptions> {
    * On macOS this launches Docker Desktop. On Linux it first tries the rootless
    * user service, then the system Docker service. This method never invokes sudo.
    * Use `ensureDaemonRunning()` when the caller also needs to wait for readiness.
+   *
+   * Throws when the start request fails or the platform is not macOS or Linux.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) launches Docker on this machine
+   * const docker = container.feature('docker')
+   * await docker.startDaemon()
+   * // This returns as soon as the start was requested. Docker is NOT ready yet.
+   * // To wait until it is ready, use ensureDaemonRunning().
+   * ```
    */
   async startDaemon(): Promise<void> {
     const os = this.container.feature('os')
@@ -366,6 +377,17 @@ export class Docker extends Feature<DockerState, DockerOptions> {
    * @param options - Readiness timing options
    * @param options.timeout - Maximum wait in milliseconds
    * @param options.pollInterval - Delay between readiness checks in milliseconds
+   *
+   * Throws when the Docker CLI is not installed, or when Docker is not ready within `timeout` (default 60000 ms).
+   *
+   * @example
+   * ```typescript
+   * // (no-run) launches Docker on this machine
+   * const docker = container.feature('docker')
+   * await docker.ensureDaemonRunning({ timeout: 90_000 })
+   * // Docker now answers. Returns nothing; returns at once when Docker was already up.
+   * const containers = await docker.listContainers()
+   * ```
    */
   async ensureDaemonRunning(options: { timeout?: number; pollInterval?: number } = {}): Promise<void> {
     if (await this.checkDockerAvailability()) return

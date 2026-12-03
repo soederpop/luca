@@ -181,6 +181,7 @@ WantedBy=default.target
  *
  * @example
  * ```ts
+ * // (no-run) installs a real login service on this machine
  * const services = container.feature('services')
  * await services.install({ name: 'api', command: 'luca', args: ['serve', '--port', '3000'] })
  * const status = await services.status('api')   // { running: true, pid: 4242, ... }
@@ -245,18 +246,44 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
       : this.container.paths.resolve(this.home, '.luca', 'services')
   }
 
-  /** The OS-level unit id: `com.luca.api` for launchd, `luca-api.service` for systemd. */
+  /**
+   * The OS-level unit id: `com.luca.api` for launchd, `luca-api.service` for systemd.
+   *
+   * @example
+   * ```ts
+   * const services = container.feature('services')
+   * services.unitId('api') // => 'com.luca.api' on macOS, 'luca-api.service' on Linux
+   * ```
+   */
   unitId(name: string): string {
     return this.backend === 'launchd' ? `com.${this.prefix}.${name}` : `${this.prefix}-${name}.service`
   }
 
-  /** Absolute path of the unit file for a service. */
+  /**
+   * Absolute path of the unit file for a service. The file exists only after install().
+   *
+   * @example
+   * ```ts
+   * const services = container.feature('services')
+   * services.unitPath('api') // => '/Users/me/Library/LaunchAgents/com.luca.api.plist' on macOS
+   * ```
+   */
   unitPath(name: string): string {
     const file = this.backend === 'launchd' ? `${this.unitId(name)}.plist` : this.unitId(name)
     return this.container.paths.resolve(this.unitDir, file)
   }
 
-  /** Absolute paths of the stdout and stderr log files for a service. */
+  /**
+   * Absolute paths of the stdout and stderr log files for a service.
+   *
+   * @example
+   * ```ts
+   * const services = container.feature('services')
+   * services.logPaths('api')
+   * // => { stdoutLog: '/Users/me/.luca/services/logs/api.out.log',
+   * //      stderrLog: '/Users/me/.luca/services/logs/api.err.log' }
+   * ```
+   */
   logPaths(name: string): { stdoutLog: string; stderrLog: string } {
     const dir = this.container.paths.resolve(this.servicesHome, 'logs')
     return {
@@ -272,6 +299,13 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
   /**
    * Run a supervisor command (launchctl, systemctl, loginctl). Never throws on a non-zero exit.
    * The single seam every OS call goes through, so tests can stub it.
+   *
+   * @example
+   * ```ts
+   * const services = container.feature('services')
+   * const result = await services.exec('id', ['-un'])
+   * // => { stdout: 'me\n', stderr: '', exitCode: 0 }
+   * ```
    */
   async exec(command: string, args: string[]): Promise<ServicesExecResult> {
     const result = await this.container.feature('proc').spawnAndCapture(command, args)
@@ -305,6 +339,15 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
   /**
    * Turn a bare command into an absolute path, the way your shell would find it.
    * Returns the input unchanged when it already contains a slash.
+   *
+   * Throws when a bare command is not on PATH.
+   *
+   * @example
+   * ```ts
+   * const services = container.feature('services')
+   * await services.resolveCommand('sh')           // => '/bin/sh'
+   * await services.resolveCommand('./bin/worker') // => '<cwd>/bin/worker' (not checked for existence)
+   * ```
    */
   async resolveCommand(command: string): Promise<string> {
     if (command.includes('/')) return this.container.paths.resolve(command)
@@ -319,6 +362,17 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
   /**
    * Validate a spec and fill in the defaults: absolute command, absolute cwd, PATH.
    * Does not touch the OS beyond resolving the command.
+   *
+   * Only `name` and `command` are required. Throws on a bad name or a command that is not on PATH.
+   *
+   * @example
+   * ```ts
+   * const services = container.feature('services')
+   * const spec = await services.resolveSpec({ name: 'api', command: 'sh', args: ['-c', 'echo hi'] })
+   * // => { name: 'api', command: '/bin/sh', args: ['-c', 'echo hi'], cwd: '/Users/me/app',
+   * //      env: { PATH: '/usr/local/bin:/usr/bin:/bin' }, inheritPath: true,
+   * //      restart: 'on-failure', startNow: true }
+   * ```
    */
   async resolveSpec(spec: ServiceSpec): Promise<ResolvedServiceSpec> {
     const parsed = ServiceSpecSchema.parse(spec)
@@ -333,7 +387,19 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
     }
   }
 
-  /** The unit file text this spec would produce on this backend. Useful for previews. */
+  /**
+   * The unit file text this spec would produce on this backend. Useful for previews.
+   * It takes a RESOLVED spec, so run `resolveSpec` first. Nothing is written to disk.
+   *
+   * @example
+   * ```ts
+   * const services = container.feature('services')
+   * const spec = await services.resolveSpec({ name: 'api', command: 'sh', args: ['-c', 'echo hi'] })
+   * const text = services.render(spec)
+   * // macOS => '<?xml version="1.0" ...<key>Label</key>\n  <string>com.luca.api</string>...'
+   * // Linux => '[Unit]\nDescription=luca service api\n...'
+   * ```
+   */
   render(spec: ResolvedServiceSpec): string {
     this.assertSupported()
     const logs = this.logPaths(spec.name)
@@ -351,6 +417,7 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
    *
    * @example
    * ```ts
+   * // (no-run) installs a real login service on this machine
    * await services.install({
    *   name: 'worker',
    *   command: 'bun',
@@ -359,6 +426,7 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
    *   env: { NODE_ENV: 'production' },
    *   restart: 'always',
    * })
+   * // => the same object as status('worker'): { name, installed: true, loaded, running, pid, ... }
    * ```
    */
   async install(spec: ServiceSpec): Promise<ServiceStatus> {
@@ -398,6 +466,14 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
    *
    * @param name - The service name
    * @param options.removeLogs - Also delete the log files
+   *
+   * @example
+   * ```ts
+   * // (no-run) changes the login services of this machine
+   * const services = container.feature('services')
+   * await services.uninstall('api')                       // keeps the log files
+   * await services.uninstall('api', { removeLogs: true }) // also deletes them
+   * ```
    */
   async uninstall(name: string, options: { removeLogs?: boolean } = {}): Promise<void> {
     this.assertSupported()
@@ -425,7 +501,16 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
     if (!this.isInstalled(name)) throw new Error(`services: "${name}" is not installed`)
   }
 
-  /** Whether a unit file exists for this name. */
+  /**
+   * Whether a unit file exists for this name. Synchronous. Installed does not mean running:
+   * use `status(name)` for that.
+   *
+   * @example
+   * ```ts
+   * const services = container.feature('services')
+   * services.isInstalled('api') // => false until install({ name: 'api', ... }) has run
+   * ```
+   */
   isInstalled(name: string): boolean {
     return this.container.feature('fs').exists(this.unitPath(name))
   }
@@ -434,6 +519,17 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
    * Start an installed service. On launchd this loads the unit, which runs it.
    *
    * @param name - The service name
+   *
+   * Throws when the service is not installed. Returns the status after the start.
+   *
+   * @example
+   * ```ts
+   * // (no-run) changes the login services of this machine
+   * const services = container.feature('services')
+   * const status = await services.start('api')
+   * // => { name: 'api', installed: true, loaded: true, running: true, pid: 4242, unitPath: '...',
+   * //      stdoutLog: '...', stderrLog: '...', spec: { ... } }
+   * ```
    */
   async start(name: string): Promise<ServiceStatus> {
     this.assertInstalled(name)
@@ -453,6 +549,16 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
    * On launchd this unloads the unit, because killing a KeepAlive job just restarts it.
    *
    * @param name - The service name
+   *
+   * Throws when the service is not installed.
+   *
+   * @example
+   * ```ts
+   * // (no-run) changes the login services of this machine
+   * const services = container.feature('services')
+   * const status = await services.stop('api')
+   * // => { name: 'api', installed: true, loaded: false, running: false, ... }
+   * ```
    */
   async stop(name: string): Promise<ServiceStatus> {
     this.assertInstalled(name)
@@ -469,6 +575,15 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
    * Restart a service: kill the process and start it again, loading it first if needed.
    *
    * @param name - The service name
+   *
+   * Throws when the service is not installed.
+   *
+   * @example
+   * ```ts
+   * // (no-run) changes the login services of this machine
+   * const services = container.feature('services')
+   * const { running, pid } = await services.restart('api') // a new pid after the restart
+   * ```
    */
   async restart(name: string): Promise<ServiceStatus> {
     this.assertInstalled(name)
@@ -483,7 +598,17 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
     return this.status(name)
   }
 
-  /** The spec a service was installed with, from its sidecar record. Undefined when missing. */
+  /**
+   * The spec a service was installed with, from its sidecar record. Undefined when missing.
+   *
+   * @example
+   * ```ts
+   * const services = container.feature('services')
+   * services.getSpec('api')
+   * // installed     => { name: 'api', command: '/bin/sh', args: [...], cwd: '...', env: {...}, restart: 'on-failure', ... }
+   * // not installed => undefined
+   * ```
+   */
   getSpec(name: string): ResolvedServiceSpec | undefined {
     const fs = this.container.feature('fs')
     const path = this.recordPath(name)
@@ -499,6 +624,12 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
    * @example
    * ```ts
    * const { running, pid, lastExitCode } = await services.status('api')
+   * // Full shape, here for a name that is not installed (it does not throw):
+   * // { name: 'api', installed: false, loaded: false, running: false,
+   * //   unitPath: '/Users/me/Library/LaunchAgents/com.luca.api.plist',
+   * //   stdoutLog: '/Users/me/.luca/services/logs/api.out.log',
+   * //   stderrLog: '/Users/me/.luca/services/logs/api.err.log' }
+   * // A running service adds pid, and spec (the spec it was installed with).
    * ```
    */
   async status(name: string): Promise<ServiceStatus> {
@@ -559,6 +690,14 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
    *
    * @param name - The service name
    * @param options.lines - How many lines from the end of each file. Default 50
+   *
+   * @example
+   * ```ts
+   * const services = container.feature('services')
+   * const { stdout, stderr } = await services.logs('api', { lines: 20 })
+   * // Each is ONE string with the last 20 lines joined by '\n'.
+   * // A service with no log file yet gives { stdout: '', stderr: '' }. It does not throw.
+   * ```
    */
   async logs(name: string, options: { lines?: number } = {}): Promise<{ stdout: string; stderr: string }> {
     this.assertName(name)
@@ -577,6 +716,15 @@ export class Services extends Feature<ServicesState, ServicesOptions> {
   /**
    * Linux only: let this user's services start at boot, without anyone logging in.
    * Runs `loginctl enable-linger`, which may need polkit or sudo on some distros.
+   *
+   * Throws on macOS.
+   *
+   * @example
+   * ```ts
+   * // (no-run) Linux only, changes a system setting
+   * const services = container.feature('services')
+   * if (services.backend === 'systemd') await services.enableLinger()
+   * ```
    */
   async enableLinger(): Promise<void> {
     if (this.backend !== 'systemd') throw new Error('services: enableLinger() is Linux only. macOS user agents always start at login')

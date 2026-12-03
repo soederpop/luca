@@ -57,10 +57,19 @@ export interface WhisperCliTranscribeOptions {
  * low-latency voice chat, a Whisper server behind the speechToText client is
  * faster; this is the no-server option.
  *
+ * Input is bytes, not a file path: read the file first. A WAV, FLAC, OGG or
+ * ID3-tagged MP3 file is passed through as it is. Any other bytes are treated
+ * as raw PCM16 mono. m4a and webm are not detected, so convert those to WAV.
+ * The result is one plain string. There are no timestamps or segments.
+ *
  * @example
  * ```typescript
+ * // (no-run) needs the whisper-cli program and a downloaded model
  * const whisper = container.feature('whisperCli', { model: 'base.en' })
+ * if (whisper.problem) throw new Error(whisper.problem) // says what to install
+ * const wavBytes = await container.feature('fs').readFileAsync('recordings/memo.wav', null)
  * const text = await whisper.transcribe(wavBytes)
+ * // "Remember to order two inner tubes for the shop."
  * ```
  */
 export class WhisperCli extends Feature<WhisperCliState, WhisperCliOptions> {
@@ -117,14 +126,29 @@ export class WhisperCli extends Feature<WhisperCliState, WhisperCliOptions> {
 	}
 
 	/**
-	 * Transcribe audio and return the text, trimmed.
+	 * Transcribe audio and return the text, trimmed. Returns a plain string,
+	 * and an empty string for silence. Throws the `problem` message when the
+	 * program or the model is missing.
+	 *
+	 * An MP3 is recognized only when it starts with an ID3 tag. An MP3 with no
+	 * tag, and any m4a or webm file, is read as raw PCM and gives garbage:
+	 * convert those to WAV first.
 	 *
 	 * @param audio - Raw PCM16 mono, or a WAV/mp3/flac/ogg file's bytes
 	 * @param options - Language, prompt, sample rate for raw PCM, abort signal
 	 *
 	 * @example
 	 * ```typescript
-	 * const text = await container.feature('whisperCli').transcribe(pcm, { sampleRate: 16000 })
+	 * // (no-run) needs the whisper-cli program and a downloaded model
+	 * const whisper = container.feature('whisperCli')
+	 * // a whole audio file: pass its bytes, not its path
+	 * const bytes = await container.feature('fs').readFileAsync('recordings/memo.wav', null)
+	 * const text = await whisper.transcribe(bytes, { language: 'en', prompt: 'derailleur, Shimano' })
+	 * // "The rear derailleur needs a new Shimano cable."
+	 *
+	 * // raw PCM16 mono from a microphone stream: say the sample rate
+	 * const heard = await whisper.transcribe(pcm, { sampleRate: 16000 })
+	 * console.log(whisper.state.get('lastLatencyMs')) // 840
 	 * ```
 	 */
 	async transcribe(audio: Uint8Array, options: WhisperCliTranscribeOptions = {}): Promise<string> {
@@ -160,7 +184,10 @@ export class WhisperCli extends Feature<WhisperCliState, WhisperCliOptions> {
 	 *
 	 * @example
 	 * ```typescript
-	 * await container.feature('whisperCli').downloadModel('base.en')
+	 * // (no-run) downloads a model file from Hugging Face (base.en is about 150 MB)
+	 * const path = await container.feature('whisperCli').downloadModel('base.en')
+	 * // "/Users/you/.luca/models/whisper/ggml-base.en.bin"
+	 * // Returns at once when the file is already there.
 	 * ```
 	 */
 	async downloadModel(name: (typeof WHISPER_CLI_MODELS)[number] | string = 'base.en'): Promise<string> {

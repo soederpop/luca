@@ -159,6 +159,16 @@ export class Vault extends Feature<VaultState, VaultOptions> {
    * Throws if the project has no key yet, rather than creating one.
    *
    * @returns {string} The base64-encoded key
+   *
+   * @example
+   * ```typescript
+   * // An explicit key here, so the example writes no key file
+   * const vault = container.feature('vault', { secret: container.feature('vault').generateKey() })
+   * const key = vault.exportKey() // => a 44-character base64 string (32 bytes)
+   * // The same key opens the same payloads anywhere:
+   * const copy = container.feature('vault', { secret: key })
+   * copy.decrypt(vault.encrypt('hello')) // => 'hello'
+   * ```
    */
   exportKey(): string {
     return this.loadKey({ create: false }).toString('base64')
@@ -225,6 +235,15 @@ export class Vault extends Feature<VaultState, VaultOptions> {
    *
    * @param {string} payload - A payload from `encryptJson()`
    * @returns {any} The original value
+   *
+   * Throws on a wrong key or a changed payload, and a SyntaxError when the payload came from `encrypt()` and is not JSON.
+   *
+   * @example
+   * ```typescript
+   * const vault = container.feature('vault', { secret: container.feature('vault').generateKey() })
+   * const payload = vault.encryptJson({ user: 'app', retries: 3 }) // => 'v1:58d15e4b...'
+   * vault.decryptJson(payload) // => { user: 'app', retries: 3 }
+   * ```
    */
   decryptJson<T = any>(payload: string): T {
     return JSON.parse(this.decrypt(payload))
@@ -244,8 +263,16 @@ export class Vault extends Feature<VaultState, VaultOptions> {
    *
    * @example
    * ```typescript
-   * const secrets = container.fs.readJson('secrets.enc.json')
-   * container.fs.writeJson('secrets.enc.json', vault.rotate(secrets))
+   * // An explicit key here, so the example writes no key file
+   * const vault = container.feature('vault', { secret: container.feature('vault').generateKey() })
+   * const secrets = { apiToken: vault.encrypt('token-123'), dbPassword: vault.encrypt('hunter2') }
+   *
+   * const rotated = vault.rotate(secrets) // same names, new payloads, new key
+   * console.log(vault.decrypt(rotated.apiToken)) // 'token-123'
+   * try { vault.decrypt(secrets.apiToken) } catch (err) { console.log('the old payload no longer opens') }
+   *
+   * // With a project vault, keep the payloads in a file and write the result back:
+   * // container.fs.writeJson('secrets.enc.json', vault.rotate(container.fs.readJson('secrets.enc.json')))
    * ```
    */
   rotate<T extends VaultPayloads>(payloads: T = [] as unknown as T): T {

@@ -105,6 +105,7 @@ type TurnWaiter = { resolve: (text: string) => void; reject: (err: Error) => voi
  *
  * @example
  * ```typescript
+ * // (no-run) needs a running chatService server and a model
  * const chat = container.client('chatServiceClient', { baseURL: 'http://localhost:4410', assistant: 'default' })
  * await chat.connect()
  *
@@ -258,6 +259,24 @@ export class ChatServiceClient<
 	/**
 	 * Open the socket, authenticate, and (unless autoOpen is false) open the
 	 * session named in the options, or a new one.
+	 * After it resolves, `state` holds the session: `sessionId`, `assistant`,
+	 * `threadId`, `status`, `model`, `tools`, `messages`. It rejects when the
+	 * server is down. An open socket keeps a script alive: call `disconnect()`
+	 * when you are done.
+	 *
+	 * @returns This client
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * const chat = container.client('chatServiceClient', { baseURL: 'http://localhost:4410', assistant: 'default' })
+	 * await chat.connect()
+	 * console.log(chat.sessionId)             // 'a68e8f07-37a7-4343-9b9a-5668553f0e26'
+	 * console.log(chat.state.get('status'))   // 'idle'
+	 * console.log(chat.state.get('threadId')) // 'default:1aoab2k:a68e8f07-...'
+	 *
+	 * // Resume a saved conversation instead: pass its sessionId
+	 * // container.client('chatServiceClient', { baseURL, sessionId: thread.sessionId })
+	 * ```
 	 */
 	override async connect(): Promise<this> {
 		if (this.isConnected) return this
@@ -285,14 +304,41 @@ export class ChatServiceClient<
 		this.emit('reconnected')
 	}
 
-	/** Prove the token to the server. connect() does this for you when the token option is set. */
+	/**
+	 * Prove the token to the server. connect() does this for you when the token
+	 * option is set, so you call it only when the token arrives later. A wrong
+	 * token rejects.
+	 *
+	 * @param token - The server's `token` option value
+	 * @returns This client
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server started with a token
+	 * const chat = container.client('chatServiceClient', { baseURL: 'http://localhost:4410', autoOpen: false })
+	 * await chat.connect()
+	 * await chat.authenticate(process.env.CHAT_TOKEN)
+	 * await chat.openSession({ assistant: 'default' })
+	 * ```
+	 */
 	async authenticate(token: string): Promise<this> {
 		await this.request('auth', { token })
 		this.state.set('authenticated', true)
 		return this
 	}
 
-	/** Close the socket. Pending ask() calls reject. */
+	/**
+	 * Close the socket. Pending ask() calls reject with 'Disconnected'. The
+	 * session and its thread stay on the server; connect() again resumes it.
+	 *
+	 * @returns This client
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * const answer = await chat.ask('Do you sell helmets?')
+	 * await chat.disconnect() // without this a script does not exit
+	 * console.log(chat.state.get('connected')) // false
+	 * ```
+	 */
 	async disconnect(): Promise<this> {
 		this._openedOnce = false
 		await this._socket?.disconnect()
@@ -302,7 +348,23 @@ export class ChatServiceClient<
 		return this
 	}
 
-	/** Send any request type, including ones a server added with handle(). */
+	/**
+	 * Send any request type, including ones a server added with handle(). The
+	 * named methods (send, steer, abort, ...) are the usual way; use this for
+	 * your own types.
+	 *
+	 * @param type - The request type, for example `'ping'`
+	 * @param data - The request payload
+	 * @param timeout - Milliseconds to wait for the reply (default: the `requestTimeoutMs` option, 30000)
+	 * @returns What the server handler returned. Rejects when the handler throws or the type is unknown
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * // Server: chatServer.handle('ping', (input) => ({ pong: input.n + 1 }))
+	 * const reply = await chat.request('ping', { n: 1 })
+	 * console.log(reply) // { pong: 2 }
+	 * ```
+	 */
 	async request<R = any>(type: string, data: any = {}, timeout?: number): Promise<R> {
 		return this.socket.ask<R>(type, data, timeout ?? this.options.requestTimeoutMs ?? 30_000)
 	}
@@ -320,6 +382,21 @@ export class ChatServiceClient<
 	/**
 	 * Open or resume a session and make it this client's current one. Tools
 	 * registered with registerTool() are mounted on it.
+	 * connect() opens one for you unless `autoOpen` is false. Call this to switch
+	 * to another conversation on the same socket.
+	 *
+	 * @param options.sessionId - A session to resume (from `threads()`). Leave it out for a new one
+	 * @param options.assistant - The assistant name. Leave it out for the server default
+	 * @returns The session snapshot: `{ sessionId, assistant, threadId, status, model, tools, remoteTools, usage, transcript, queue, settings, metadata, ... }`. The same data is in `state`
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * const [latest] = await chat.threads()
+	 * const snapshot = await chat.openSession({ sessionId: latest.sessionId })
+	 * console.log(snapshot.transcript.length, chat.messages.length) // the saved conversation
+	 *
+	 * const fresh = await chat.openSession({ assistant: 'default' }) // a new, empty session
+	 * ```
 	 */
 	async openSession(options: { sessionId?: string; assistant?: string } = {}): Promise<ChatSessionSnapshot> {
 		// A session start can take a while (assistant start, history load).
@@ -389,6 +466,7 @@ export class ChatServiceClient<
 	 *
 	 * @example
 	 * ```typescript
+	 * // (no-run) needs a running chatService server and a model
 	 * await chat.send('What is in this picture?', {
 	 *   messageId: crypto.randomUUID(),
 	 *   attachments: [{ kind: 'image', path: 'uploads/cat.png', mimeType: 'image/png' }],
@@ -404,7 +482,27 @@ export class ChatServiceClient<
 		})
 	}
 
-	/** Send a user message and wait for the full answer. Rejects when the turn fails or is aborted. */
+	/**
+	 * Send a user message and wait for the full answer. Rejects when the turn
+	 * fails or is aborted. While a turn is running, a second message waits in
+	 * the queue and this resolves when its own turn ends.
+	 *
+	 * @param text - The user message
+	 * @param options.messageId - Your own id for the message
+	 * @param options.attachments - Files for the model, for example `[{ kind: 'image', path, mimeType }]`
+	 * @returns The assistant's answer as one string. The text also streams as `chunk` events
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * const chat = container.client('chatServiceClient', { baseURL: 'http://localhost:4410', assistant: 'default' })
+	 * await chat.connect()
+	 * chat.on('chunk', (e) => process.stdout.write(e.text))
+	 * const answer = await chat.ask('When does the shop close?')
+	 * console.log(answer)        // 'The shop closes at five.'
+	 * console.log(chat.messages) // [{ id, role: 'user', text, timestamp }, { id, role: 'assistant', text, tools: [], parts: [{ type: 'text', text }], replyTo, timestamp }]
+	 * await chat.disconnect()
+	 * ```
+	 */
 	async ask(text: string, options: { messageId?: string; attachments?: ChatAttachment[] } = {}): Promise<string> {
 		const { turnId } = await this.send(text, options)
 		return this._waitForTurn(turnId)
@@ -425,17 +523,53 @@ export class ChatServiceClient<
 	 * running. The server then sends steer_accepted, and later steered (the
 	 * model saw it) or steer_dropped (the turn ended first), each with the
 	 * `messageId`.
+	 * @param text - The extra instruction
+	 * @param options.messageId - Your own id, to match the later events
+	 * @returns true when the running turn took it, false when no turn is running
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * const pending = chat.ask('Write a long report about our tire stock')
+	 * const accepted = await chat.steer('Keep it under 100 words', { messageId: 'steer-1' })
+	 * console.log(accepted) // true (false when the session is idle)
+	 * const answer = await pending
+	 * ```
 	 */
 	async steer(text: string, options: { messageId?: string } = {}): Promise<boolean> {
 		return (await this._call('steer', { sessionId: this._requireSession(), text, messageId: options.messageId })).accepted
 	}
 
-	/** Stop the running turn and drop queued messages. */
+	/**
+	 * Stop the running turn and drop queued messages. The ask() that waits on
+	 * that turn rejects with 'Conversation aborted'.
+	 *
+	 * @returns true when a turn was stopped, false when the session was idle
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * const pending = chat.ask('Count to a million').catch((error) => error.message)
+	 * console.log(await chat.abort()) // true
+	 * console.log(await pending)      // 'Conversation aborted'
+	 * ```
+	 */
 	async abort(): Promise<boolean> {
 		return (await this._call('abort', { sessionId: this._requireSession() })).aborted
 	}
 
-	/** Remove a queued message before it starts. Returns false when it is not queued. */
+	/**
+	 * Remove a queued message before it starts. Returns false when it is not queued.
+	 *
+	 * @param messageId - The `messageId` you gave to send(), or the one in `chat.queue`
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * // A turn is running, so this message waits in the queue
+	 * const sent = await chat.send('And what about pumps?', { messageId: 'm-2' })
+	 * console.log(sent)       // { turnId: '9c00dd61-...', queued: true, messageId: 'm-2', position: 1 }
+	 * console.log(chat.queue) // [{ messageId: 'm-2', turnId: '9c00dd61-...', text: 'And what about pumps?', position: 1 }]
+	 * console.log(await chat.unqueue('m-2')) // true
+	 * ```
+	 */
 	async unqueue(messageId: string): Promise<boolean> {
 		return (await this._call('unqueue', { sessionId: this._requireSession(), messageId })).removed
 	}
@@ -443,6 +577,14 @@ export class ChatServiceClient<
 	/**
 	 * Send a queued message into the running turn now. Returns "steered",
 	 * "front" (it moved to the front of the queue instead), or "missing".
+	 * @param messageId - The id of a message in `chat.queue`
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * await chat.send('Also list the prices', { messageId: 'm-2' }) // queued behind the running turn
+	 * console.log(await chat.sendNow('m-2'))   // 'steered'
+	 * console.log(await chat.sendNow('other')) // 'missing'
+	 * ```
 	 */
 	async sendNow(messageId: string): Promise<'steered' | 'front' | 'missing'> {
 		return (await this._call('send_now', { sessionId: this._requireSession(), messageId })).result
@@ -462,7 +604,21 @@ export class ChatServiceClient<
 		return this._waitForTurn(turnId)
 	}
 
-	/** Change model, provider, reasoning effort, sampling or host settings (extra) for this session. Null restores the default. */
+	/**
+	 * Change model, provider, reasoning effort, sampling or host settings (extra)
+	 * for this session. Null restores the default. Only the keys you pass change.
+	 *
+	 * @param settings - For example `{ model: 'gpt-5-mini' }`
+	 * @returns The session's settings after the change. `state.settings` and `state.model` follow
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * const settings = await chat.setSettings({ model: 'gpt-5-mini' })
+	 * console.log(settings)                // { model: 'gpt-5-mini' }
+	 * console.log(chat.state.get('model')) // 'gpt-5-mini'
+	 * await chat.setSettings({ model: null }) // back to the assistant's default
+	 * ```
+	 */
 	async setSettings(settings: ChatSettings): Promise<ChatSettings> {
 		return this._call('set_settings', { sessionId: this._requireSession(), settings })
 	}
@@ -475,6 +631,7 @@ export class ChatServiceClient<
 	 *
 	 * @example
 	 * ```typescript
+	 * // (no-run) needs a running chatService server and a model
 	 * const older = await chat.history({ before: chat.messages[0].id, limit: 50 })
 	 * ```
 	 */
@@ -485,28 +642,101 @@ export class ChatServiceClient<
 		return transcript
 	}
 
-	/** One page of the transcript plus whether older entries exist. */
+	/**
+	 * One page of the transcript plus whether older entries exist. It does not
+	 * change `state.messages`.
+	 *
+	 * @param options.before - Read entries older than this entry id
+	 * @param options.limit - Page size (default: 50, at most 100)
+	 * @returns `{ transcript, hasMore, total }`. `transcript` is oldest first: the newest `limit` entries, or the ones before `before`
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * const page = await chat.historyPage({ limit: 2 })
+	 * // {
+	 * //   transcript: [
+	 * //     { id: 'user:08a403cb-...', timestamp: '2026-01-15T10:00:00.000Z', role: 'user', text: 'When do you close?' },
+	 * //     { id: 'assistant:d3d02714-...', role: 'assistant', text: 'At five.', tools: [], parts: [...], replyTo: 'user:08a403cb-...' },
+	 * //   ],
+	 * //   hasMore: true,
+	 * //   total: 9,
+	 * // }
+	 * if (page.hasMore) await chat.historyPage({ before: page.transcript[0].id, limit: 2 })
+	 * ```
+	 */
 	async historyPage(options: { before?: string; limit?: number } = {}): Promise<{ transcript: ChatTranscriptEntry[]; hasMore: boolean; total?: number }> {
 		const page = await this._call('history', { sessionId: this._requireSession(), limit: 50, ...options })
 		return { transcript: page.transcript, hasMore: !!page.hasMore, total: page.total }
 	}
 
-	/** Delete a persisted thread on the server. Default: the open session's thread. */
+	/**
+	 * Delete a persisted thread on the server. Default: the open session's thread.
+	 * When you delete the open session's thread, the server also drops that
+	 * session: call `openSession()` for a new one. A later `closeSession()` on it
+	 * rejects with 'Session ... is not open on this connection'.
+	 *
+	 * @param sessionId - The session whose thread to delete (default: the open one)
+	 * @param assistant - The assistant the thread belongs to, when it is not the open one
+	 * @returns true when a thread was deleted
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * const threads = await chat.threads()
+	 * const old = threads[threads.length - 1]
+	 * console.log(await chat.deleteThread(old.sessionId, old.assistant)) // true
+	 * ```
+	 */
 	async deleteThread(sessionId?: string, assistant?: string): Promise<boolean> {
 		return (await this._call('delete_thread', { sessionId: sessionId || this._requireSession(), assistant })).deleted
 	}
 
-	/** Give a persisted thread a title. Default: the open session's thread. */
+	/**
+	 * Give a persisted thread a title. Default: the open session's thread. Note
+	 * the argument order: the title is first.
+	 *
+	 * @param title - The new title, shown as `title` in `threads()`
+	 * @param sessionId - The session whose thread to rename (default: the open one)
+	 * @param assistant - The assistant the thread belongs to
+	 * @returns true when the thread was renamed
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * console.log(await chat.renameThread('Shop questions')) // true
+	 * ```
+	 */
 	async renameThread(title: string, sessionId?: string, assistant?: string): Promise<boolean> {
 		return (await this._call('rename_thread', { sessionId: sessionId || this._requireSession(), assistant, title })).renamed
 	}
 
-	/** Erase the session conversation on the server. */
+	/**
+	 * Erase the session conversation on the server. The session stays open and
+	 * keeps its id; `state.messages` becomes empty and `state.generation` goes up
+	 * by one.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * await chat.clear()
+	 * console.log(chat.messages.length, chat.state.get('generation')) // 0 1
+	 * ```
+	 */
 	async clear(): Promise<void> {
 		await this._call('clear_session', { sessionId: this._requireSession() })
 	}
 
-	/** Leave the session: the server drops this client's tools from it. */
+	/**
+	 * Leave the session: the server drops this client's tools from it. The
+	 * thread stays saved and the socket stays open. Does nothing when no session
+	 * is open.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * await chat.closeSession()
+	 * console.log(chat.sessionId) // null
+	 * await chat.openSession({ assistant: 'default' }) // start another one on the same socket
+	 * ```
+	 */
 	async closeSession(): Promise<void> {
 		const id = this.sessionId
 		if (!id) return
@@ -516,7 +746,29 @@ export class ChatServiceClient<
 
 	// ── REST ──
 
-	/** Persisted threads, newest first. Pass a thread's sessionId to openSession() to resume it. */
+	/**
+	 * Persisted threads, newest first. Pass a thread's sessionId to openSession()
+	 * to resume it. This is a REST call: it works before connect().
+	 *
+	 * @param assistant - Only this assistant's threads
+	 * @param options.metadata - Only threads whose saved metadata has these values
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * const threads = await chat.threads('default')
+	 * // [{
+	 * //   threadId: 'default:1aoab2k:a68e8f07-37a7-4343-9b9a-5668553f0e26',
+	 * //   sessionId: 'a68e8f07-37a7-4343-9b9a-5668553f0e26',
+	 * //   assistant: 'default',
+	 * //   title: 'Shop questions',
+	 * //   messageCount: 12,
+	 * //   updatedAt: '2026-01-15T10:00:00.000Z',
+	 * //   turnInProgress: false,
+	 * //   metadata: {},
+	 * // }]
+	 * await chat.openSession({ sessionId: threads[0].sessionId })
+	 * ```
+	 */
 	async threads(assistant?: string, options: { metadata?: Record<string, unknown> } = {}): Promise<ChatThreadSummary[]> {
 		const res = await this.rest.get('/threads', {
 			...(assistant ? { assistant } : {}),
@@ -526,21 +778,61 @@ export class ChatServiceClient<
 		return res.threads
 	}
 
-	/** Assistant names the server can open. */
+	/**
+	 * Assistant names the server can open. This is a REST call: it works before connect().
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * const { assistants, defaultAssistant } = await chat.assistants()
+	 * console.log(assistants, defaultAssistant) // ['default', 'researcher'] 'default'
+	 * ```
+	 */
 	async assistants(): Promise<{ assistants: string[]; defaultAssistant: string | null }> {
 		const res = await this.rest.get('/assistants')
 		if (res?.error) throw new Error(res.error)
 		return res
 	}
 
-	/** What the server is: protocol version, isolation mode, the assistants it offers and its default. */
+	/**
+	 * What the server is: protocol version, isolation mode, the assistants it
+	 * offers and its default. This is a REST call: it works before connect(), so
+	 * it is a good check that the server is up.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * console.log(await chat.info())
+	 * // {
+	 * //   ok: true,
+	 * //   protocolVersion: 2,
+	 * //   wsPath: '/api/chat/ws',
+	 * //   auth: false,            // true when the server needs a token
+	 * //   isolation: 'inline',
+	 * //   assistants: ['default'],
+	 * //   allowList: null,        // the server's `assistants` option, when set
+	 * //   defaultAssistant: 'default',
+	 * // }
+	 * ```
+	 */
 	async info(): Promise<{ protocolVersion: number; isolation: string; assistants: string[]; allowList: string[] | null; defaultAssistant: string | null; auth: boolean; wsPath: string }> {
 		const res = await this.rest.get('/info')
 		if (res?.error) throw new Error(res.error)
 		return res
 	}
 
-	/** The protocol as JSON Schema, straight from the server. */
+	/**
+	 * The protocol as JSON Schema, straight from the server.
+	 *
+	 * @returns `{ version, requests, toolCall, events }`
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * const spec = await chat.protocol()
+	 * console.log(Object.keys(spec))          // ['version', 'requests', 'toolCall', 'events']
+	 * console.log(Object.keys(spec.requests)) // ['init', 'user_message', 'steer', ...]
+	 * ```
+	 */
 	async protocol(): Promise<any> {
 		return this.rest.get('/protocol')
 	}
@@ -567,7 +859,24 @@ export class ChatServiceClient<
 		return this
 	}
 
-	/** Stop providing a tool. */
+	/**
+	 * Stop providing a tool. The assistant loses it right away.
+	 *
+	 * @param name - The name given to registerTool()
+	 * @returns This client
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running chatService server
+	 * await chat.registerTool('shopHours', {
+	 *   description: 'Opening hours of the shop',
+	 *   parameters: { type: 'object', properties: { day: { type: 'string' } } },
+	 *   handler: ({ day }) => ({ day, open: '9:00', close: '17:00' }),
+	 * })
+	 * console.log(chat.state.get('remoteTools')) // ['shopHours']
+	 * await chat.unregisterTool('shopHours')
+	 * console.log(chat.state.get('remoteTools')) // []
+	 * ```
+	 */
 	async unregisterTool(name: string): Promise<this> {
 		this.localTools.delete(name)
 		if (this.sessionId && this.isConnected) {
@@ -630,6 +939,7 @@ export class ChatServiceClient<
 	 *
 	 * @example
 	 * ```typescript
+	 * // (no-run) needs a running chatService server and a model
 	 * await chat.sendEvent('typing', { sessionId: chat.sessionId })
 	 * ```
 	 */

@@ -178,6 +178,32 @@ function stripTags(text: string): string {
 
 // ── The Feature ──────────────────────────────────────────────────────
 
+/**
+ * Makes an assistant speak its replies. `assistant.use(voiceMode)` adds a
+ * system prompt extension that tells the model to write for the ear, speaks
+ * each reply through a text-to-speech provider as it streams, and gives the
+ * model a `speakText` tool. Playback uses `afplay`, so it is macOS only.
+ *
+ * `enabled` controls whether the assistant writes for speech. `muted` controls
+ * whether audio plays. They are independent.
+ *
+ * The built-in providers are `elevenlabs` (needs the `voiceId` option and
+ * ELEVENLABS_API_KEY) and `voicebox`. Any other engine goes in through
+ * `useTtsProvider()` or the `tts` option.
+ *
+ * @example
+ * ```typescript
+ * // (no-run) needs a model, a TTS engine and a speaker
+ * const voiceMode = container.feature('voiceMode', { provider: 'elevenlabs', voiceId: 'your-voice-id' })
+ * const { available, missing } = await voiceMode.checkCapabilities()
+ * if (!available) throw new Error(`Voice is not ready: ${missing.join(', ')}`)
+ *
+ * const assistant = container.feature('assistant', { systemPrompt: 'You help in a bicycle shop.' })
+ * assistant.use(voiceMode)
+ * await assistant.ask('When do you open?')   // the reply is spoken as it streams
+ * await voiceMode.waitForSpeechDone()        // or a script can exit in the middle of a sentence
+ * ```
+ */
 export class VoiceMode extends Feature<VoiceModeState, VoiceModeOptions> {
 	static override shortcut = 'features.voiceMode' as const
 	static override stability = 'experimental' as const
@@ -294,6 +320,15 @@ export class VoiceMode extends Feature<VoiceModeState, VoiceModeOptions> {
 	 * Toggle voice mode on or off.
 	 * When enabled: speech-first prompt guidance, TTS pipeline active, low maxTokens.
 	 * When disabled: normal markdown assistant, no TTS, normal maxTokens.
+	 * Returns this. Voice mode starts enabled.
+	 *
+	 * @example
+	 * ```typescript
+	 * const voiceMode = container.feature('voiceMode')
+	 * voiceMode.toggleVoiceMode(false).isEnabled   // false
+	 * voiceMode.enableVoiceMode().isEnabled        // true
+	 * voiceMode.disableVoiceMode().isEnabled       // false
+	 * ```
 	 */
 	toggleVoiceMode(enabled: boolean) {
 		if (enabled === this.isEnabled) return this
@@ -316,22 +351,36 @@ export class VoiceMode extends Feature<VoiceModeState, VoiceModeOptions> {
 		return this
 	}
 
+	/** Same as `toggleVoiceMode(true)`. Returns this. */
 	enableVoiceMode() {
 		return this.toggleVoiceMode(true)
 	}
 
+	/** Same as `toggleVoiceMode(false)`. Returns this. */
 	disableVoiceMode() {
 		return this.toggleVoiceMode(false)
 	}
 
 	// ── Public API: Mute / Unmute ────────────────────────────────────
 
+	/**
+	 * Stop audio without changing how the assistant writes. The system prompt
+	 * extension stays, so replies are still short and free of markdown. Returns this.
+	 *
+	 * @example
+	 * ```typescript
+	 * const voiceMode = container.feature('voiceMode')
+	 * voiceMode.mute().isMuted     // true: speak() and playPhrase() now do nothing
+	 * voiceMode.unmute().isMuted   // false
+	 * ```
+	 */
 	mute() {
 		this.state.set('muted', true)
 		this.emit('muted')
 		return this
 	}
 
+	/** Let audio play again after `mute()`. Returns this. */
 	unmute() {
 		this.state.set('muted', false)
 		this.emit('unmuted')
@@ -375,6 +424,13 @@ export class VoiceMode extends Feature<VoiceModeState, VoiceModeOptions> {
 
 	/**
 	 * Speak arbitrary text through the TTS pipeline (outside of a conversation turn).
+	 * Resolves when the audio has finished. Does nothing when muted or disabled.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a TTS engine and a speaker
+	 * await voiceMode.speak('Your order is ready.')
+	 * ```
 	 */
 	async speak(text: string): Promise<void> {
 		if (this.isMuted || !this.isEnabled) return
@@ -386,6 +442,13 @@ export class VoiceMode extends Feature<VoiceModeState, VoiceModeOptions> {
 	/**
 	 * Wait until the current turn's audio has fully played.
 	 * Safe to call even if nothing is playing (resolves immediately).
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model and a TTS engine
+	 * await assistant.ask('Read me the opening hours.')   // ask() resolves when the text is done
+	 * await voiceMode.waitForSpeechDone()                 // the audio can still be playing
+	 * ```
 	 */
 	async waitForSpeechDone(): Promise<void> {
 		if (!this.isSpeaking && this._queue.length === 0 && !this._draining) return
@@ -401,7 +464,19 @@ export class VoiceMode extends Feature<VoiceModeState, VoiceModeOptions> {
 
 	// ── Public API: Phrase Manifest ──────────────────────────────────
 
-	/** Loads the phrase manifest JSON from the assistant's generated folder and indexes by tag. */
+	/**
+	 * Loads the phrase manifest JSON from the assistant's generated folder and indexes by tag.
+	 * `assistant.use(voiceMode)` calls this. The file is `<assistant folder>/generated/manifest.json`,
+	 * an array of `{ id, text, tag, voice, provider, format, file }`. Entries whose `file` does not
+	 * exist are dropped. With no assistant or no manifest it does nothing.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs an attached assistant with generated phrases
+	 * voiceMode.loadPhraseManifest()
+	 * voiceMode.state.get('phraseManifestLoaded')   // true when a manifest was read
+	 * ```
+	 */
 	loadPhraseManifest(): void {
 		if (!this._assistant) return
 
@@ -434,7 +509,16 @@ export class VoiceMode extends Feature<VoiceModeState, VoiceModeOptions> {
 		}
 	}
 
-	/** Returns a random phrase file path for the given tag, avoiding repeats. */
+	/**
+	 * Returns a random phrase file path for the given tag, avoiding repeats.
+	 * An unknown tag falls back to the `generic-ack` tag. Returns null when no manifest is loaded.
+	 *
+	 * @example
+	 * ```typescript
+	 * const file = voiceMode.randomPhrase('thinking')
+	 * // => '/project/assistants/helper/generated/thinking-2.mp3', or null with no manifest
+	 * ```
+	 */
 	randomPhrase(tag: string): string | null {
 		if (!this._phraseManifest.length) return null
 
@@ -455,7 +539,16 @@ export class VoiceMode extends Feature<VoiceModeState, VoiceModeOptions> {
 		return chosen.file
 	}
 
-	/** Plays a random audio phrase for the given tag using afplay. */
+	/**
+	 * Plays a random audio phrase for the given tag using afplay. It blocks until the
+	 * clip ends. Does nothing when muted, disabled, or when there is no phrase for the tag.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) plays audio
+	 * voiceMode.playPhrase('thinking')
+	 * ```
+	 */
 	playPhrase(tag: string): void {
 		if (this.isMuted || !this.isEnabled) return
 		const file = this.randomPhrase(tag)
@@ -554,6 +647,15 @@ export class VoiceMode extends Feature<VoiceModeState, VoiceModeOptions> {
 	 *
 	 * If a custom provider was injected via `tts` option or `useTtsProvider()`,
 	 * we attempt its `connect()` method. If it has none, we assume it's available.
+	 * It never throws: read `missing` for what to fix.
+	 *
+	 * @example
+	 * ```typescript
+	 * const voiceMode = container.feature('voiceMode', { provider: 'elevenlabs' })
+	 * await voiceMode.checkCapabilities()
+	 * // => { available: false, missing: ['voiceId not configured', 'ELEVENLABS_API_KEY env var'] }
+	 * // => { available: true, missing: [] } when the provider is ready
+	 * ```
 	 */
 	async checkCapabilities(): Promise<{ available: boolean; missing: string[] }> {
 		const missing: string[] = []
@@ -689,6 +791,20 @@ export class VoiceMode extends Feature<VoiceModeState, VoiceModeOptions> {
 
 	/**
 	 * Detach from the assistant, removing event listeners and ext methods.
+	 * The `speakText` tool is removed too. The `voice-mode` system prompt extension is
+	 * not, so call `disableVoiceMode()` first when the assistant will keep running.
+	 *
+	 * @example
+	 * ```typescript
+	 * const voiceMode = container.feature('voiceMode')
+	 * const assistant = container.feature('assistant', { systemPrompt: 'You help in a bicycle shop.' })
+	 * assistant.use(voiceMode)
+	 * Object.keys(assistant.tools)        // ['speakText']
+	 * voiceMode.disableVoiceMode()
+	 * voiceMode.detach()
+	 * voiceMode.state.get('attached')     // false
+	 * Object.keys(assistant.tools)        // []
+	 * ```
 	 */
 	detach() {
 		if (!this._assistant) return
@@ -1158,6 +1274,18 @@ export class VoiceMode extends Feature<VoiceModeState, VoiceModeOptions> {
 
 	private _summarizer: any = null
 
+	/**
+	 * Rewrite text so it sounds natural when spoken: short sentences, no markdown.
+	 * Uses a separate conversation on the default model provider. Throws
+	 * "VoiceMode not attached to an assistant" before `assistant.use(voiceMode)`.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const spoken = await voiceMode.summarizeForSpeech('## Hours\n- Mon to Fri: 9 to 17\n- Sat: 10 to 14')
+	 * await voiceMode.speak(spoken)
+	 * ```
+	 */
 	async summarizeForSpeech(text: string): Promise<string> {
 		if (!this._assistant) throw new Error('VoiceMode not attached to an assistant')
 

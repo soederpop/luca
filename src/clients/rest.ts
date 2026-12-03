@@ -114,6 +114,58 @@ declare module '../client' {
  * await api.get('/rates')                       // cache hit (any process)
  * await api.get('/rates', {}, { cache: false }) // force a fresh fetch
  * ```
+ *
+ * @example
+ * ```typescript
+ * // Success versus failure. Nothing is thrown in either case.
+ * const api = container.client('rest', { baseURL: 'https://api.example.com', json: true })
+ *
+ * const bikes = await api.get('/bikes', { color: 'red' }) // 2xx: the parsed body, here an array
+ * const missing = await api.get('/nope')                  // 404: a plain error object
+ * // {
+ * //   name: 'AxiosError',
+ * //   message: 'Request failed with status code 404',
+ * //   code: 'ERR_BAD_REQUEST',
+ * //   status: 404,
+ * //   data: { error: 'not_found' },   // the response body the server sent
+ * //   headers: { ... },
+ * //   config: { ... }, stack: '...',
+ * // }
+ * if (missing?.name === 'AxiosError') console.log(missing.status, missing.data)
+ * ```
+ *
+ * @example
+ * ```typescript
+ * // Your own client: extend the rest client, fix the baseURL, add named methods.
+ * // Put this in clients/bike-shop.ts of a project.
+ * import { z } from 'zod'
+ * import { Client, RestClient } from 'luca/client'
+ * import { ClientOptionsSchema } from 'luca'
+ *
+ * // An option that is not in the schema is dropped, so declare `token` here.
+ * export const BikeShopOptionsSchema = ClientOptionsSchema.extend({
+ *   baseURL: z.string().default('https://api.example.com').describe('API base URL'),
+ *   token: z.string().optional().describe('API token'),
+ * })
+ *
+ * export class BikeShop extends RestClient {
+ *   static override shortcut = 'clients.bikeShop' as const
+ *   static override optionsSchema = BikeShopOptionsSchema
+ *   static { Client.register(this, 'bikeShop') }
+ *
+ *   // Runs before every request: the place for auth headers
+ *   override async beforeRequest() {
+ *     this.axios.defaults.headers.common.Authorization = `Bearer ${this.options.token}`
+ *   }
+ *
+ *   listBikes(color: string) {
+ *     return this.get('/bikes', { color }) // GET /bikes?color=red
+ *   }
+ * }
+ *
+ * const shop = container.client('bikeShop', { token: process.env.BIKE_SHOP_TOKEN })
+ * const bikes = await shop.listBikes('red')
+ * ```
  */
 export class RestClient<
   T extends ClientState = ClientState,
@@ -147,6 +199,24 @@ export class RestClient<
     }
   }
 
+  /**
+   * Hook that runs before every request, awaited. It does nothing here.
+   * Override it in a subclass to set auth headers or refresh a token; you do
+   * not call it yourself. Requests made through the raw `api.axios` skip it.
+   *
+   * @example
+   * ```typescript
+   * import { Client, RestClient } from 'luca/client'
+   *
+   * class BikeShop extends RestClient {
+   *   static { Client.register(this, 'bikeShop') }
+   *
+   *   override async beforeRequest() {
+   *     this.axios.defaults.headers.common['X-Api-Key'] = process.env.BIKE_SHOP_API_KEY
+   *   }
+   * }
+   * ```
+   */
   async beforeRequest(): Promise<void> {
   }
 
@@ -209,6 +279,14 @@ export class RestClient<
    * and the hash keeps the token itself out of the cache directory).
    * @param config - The axios request config about to be sent
    * @returns A `rest:`-prefixed hash key
+   *
+   * @example
+   * ```typescript
+   * const api = container.client('rest', { baseURL: 'https://api.example.com', cache: true })
+   * const key = api.cacheKeyFor({ method: 'GET', url: '/bikes', params: { color: 'red' } })
+   * console.log(key) // 'rest:1aws0lg' (a short hash; other params give another key)
+   * await api.responseCache?.rm(key) // drop one cached response
+   * ```
    */
   cacheKeyFor(config: AxiosRequestConfig): string {
     const hash = this.container.utils.hashObject({
@@ -270,6 +348,19 @@ export class RestClient<
    * (same returned-not-thrown semantics as the verb methods).
    * @param config - Full axios request config, plus the per-request `cache` control
    * @returns Parsed response body, or the error serialized as a plain object
+   *
+   * @example
+   * ```typescript
+   * const api = container.client('rest', { baseURL: 'https://api.example.com', json: true })
+   * // Here the names are the axios ones: `params` is the query, `data` is the body
+   * const bikes = await api.request({
+   *   method: 'GET',
+   *   url: '/bikes',
+   *   params: { color: 'blue' },                  // GET /bikes?color=blue
+   *   headers: { Authorization: 'Bearer my-token' },
+   * })
+   * const created = await api.request({ method: 'POST', url: '/bikes', data: { model: 'Roadster' } })
+   * ```
    */
   async request(config: RestRequestOptions): Promise<any> {
     await this.beforeRequest()
@@ -345,7 +436,11 @@ export class RestClient<
    * ```typescript
    * const api = container.client('rest', { baseURL: 'https://api.example.com', json: true })
    *
+   * // The second argument is the JSON body. Query parameters, when a POST needs
+   * // them, go in the third: api.post('/users', body, { params: { notify: true } })
    * const created = await api.post('/users', { name: 'Alice', role: 'admin' })
+   * // 2xx: `created` is the response body, for example { id: 7, name: 'Alice', role: 'admin' }
+   * // 4xx/5xx: `created` is { name: 'AxiosError', status: 422, data: <response body>, message, code, ... }
    *
    * if (created?.name === 'AxiosError') {
    *   console.error('create failed:', created.status, created.message)   // e.g. 422
@@ -394,8 +489,10 @@ export class RestClient<
    * ```typescript
    * const api = container.client('rest', { baseURL: 'https://api.example.com', json: true })
    *
-   * // second arg is query params: GET /search?q=luca&limit=10
+   * // The second argument IS the query object: GET /search?q=luca&limit=10
    * const results = await api.get('/search', { q: 'luca', limit: 10 })
+   * // Do NOT wrap it in { params: ... } as with axios. That sends ?params[q]=luca
+   * // await api.get('/search', { params: { q: 'luca' } })   // wrong
    *
    * // per-request headers via the third arg
    * const token = 'my-jwt'
@@ -559,8 +656,20 @@ export class RestClient<
    *
    * @example
    * ```typescript
-   * const api = container.client('rest', { baseURL: 'https://api.example.com', json: true })
+   * // A local server to call, so the example runs anywhere
+   * const server = container.server('express')
+   * server.app.put('/users/:id', (req, res) => res.json({ id: req.params.id, ...req.body }))
+   * const port = await container.feature('networking').findOpenPort(3500)
+   * await server.start({ port })
+   *
+   * const api = container.client('rest', { baseURL: `http://localhost:${port}`, json: true })
    * const updated = await api.putOrThrow('/users/42', { name: 'Alice', role: 'admin' })
+   * console.log(updated) // { id: '42', name: 'Alice', role: 'admin' }
+   *
+   * // No such route: the 404 is thrown, not returned
+   * try { await api.putOrThrow('/missing', {}) } catch (err) { console.log(err.message.split(':')[0]) }
+   * // 'PUT /missing failed with status 404'
+   * await server.stop()
    * ```
    */
   async putOrThrow(url: string, data: any = {}, options: RestRequestOptions = {}): Promise<any> {
@@ -578,8 +687,16 @@ export class RestClient<
    *
    * @example
    * ```typescript
-   * const api = container.client('rest', { baseURL: 'https://api.example.com', json: true })
+   * // A local server to call, so the example runs anywhere
+   * const server = container.server('express')
+   * server.app.patch('/users/:id', (req, res) => res.json({ id: req.params.id, ...req.body }))
+   * const port = await container.feature('networking').findOpenPort(3500)
+   * await server.start({ port })
+   *
+   * const api = container.client('rest', { baseURL: `http://localhost:${port}`, json: true })
    * const patched = await api.patchOrThrow('/users/42', { role: 'viewer' })
+   * console.log(patched) // { id: '42', role: 'viewer' }
+   * await server.stop()
    * ```
    */
   async patchOrThrow(url: string, data: any = {}, options: RestRequestOptions = {}): Promise<any> {
@@ -598,8 +715,16 @@ export class RestClient<
    *
    * @example
    * ```typescript
-   * const api = container.client('rest', { baseURL: 'https://api.example.com', json: true })
-   * await api.deleteOrThrow('/users/42', { soft: true })   // DELETE /users/42?soft=true
+   * // A local server to call, so the example runs anywhere
+   * const server = container.server('express')
+   * server.app.delete('/users/:id', (req, res) => res.json({ deleted: req.params.id, soft: req.query.soft }))
+   * const port = await container.feature('networking').findOpenPort(3500)
+   * await server.start({ port })
+   *
+   * const api = container.client('rest', { baseURL: `http://localhost:${port}`, json: true })
+   * const gone = await api.deleteOrThrow('/users/42', { soft: true }) // DELETE /users/42?soft=true
+   * console.log(gone) // { deleted: '42', soft: 'true' }
+   * await server.stop()
    * ```
    */
   async deleteOrThrow(url: string, params: any = {}, options: RestRequestOptions = {}): Promise<any> {

@@ -351,6 +351,7 @@ export class Tailscale extends Feature<TailscaleState, TailscaleOptions> {
    *
    * @example
    * ```ts
+   * // (no-run) needs a signed-in tailscale daemon and a second machine on the tailnet
    * const who = await ts.whois('100.64.0.2')
    * console.log(who.UserProfile?.LoginName)
    * ```
@@ -400,6 +401,7 @@ export class Tailscale extends Feature<TailscaleState, TailscaleOptions> {
    *
    * @example
    * ```ts
+   * // (no-run) needs a signed-in tailscale daemon and a second machine on the tailnet
    * await ts.stopServe({ https: 8443 })
    * ```
    */
@@ -440,7 +442,8 @@ export class Tailscale extends Feature<TailscaleState, TailscaleOptions> {
    *
    * @example
    * ```ts
-   * await ts.sendFile('./build.zip', 'chief')
+   * // (no-run) needs a signed-in tailscale daemon and a second machine on the tailnet
+   * await ts.sendFile('./build.zip', 'workshop-pc')
    * ```
    */
   async sendFile(filePath: string, target: string): Promise<void> {
@@ -456,6 +459,7 @@ export class Tailscale extends Feature<TailscaleState, TailscaleOptions> {
    *
    * @example
    * ```ts
+   * // (no-run) polls the tailscale daemon until you call the returned function
    * ts.on('peer:online', peer => console.log(`${peer.shortName} is up`))
    * ts.watch({ interval: 10_000 })
    * ```
@@ -469,7 +473,19 @@ export class Tailscale extends Feature<TailscaleState, TailscaleOptions> {
     return () => this.unwatch()
   }
 
-  /** Stop the polling started by `watch()`. */
+  /**
+   * Stop the polling started by `watch()`. Safe to call when nothing is watching.
+   * Event listeners stay attached. The function that `watch()` returns does the same thing.
+   *
+   * @example
+   * ```ts
+   * const ts = container.feature('tailscale')
+   * ts.watch({ interval: 10_000 })
+   * ts.state.get('watching') // => true
+   * ts.unwatch()
+   * ts.state.get('watching') // => false
+   * ```
+   */
   unwatch(): void {
     this._stopWatch?.()
     this._stopWatch = undefined

@@ -228,6 +228,20 @@ export class Transpiler extends Feature {
    * @param code - The code to transform
    * @param options - Transform options (loader, format, minify)
    * @returns The transformed code as { code, map, warnings }
+   *
+   * The default loader is 'ts' and the default format is 'esm'. `map` is always '' and `warnings` is always []:
+   * the result you want is `.code`. The `minify` option has no effect. A syntax error throws.
+   *
+   * @example
+   * ```typescript
+   * const transpiler = container.feature('transpiler')
+   * transpiler.transformSync('const x: number = 1')
+   * // => { code: 'const x = 1;\n', map: '', warnings: [] }
+   * transpiler.transformSync('export const price: number = 5', { format: 'cjs' }).code
+   * // => "const price = 5;\n\nexports['price'] = price;"
+   * transpiler.transformSync('const el = <b>hi</b>', { loader: 'tsx' }).code
+   * // => 'const el = React.createElement("b", null, "hi");\n'
+   * ```
    */
   transformSync(code: string, options: TransformOptions = {}): TransformResult {
     const loader = options.loader || 'ts'
@@ -261,6 +275,15 @@ export class Transpiler extends Feature {
    * @param code - The code to transform
    * @param options - Transform options (loader, format, minify)
    * @returns The transformed code as { code, map, warnings }
+   *
+   * Same options and result as `transformSync`.
+   *
+   * @example
+   * ```typescript
+   * const transpiler = container.feature('transpiler')
+   * const { code } = await transpiler.transform('export const price: number = 5')
+   * // code => 'export const price = 5;\n'
+   * ```
    */
   async transform(code: string, options: TransformOptions = {}): Promise<TransformResult> {
     const loader = options.loader || 'ts'
@@ -291,6 +314,20 @@ export class Transpiler extends Feature {
    * @param external - Module IDs to leave as imports (e.g. virtual modules, or `react` a page provides)
    * @param options - `target` and `format`; the default is CJS for the bun VM
    * @returns The bundled code string
+   *
+   * Throws with the build messages when the bundle fails.
+   *
+   * @example
+   * ```typescript
+   * const transpiler = container.feature('transpiler')
+   * const fs = container.feature('fs')
+   * fs.ensureFile('lib/greet.ts', 'export const greet = (name: string) => `hello ${name}`')
+   * fs.ensureFile('lib/entry.ts', "import { greet } from './greet'\nexport default greet('shop')")
+   * const code = await transpiler.bundle(container.paths.resolve('lib/entry.ts'))
+   * // code is ONE string of CommonJS with greet.ts inlined. Nothing is written to disk.
+   * const page = await transpiler.bundle(container.paths.resolve('lib/entry.ts'), ['react'], { target: 'browser', format: 'esm' })
+   * // page is an ES module for a browser, and `react` stays an import
+   * ```
    */
   async bundle(filePath: string, external: string[] = [], options: BundleOptions = {}): Promise<string> {
     const target = options.target || 'bun'

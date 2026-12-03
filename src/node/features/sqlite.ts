@@ -248,7 +248,12 @@ export class Sqlite extends Feature<SqliteState, SqliteOptions> {
    *   'INSERT INTO users (email) VALUES (?)',
    *   ['hello@example.com']
    * )
+   * // => { changes: 1, lastInsertRowid: 1 }
    * console.log(`Inserted row ${lastInsertRowid}, ${changes} change(s)`)
+   *
+   * // An UPDATE or DELETE that matches no row gives changes: 0. It does not throw.
+   * const updated = await db.execute('UPDATE users SET email = ? WHERE id = ?', ['info@example.com', 99])
+   * // updated.changes => 0
    * ```
    */
   async execute(queryText: string, params: SqlValue[] = []): Promise<{ changes: number; lastInsertRowid: number | bigint | null }> {

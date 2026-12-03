@@ -201,11 +201,16 @@ export class Postgres extends Feature<PostgresState, PostgresOptions> {
    *
    * @example
    * ```typescript
+   * // (no-run) needs a postgres server
    * const pg = container.feature('postgres', { url: process.env.DATABASE_URL! })
    * const users = await pg.query<{ id: number; email: string }>(
    *   'SELECT id, email FROM users WHERE active = $1',
    *   [true]
    * )
+   * // A plain array of row objects keyed by column name, [] when nothing matches:
+   * // [{ id: 1, email: 'hello@example.com' }, { id: 2, email: 'shop@example.com' }]
+   * console.log(users.length, users[0]?.email)
+   * // There is no { rows } wrapper. Use null, not undefined, in params.
    * ```
    */
   async query<T extends object = Record<string, unknown>>(queryText: string, params: SqlValue[] = []): Promise<T[]> {
@@ -243,17 +248,20 @@ export class Postgres extends Feature<PostgresState, PostgresOptions> {
    *
    * @param queryText - The SQL statement string with optional `$N` placeholders
    * @param params - Ordered array of values to bind to the placeholders
-   * @returns Promise resolving to `{ rowCount }` indicating affected rows
+   * @returns Promise resolving to `{ rowCount }` indicating affected rows. Rows from a `RETURNING` clause are dropped; use `query()` to get them.
    * @throws {Error} When query text is empty, params contain `undefined`, or the instance was created with `readOnly: true`
    *
    * @example
    * ```typescript
+   * // (no-run) needs a postgres server
    * const pg = container.feature('postgres', { url: process.env.DATABASE_URL! })
    * const { rowCount } = await pg.execute(
    *   'UPDATE users SET active = $1 WHERE last_login < $2',
    *   [false, '2024-01-01']
    * )
    * console.log(`Deactivated ${rowCount} users`)
+   * // Only { rowCount } comes back, never rows. To read rows from
+   * // INSERT ... RETURNING, run the statement with query() instead.
    * ```
    */
   async execute(queryText: string, params: SqlValue[] = []): Promise<{ rowCount: number }> {

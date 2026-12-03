@@ -532,6 +532,18 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	/**
 	 * Add or replace a single tool by name.
 	 * Uses the same format as tools passed at construction time.
+	 * `parameters` is a JSON Schema object, not a zod schema. On an assistant,
+	 * use `assistant.addTool(name, handler, zodSchema)`, which converts for you.
+	 *
+	 * @example
+	 * ```typescript
+	 * conversation.addTool('getPrice', {
+	 *   description: 'Look up the price of an item',
+	 *   parameters: { type: 'object', properties: { item: { type: 'string' } }, required: ['item'] },
+	 *   handler: async ({ item }) => ({ item, price: 12 }),   // one argument: the parsed arguments object
+	 * })
+	 * conversation.availableTools   // [..., 'getPrice']
+	 * ```
 	 */
 	addTool(name: string, tool: ConversationTool): this {
 		this.state.set('tools', { ...this.tools, [name]: tool })
@@ -539,7 +551,12 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	}
 
 	/**
-	 * Remove a tool by name.
+	 * Remove a tool by name. An unknown name is ignored. Returns this.
+	 *
+	 * @example
+	 * ```typescript
+	 * conversation.removeTool('getPrice').availableTools.includes('getPrice')   // false
+	 * ```
 	 */
 	removeTool(name: string): this {
 		const current = { ...this.tools }
@@ -551,6 +568,18 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	/**
 	 * Merge new tools into the conversation, replacing any with the same name.
 	 * Accepts the same Record<string, ConversationTool> format used at construction time.
+	 * Tools that are not named in the argument stay as they are.
+	 *
+	 * @example
+	 * ```typescript
+	 * conversation.updateTools({
+	 *   echo: {
+	 *     description: 'Echo text back',
+	 *     parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+	 *     handler: async ({ text }) => text,
+	 *   },
+	 * })
+	 * ```
 	 */
 	updateTools(tools: Record<string, ConversationTool>): this {
 		this.state.set('tools', { ...this.tools, ...tools })
@@ -984,7 +1013,20 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	 * Abort the current ask() call. Cancels the in-flight network request and
 	 * any pending tool executions. The ask() promise will reject with a
 	 * ConversationAbortError whose `partial` property contains any text
-	 * accumulated before the abort.
+	 * accumulated before the abort. Does nothing when no ask() is running.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const pending = conversation.ask('Write a long report about bicycle tires')
+	 * setTimeout(() => conversation.abort(), 2000)
+	 * try {
+	 *   await pending
+	 * } catch (err) {
+	 *   if (err.name === 'ConversationAbortError') console.log('stopped after:', err.partial)
+	 *   else throw err
+	 * }
+	 * ```
 	 */
 	abort(): void {
 		this._abortController?.abort()
@@ -1134,7 +1176,13 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 
 	/**
 	 * Estimate the input token count for the current messages array
-	 * using the js-tiktoken tokenizer. Updates state.
+	 * using the js-tiktoken tokenizer. Updates state. Local and synchronous: no model call.
+	 *
+	 * @example
+	 * ```typescript
+	 * const tokens = conversation.estimateTokens()   // for example 32
+	 * if (tokens > conversation.contextWindow * 0.8) await conversation.compact()
+	 * ```
 	 */
 	estimateTokens(): number {
 		const count = countMessageTokens(this.messages, this.model)
@@ -1144,7 +1192,13 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 
 	/**
 	 * Generate a summary of the conversation so far using the LLM.
-	 * Read-only — does not modify messages.
+	 * Read-only — does not modify messages. Makes one model call.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const summary = await conversation.summarize()   // a string
+	 * ```
 	 */
 	async summarize(): Promise<string> {
 		this.emit('summarizeStart')
@@ -1184,7 +1238,17 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	/**
 	 * Compact the conversation by summarizing old messages and replacing them
 	 * with a summary message. Keeps the system message (if any) and the most
-	 * recent N messages.
+	 * recent N messages. Makes one model call, except when there are too few
+	 * messages to remove: then nothing changes and `summary` is ''.
+	 * Set the `autoCompact` option to have ask() do this when the context fills up.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const result = await conversation.compact({ keepRecent: 6 })   // keepRecent defaults to 4
+	 * // => { summary: 'The customer asked about ...', removedCount: 14, estimatedTokens: 512 }
+	 * // Nothing to compact: { summary: '', removedCount: 0, estimatedTokens: 42 }
+	 * ```
 	 */
 	async compact(options?: { keepRecent?: number }): Promise<{ summary: string; removedCount: number; estimatedTokens: number }> {
 		const keepRecent = options?.keepRecent ?? this.options.compactKeepRecent ?? 4
@@ -1455,8 +1519,29 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	 * tool calls by invoking the registered handlers and feeding results
 	 * back to the model until a final text response is produced.
 	 *
+	 * With `options.schema` (a zod object) the promise resolves with the parsed
+	 * object instead of a string. Provider limit: only the OpenAI-compatible
+	 * transports (chat completions and Responses, which covers `openai`, `local`,
+	 * `lmstudio`, `ollama` and custom baseURL providers) send the schema to the model. The agent
+	 * providers (`claude-code`, `codex`) do not, and ask() still runs
+	 * `JSON.parse` and `schema.parse` on the reply, so it rejects when the reply is not
+	 * matching JSON. The schema must be a `z.object`; every field becomes required.
+	 *
 	 * @param {string | ContentPart[]} content - The user message, either a string or array of content parts (text + images)
+	 * @param {AskOptions} [options] - Per-call options: `maxTokens`, `instructions`, `providerOptions`, `schema`
 	 * @returns {Promise<string>} The assistant's final text response
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const order = await conversation.ask('Order: two inner tubes and one helmet for hello@example.com', {
+	 *   schema: z.object({
+	 *     email: z.string(),
+	 *     items: z.array(z.object({ name: z.string(), quantity: z.number() })),
+	 *   }).describe('order'),
+	 * })
+	 * // => { email: 'hello@example.com', items: [{ name: 'inner tube', quantity: 2 }, { name: 'helmet', quantity: 1 }] }
+	 * ```
 	 *
 	 * @example
 	 * const reply = await conversation.ask("What's the weather in SF?")
@@ -2035,10 +2120,21 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	/**
 	 * Persist this conversation to disk via conversationHistory.
 	 * Creates a new record if this conversation hasn't been saved before,
-	 * or updates the existing one.
+	 * or updates the existing one. Pass a `title` (or set the `title` option): without
+	 * one the first save asks the OpenAI client to write a title.
 	 *
 	 * @param opts - Optional overrides for title, tags, thread, or metadata
 	 * @returns The saved conversation record
+	 *
+	 * @example
+	 * ```typescript
+	 * const record = await conversation.save({ title: 'Hours question', tags: ['support'], thread: 'support:demo' })
+	 * // => { id: '<conversation id>', title: 'Hours question', model: 'gpt-5.4-mini', messages: [...],
+	 * //      tags: ['support'], thread: 'support:demo', createdAt: '<ISO>', updatedAt: '<ISO>', messageCount: 4,
+	 * //      tokenUsage: { prompt, completion, total, cachedTokens, reasoningTokens },
+	 * //      cost: { inputCost, outputCost, totalCost }, metadata: {} }
+	 * const loaded = await conversation.history.load(record.id)
+	 * ```
 	 */
 	async save(opts?: { title?: string; tags?: string[]; thread?: string; metadata?: Record<string, any> }) {
 		const id = this.state.get('id')!
@@ -2120,6 +2216,12 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	 * @param toolName - The tool whose output is being serialized
 	 * @param output - The raw return value from the tool handler
 	 * @returns The string to place in the tool-role message
+	 *
+	 * @example
+	 * ```typescript
+	 * conversation.serializeToolResult('getPrice', { item: 'tube', price: 12 })   // '{"item":"tube","price":12}'
+	 * conversation.serializeToolResult('getPrice', 'twelve dollars')              // 'twelve dollars', a string is kept as it is
+	 * ```
 	 */
 	serializeToolResult(toolName: string, output: any): string {
 		if (typeof output === 'string') return this.capToolResult(toolName, output)
@@ -2782,9 +2884,18 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	}
 
 	/**
-	 * Append a message to the conversation state.
+	 * Append a message to the conversation state. No model call is made and
+	 * nothing is returned. Outside a running ask() this also ends a provider-side
+	 * session (a stored response chain, a claude-code or codex session), because
+	 * the provider cannot see the new message.
 	 *
 	 * @param {Message} message - The message to append
+	 *
+	 * @example
+	 * ```typescript
+	 * conversation.pushMessage({ role: 'user', content: 'Note: the shop is closed on Sunday.' })
+	 * conversation.messages.at(-1)   // { role: 'user', content: 'Note: the shop is closed on Sunday.' }
+	 * ```
 	 */
 	pushMessage(message: Message) {
 		// Explicit message injection outside ask() invalidates provider-side state:

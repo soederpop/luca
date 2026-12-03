@@ -509,6 +509,17 @@ export class Python<
    * Gets information about the current Python environment.
    * 
    * @returns {Promise<{ version: string; path: string; packages: string[] }>}
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a Python interpreter
+   * const python = container.feature('python')
+   * await python.enable() // detects the interpreter; needed before any other call
+   * const { version, packages } = await python.getEnvironmentInfo()
+   * // version  => 'Python 3.12.4'
+   * // packages => ['certifi==2024.8.30', 'requests==2.32.3']   ('name==version' strings from pip)
+   * python.pythonPath // => '/opt/homebrew/bin/python3' (read the interpreter path here)
+   * ```
    */
   async getEnvironmentInfo(): Promise<{ version: string; path: string; packages: string[] }> {
     const proc = this.container.feature('proc')

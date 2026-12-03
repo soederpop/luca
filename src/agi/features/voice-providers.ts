@@ -264,7 +264,18 @@ export class VoiceProviders extends Feature<z.infer<typeof VoiceProvidersStateSc
 		return (this.modelProviders.list() as any[]).filter((p) => p.kind === kind)
 	}
 
-	/** The spec used when none is given. */
+	/**
+	 * The spec used when none is given. Order: this feature's `stt` or `tts` option, the
+	 * saved choice (`choose()`), then the first provider of that kind in model-providers.yml.
+	 * With none of those, speech-to-text falls back to `'whisper-cli'` and text-to-speech is `null`.
+	 *
+	 * @example
+	 * ```typescript
+	 * const voices = container.feature('voiceProviders')
+	 * voices.defaultSpec('stt')   // 'whisper-cli' on a machine with nothing set up
+	 * voices.defaultSpec('tts')   // null: no engine can speak yet
+	 * ```
+	 */
 	defaultSpec(kind: 'stt' | 'tts'): string | null {
 		const configured = (kind === 'stt' ? this.options.stt : this.options.tts) || this.preferences()[kind]
 		if (configured) return configured

@@ -516,6 +516,17 @@ export class ProcessManager extends Feature {
 
   /**
    * Tool handler: spawn a long-running background process.
+   *
+   * Returns at once with the process id. Use `spawn()` when you want the SpawnHandler itself (events, `await()`).
+   *
+   * @example
+   * ```typescript
+   * const pm = container.feature('processManager')
+   * // args is ONE string, split on spaces (no shell, no quoting). It is not an array.
+   * const started = await pm.spawnProcess({ command: 'sleep', args: '30', tag: 'sleeper' })
+   * // => { id: '1fe6df15-...', pid: 95109, tag: 'sleeper', command: 'sleep 30', status: 'running' }
+   * await pm.killProcess({ id: started.id })
+   * ```
    */
   async spawnProcess(args: { command: string; args?: string; tag?: string; cwd?: string }) {
     const cmdArgs = args.args ? args.args.split(/\s+/) : []
@@ -535,6 +546,18 @@ export class ProcessManager extends Feature {
 
   /**
    * Tool handler: run a command to completion and return its output.
+   *
+   * The command runs through the system shell, so pipes, `&&` and quotes work. It waits for the command to
+   * end and has no timeout. A failed command does not throw: check `success` or `exitCode`.
+   *
+   * @example
+   * ```typescript
+   * const pm = container.feature('processManager')
+   * const result = await pm.runCommand({ command: 'echo "two words" && ls src | wc -l' })
+   * // => { exitCode: 0, stdout: 'two words\n       1\n', stderr: '', success: true }
+   * const failed = await pm.runCommand({ command: 'ls missing-folder' })
+   * // => { exitCode: 1, stdout: '', stderr: 'ls: missing-folder: No such file or directory\n', success: false }
+   * ```
    */
   async runCommand(args: { command: string; cwd?: string }) {
     const proc = this.container.feature('proc') as ChildProcess
@@ -553,6 +576,19 @@ export class ProcessManager extends Feature {
 
   /**
    * Tool handler: list all tracked processes.
+   *
+   * Finished processes stay in the list until `remove(id)`. `status` is 'running', 'exited', 'crashed' or 'killed'.
+   *
+   * @example
+   * ```typescript
+   * const pm = container.feature('processManager')
+   * await pm.spawnProcess({ command: 'echo', args: 'hello world', tag: 'greeter' })
+   * const { processes } = await pm.listProcesses()
+   * // processes[0] => { id: '23525464-...', tag: 'greeter', pid: 95110, command: 'echo hello world',
+   * //   status: 'exited', exitCode: 0, uptimeMs: 2, uptime: '0s', outputLines: 1, errorLines: 0,
+   * //   recentOutput: ['hello world'] }
+   * // With nothing tracked: { processes: [], message: 'No tracked processes.' }
+   * ```
    */
   async listProcesses() {
     const handlers = this.list()
@@ -585,6 +621,21 @@ export class ProcessManager extends Feature {
 
   /**
    * Tool handler: peek at a process's buffered output.
+   *
+   * Output is kept as lines: `head` holds the first 20, `tail` the last 50, and `droppedLines` counts the middle
+   * that was not kept. Short output is all in `head` and `tail` is empty. An unknown id or tag returns `{ error }`.
+   *
+   * @example
+   * ```typescript
+   * const pm = container.feature('processManager')
+   * const { id } = await pm.spawnProcess({ command: 'echo', args: 'hello world', tag: 'greeter' })
+   * await pm.get(id)?.await()
+   * await pm.getProcessOutput({ tag: 'greeter' }) // or { id }, and stream: 'stderr'
+   * // => { id: '23525464-...', tag: 'greeter', status: 'exited', stream: 'stdout',
+   * //      totalLines: 1, droppedLines: 0, head: ['hello world'], tail: [] }
+   * await pm.getProcessOutput({ tag: 'nope' })
+   * // => { error: 'Process not found. Provide a valid id or tag.' }
+   * ```
    */
   async getProcessOutput(args: { id?: string; tag?: string; stream?: string }) {
     const handler = args.id ? this.get(args.id) : args.tag ? this.getByTag(args.tag) : undefined
@@ -607,6 +658,16 @@ export class ProcessManager extends Feature {
 
   /**
    * Tool handler: kill a process by ID or tag.
+   *
+   * @example
+   * ```typescript
+   * const pm = container.feature('processManager')
+   * await pm.spawnProcess({ command: 'sleep', args: '30', tag: 'sleeper' })
+   * await pm.killProcess({ tag: 'sleeper' }) // or { id }, and signal: 'SIGKILL'
+   * // => { id: '1fe6df15-...', status: 'killed', signal: 'SIGTERM', message: 'Process killed.' }
+   * // Already ended: { id, status: 'killed', message: 'Process already finished.' }
+   * // Unknown id or tag: { error: 'Process not found. Provide a valid id or tag.' }
+   * ```
    */
   async killProcess(args: { id?: string; tag?: string; signal?: string }) {
     const handler = args.id ? this.get(args.id) : args.tag ? this.getByTag(args.tag) : undefined
@@ -724,6 +785,14 @@ export class ProcessManager extends Feature {
    *
    * @param id - The process ID returned by spawn
    * @returns The SpawnHandler, or undefined if not found
+   *
+   * @example
+   * ```typescript
+   * const pm = container.feature('processManager')
+   * const handle = pm.spawn('echo', ['hello'])
+   * pm.get(handle.id) === handle // => true
+   * pm.get('no-such-id')         // => undefined
+   * ```
    */
   get(id: string): SpawnHandler | undefined {
     return this._handlers.get(id)
@@ -813,6 +882,17 @@ export class ProcessManager extends Feature {
    *
    * @param id - The process ID to remove
    * @returns True if the handler was found and removed
+   *
+   * Throws if the process is still running: kill it or wait for it first.
+   *
+   * @example
+   * ```typescript
+   * const pm = container.feature('processManager')
+   * const handle = pm.spawn('echo', ['hello'])
+   * await handle.await()
+   * pm.remove(handle.id) // => true
+   * pm.remove(handle.id) // => false (already removed)
+   * ```
    */
   remove(id: string): boolean {
     const handler = this._handlers.get(id)

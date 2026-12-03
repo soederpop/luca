@@ -60,11 +60,13 @@ export type SynthesizeOptions = {
  *
  * @example
  * ```typescript
+ * // (no-run) needs ELEVENLABS_API_KEY (or the apiKey option)
  * const el = container.client('elevenlabs')
- * await el.connect()
- * const voices = await el.listVoices()
- * const audio = await el.synthesize('Hello world')
+ * await el.connect()                       // optional: checks the key, throws when it is wrong
+ * const { voices } = await el.listVoices() // an object with a `voices` array, not a bare array
+ * const audio = await el.synthesize('Hello world', { voiceId: voices[0].voice_id })
  * // audio is a Buffer of mp3 data
+ * const file = await el.say('Hello world', './hello.mp3') // the same, written to a file
  * ```
  */
 export class ElevenLabsClient extends RestClient<ElevenLabsClientState, ElevenLabsClientOptions> {
@@ -129,7 +131,13 @@ export class ElevenLabsClient extends RestClient<ElevenLabsClientState, ElevenLa
    *
    * @example
    * ```typescript
-   * await el.connect()
+   * // (no-run) needs ELEVENLABS_API_KEY
+   * const el = container.client('elevenlabs')
+   * try {
+   *   await el.connect()
+   * } catch (error) {
+   *   console.error(error.status, error.data) // 401 and the API's error body for a bad key
+   * }
    * ```
    */
   override async connect(): Promise<this> {
@@ -148,12 +156,15 @@ export class ElevenLabsClient extends RestClient<ElevenLabsClientState, ElevenLa
    * List available voices with optional search and filtering.
    *
    * @param options - Query parameters for filtering voices
-   * @returns Array of voice objects
+   * @returns The API's response object: `{ voices: [...], has_more, total_count, next_page_token }`. The array is on `.voices`; each voice has `voice_id` and `name`
    *
    * @example
    * ```typescript
-   * const voices = await el.listVoices()
-   * const premade = await el.listVoices({ category: 'premade' })
+   * // (no-run) needs ELEVENLABS_API_KEY
+   * const el = container.client('elevenlabs')
+   * const { voices } = await el.listVoices()
+   * console.log(voices.map(v => [v.voice_id, v.name]))
+   * const premade = await el.listVoices({ category: 'premade', page_size: 20 })
    * ```
    */
   async listVoices(options: {
@@ -179,6 +190,8 @@ export class ElevenLabsClient extends RestClient<ElevenLabsClientState, ElevenLa
    *
    * @example
    * ```typescript
+   * // (no-run) needs ELEVENLABS_API_KEY
+   * const el = container.client('elevenlabs')
    * const voice = await el.getVoice('21m00Tcm4TlvDq8ikWAM')
    * console.log(voice.name, voice.settings)
    * ```
@@ -195,6 +208,8 @@ export class ElevenLabsClient extends RestClient<ElevenLabsClientState, ElevenLa
    *
    * @example
    * ```typescript
+   * // (no-run) needs ELEVENLABS_API_KEY
+   * const el = container.client('elevenlabs')
    * const models = await el.listModels()
    * console.log(models.map(m => m.model_id))
    * ```
@@ -213,8 +228,11 @@ export class ElevenLabsClient extends RestClient<ElevenLabsClientState, ElevenLa
    *
    * @example
    * ```typescript
+   * // (no-run) needs ELEVENLABS_API_KEY
+   * const el = container.client('elevenlabs')
    * const audio = await el.synthesize('Hello world')
-   * // audio is a Buffer of mp3 data
+   * // audio is a Buffer of mp3 data. The same text and options are served
+   * // from the disk cache the next time; pass { disableCache: true } to skip it.
    *
    * const custom = await el.synthesize('Hello', {
    *   voiceId: '21m00Tcm4TlvDq8ikWAM',
@@ -303,6 +321,8 @@ export class ElevenLabsClient extends RestClient<ElevenLabsClientState, ElevenLa
    *
    * @example
    * ```typescript
+   * // (no-run) needs ELEVENLABS_API_KEY
+   * const el = container.client('elevenlabs')
    * const path = await el.say('Hello world', './hello.mp3')
    * console.log(`Audio saved to ${path}`)
    * ```

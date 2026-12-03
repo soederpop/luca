@@ -878,11 +878,20 @@ export class ClaudeCode extends Feature<ClaudeCodeState, ClaudeCodeOptions> {
    * @param {RunOptions} [options] - Session configuration overrides
    * @returns {Promise<ClaudeSession>} The completed session with result
    *
+   * A failed run does not throw: the promise resolves with `status: 'error'` and
+   * the message in `error`. Only an abort through `options.signal` rejects.
+   *
    * @example
    * ```typescript
+   * // (no-run) needs the claude CLI and a login
    * // Simple one-shot
+   * const cc = container.feature('claudeCode')
    * const session = await cc.run('What files are in this project?')
-   * console.log(session.result)
+   * // => { id: '<local uuid>', sessionId: '<claude session id>', status: 'completed' | 'error',
+   * //      prompt, result: 'The final answer text', error?, costUsd: 0.0123, turns: 2, messages: [...] }
+   * if (session.status === 'completed') console.log(session.result)
+   * else console.error(session.error)
+   * // Use `session.id` with getSession/abort/usage. Use `session.sessionId` for resumeSessionId.
    *
    * // With options
    * const session = await cc.run('Refactor the auth module', {
@@ -971,11 +980,12 @@ export class ClaudeCode extends Feature<ClaudeCodeState, ClaudeCodeOptions> {
    *
    * @param {string} prompt - The instruction/prompt to send
    * @param {RunOptions} [options] - Session configuration overrides
-   * @returns {string} The session ID to track via events
+   * @returns {Promise<string>} The local session ID to track via events. Await it: `start` is async.
    *
    * @example
    * ```typescript
-   * const sessionId = cc.start('Build a REST API for users')
+   * // (no-run) needs the claude CLI and a login
+   * const sessionId = await cc.start('Build a REST API for users')
    *
    * cc.on('session:delta', ({ sessionId: sid, text }) => {
    *   if (sid === sessionId) process.stdout.write(text)
@@ -1143,9 +1153,11 @@ export class ClaudeCode extends Feature<ClaudeCodeState, ClaudeCodeOptions> {
    *
    * @example
    * ```typescript
-   * const sessionId = cc.start('Do something long')
+   * // (no-run) needs the claude CLI and a login
+   * const sessionId = await cc.start('Do something long')
    * // ... later
    * cc.abort(sessionId)
+   * cc.getSession(sessionId)?.status   // 'error', with error 'Aborted by user'
    * ```
    */
   abort(sessionId: string): void {
@@ -1190,9 +1202,11 @@ export class ClaudeCode extends Feature<ClaudeCodeState, ClaudeCodeOptions> {
    *
    * @example
    * ```typescript
-   * const id = cc.start('Build something cool')
-   * const session = await cc.waitForSession(id)
-   * console.log(session.result)
+   * // (no-run) needs the claude CLI and a login
+   * const id = await cc.start('Build something cool')
+   * const session = await cc.waitForSession(id)   // throws 'Session <id> not found' for an unknown id
+   * if (session.status === 'completed') console.log(session.result)
+   * else console.error(session.error)
    * ```
    */
   async waitForSession(sessionId: string): Promise<ClaudeSession> {

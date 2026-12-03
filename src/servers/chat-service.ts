@@ -598,12 +598,19 @@ interface PendingAsk {
  *
  * @example
  * ```typescript
- * const chat = container.server('chatService', { port: 4410, defaultAssistant: 'default' })
+ * // A folder with a CORE.md is an assistant. This one is enough to open a session.
+ * const fs = container.feature('fs')
+ * await fs.ensureFolder('assistants/default')
+ * await fs.writeFileAsync('assistants/default/CORE.md', 'You answer questions for a bicycle shop.\n')
+ *
+ * const port = await container.feature('networking').findOpenPort(4410)
+ * const chat = container.server('chatService', { port, defaultAssistant: 'default' })
  * chat.on('sessionCreated', (session) => {
  *   session.addPromptExtension('house-style', 'Answer in one paragraph.')
  * })
  * await chat.start()
- * // browser: container.client('chatServiceClient', { baseURL: 'http://localhost:4410' })
+ * // browser: container.client('chatServiceClient', { baseURL: 'http://localhost:<port>' })
+ * await chat.stop() // a real service stays up: skip this line
  * ```
  */
 export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptions> {
@@ -1001,6 +1008,28 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	/**
 	 * Start the express server (when this service owns it), mount the REST
 	 * routes, and attach the WebSocket server to the same port.
+	 * It discovers the project's assistants first (the `assistants/` folder). No
+	 * model is called until a client sends a message, so it starts with no API key.
+	 *
+	 * @param options.port - Overrides the `port` option
+	 * @returns This server
+	 * @example
+	 * ```typescript
+	 * // A folder with a CORE.md is an assistant. This one is enough to open a session.
+	 * const fs = container.feature('fs')
+	 * await fs.ensureFolder('assistants/default')
+	 * await fs.writeFileAsync('assistants/default/CORE.md', 'You answer questions for a bicycle shop.\n')
+	 *
+	 * const port = await container.feature('networking').findOpenPort(4410)
+	 * const chat = container.server('chatService', { port, defaultAssistant: 'default' })
+	 * await chat.start()
+	 * console.log(chat.isListening, chat.port === port) // true true
+	 * console.log(chat.assistantNames)         // ['default', ...] the assistants a client can open
+	 * // REST:      http://localhost:<port>/api/chat/info, /assistants, /threads, /protocol
+	 * // WebSocket: ws://localhost:<port>/api/chat/ws
+	 * // Client:    container.client('chatServiceClient', { baseURL: 'http://localhost:<port>' })
+	 * await chat.stop()
+	 * ```
 	 */
 	override async start(options?: StartOptions): Promise<this> {
 		if (this.isListening) return this
@@ -1042,6 +1071,15 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	 * Abort running turns, close sockets, stop the composed servers this
 	 * service owns, and stop every session's assistant (which ends its child
 	 * process when it has one). Threads stay on disk.
+	 * @returns This server
+	 * @example
+	 * ```typescript
+	 * const port = await container.feature('networking').findOpenPort(4410)
+	 * const chat = container.server('chatService', { port, defaultAssistant: 'default' })
+	 * await chat.start()
+	 * await chat.stop()
+	 * console.log(chat.isListening) // false
+	 * ```
 	 */
 	override async stop(): Promise<this> {
 		if (this.isStopped || !this.isListening) {
@@ -1123,6 +1161,12 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	/**
 	 * Thread id a session persists to. Default: the assistant's thread prefix
 	 * plus the session id. The `threadId` option replaces it.
+	 * @example
+	 * ```typescript
+	 * const chat = container.server('chatService', { port: 4410, defaultAssistant: 'default' })
+	 * console.log(chat.threadIdFor('default', 'abc'))
+	 * // 'default:1aoab2k:abc' (assistant name, a hash of the project folder, the session id)
+	 * ```
 	 */
 	threadIdFor(assistantName: string, sessionId: string): string {
 		if (typeof this.options.threadId === 'function') return this.options.threadId(assistantName, sessionId)
@@ -1134,6 +1178,29 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	 * resumes the session's persisted thread, with the settings, metadata and
 	 * failed turn the thread saved. Emits sessionCreated before the assistant
 	 * starts.
+	 * Clients do this over the socket; call it on the server to start or reach a
+	 * session from host code (a scheduler, a webhook). Throws when the session id
+	 * belongs to another assistant.
+	 *
+	 * @param sessionId - The session to get or resume. Pass undefined for a new one with a fresh uuid
+	 * @param assistantName - The assistant to open (default: the `defaultAssistant`)
+	 * @returns The ChatSession: `id`, `assistantName`, `threadId`, `assistant` (the live assistant), `queue`, `settings`, plus `useTools`, `addPromptExtension`, `setMetadata`
+	 * @example
+	 * ```typescript
+	 * // A folder with a CORE.md is an assistant. This one is enough to open a session.
+	 * const fs = container.feature('fs')
+	 * await fs.ensureFolder('assistants/default')
+	 * await fs.writeFileAsync('assistants/default/CORE.md', 'You answer questions for a bicycle shop.\n')
+	 *
+	 * const port = await container.feature('networking').findOpenPort(4410)
+	 * const chat = container.server('chatService', { port, defaultAssistant: 'default' })
+	 * await chat.start()
+	 * const session = await chat.openSession(undefined, 'default')
+	 * console.log(session.id, session.assistantName, session.threadId)
+	 * // '083244dc-0020-41bd-b9e5-85e43b301f36' 'default' 'default:1aoab2k:083244dc-...'
+	 * console.log((await chat.openSession(session.id)) === session) // true, the same session from memory
+	 * await chat.stop()
+	 * ```
 	 */
 	async openSession(sessionId: string | undefined, assistantName?: string): Promise<ChatSession> {
 		const id = sessionId || this.container.utils.uuid()
@@ -1260,7 +1327,33 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 		return true
 	}
 
-	/** A session's current state, in the shape init returns. */
+	/**
+	 * A session's current state, in the shape init returns.
+	 *
+	 *
+	 * @param session - The session, from `openSession()` or `chat.sessions.get(id)`
+	 * @param ws - A client socket: `remoteTools` then lists only that socket's tools
+	 * @param options.transcriptLimit - Only the newest entries of the transcript
+	 * @example
+	 * ```typescript
+	 * // A folder with a CORE.md is an assistant. This one is enough to open a session.
+	 * const fs = container.feature('fs')
+	 * await fs.ensureFolder('assistants/default')
+	 * await fs.writeFileAsync('assistants/default/CORE.md', 'You answer questions for a bicycle shop.\n')
+	 *
+	 * const port = await container.feature('networking').findOpenPort(4410)
+	 * const chat = container.server('chatService', { port, defaultAssistant: 'default' })
+	 * await chat.start()
+	 * const session = await chat.openSession(undefined, 'default')
+	 * const snapshot = chat.snapshot(session)
+	 * console.log(snapshot.status, snapshot.model, snapshot.transcript.length) // 'idle' 'gpt-5' 0 (model: your default)
+	 * console.log(Object.keys(snapshot))
+	 * // ['protocolVersion', 'sessionId', 'assistant', 'threadId', 'generation', 'status', 'turnId',
+	 * //  'messageId', 'assistantMessageId', 'partial', 'live', 'queued', 'queue', 'failedTurn',
+	 * //  'settings', 'model', 'tools', 'remoteTools', 'usage', 'metadata', 'transcript']
+	 * await chat.stop()
+	 * ```
+	 */
 	snapshot(session: ChatSession, ws?: any, options: { transcriptLimit?: number } = {}): ChatSessionSnapshot {
 		const turn = session.turn
 		let transcript = this.transcriptFor(session)
@@ -1313,6 +1406,28 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	/**
 	 * Token accounting for a session. Pass the counts taken at the start of a
 	 * turn as `before` to get that turn's own counts in `turn`.
+	 * @example
+	 * ```typescript
+	 * // A folder with a CORE.md is an assistant. This one is enough to open a session.
+	 * const fs = container.feature('fs')
+	 * await fs.ensureFolder('assistants/default')
+	 * await fs.writeFileAsync('assistants/default/CORE.md', 'You answer questions for a bicycle shop.\n')
+	 *
+	 * const port = await container.feature('networking').findOpenPort(4410)
+	 * const chat = container.server('chatService', { port, defaultAssistant: 'default' })
+	 * await chat.start()
+	 * const session = await chat.openSession(undefined, 'default')
+	 * console.log(chat.usageFor(session))
+	 * // {
+	 * //   prompt: 0, completion: 0, total: 0, cachedTokens: 0, reasoningTokens: 0, // session totals
+	 * //   turn: null,           // set only when you pass `before`
+	 * //   cost: 0,
+	 * //   contextTokens: 0,
+	 * //   contextExact: false,  // false = contextTokens is an estimate
+	 * //   contextWindow: 1000000,
+	 * // }
+	 * await chat.stop()
+	 * ```
 	 */
 	usageFor(session: ChatSession, before?: ChatTokenCounts, assistant: ChatAssistant = session.assistant): ChatTokenUsage {
 		const now = assistantTokens(assistant)
@@ -1335,6 +1450,18 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	/**
 	 * The session's messages as user entries and assistant replies (with their
 	 * tool calls). Every entry has an id and a timestamp.
+	 * @example
+	 * ```typescript
+	 * // (no-run) the session needs one finished turn, which needs a model
+	 * const session = chat.sessions.get(sessionId)
+	 * console.log(chat.transcriptFor(session))
+	 * // [
+	 * //   { id: 'user:28be3d3a-...', timestamp: '2026-01-15T10:00:00.000Z', role: 'user', text: 'When do you close?' },
+	 * //   { id: 'assistant:09f47b05-...', timestamp: '2026-01-15T10:00:01.000Z', role: 'assistant', text: 'At five.',
+	 * //     parts: [{ type: 'text', text: 'At five.' }], replyTo: 'user:28be3d3a-...' },
+	 * // ]
+	 * // A reply that called tools also has tools: [{ id, name, args, result, ok }]
+	 * ```
 	 */
 	transcriptFor(session: ChatSession): ChatTranscriptEntry[] {
 		const meta = [...session.messageMeta]
@@ -1362,7 +1489,19 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 		return pageTranscript(this.transcriptFor(session), options)
 	}
 
-	/** The messages waiting behind a session's running turn, next first. */
+	/**
+	 * The messages waiting behind a session's running turn, next first.
+	 *
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a turn in progress
+	 * const session = chat.sessions.get(sessionId)
+	 * console.log(chat.queuedMessages(session))
+	 * // [{ messageId: 'm-2', turnId: '9c00dd61-...', text: 'And what about pumps?', position: 1 }]
+	 * // [] when nothing waits
+	 * ```
+	 */
 	queuedMessages(session: ChatSession): ChatQueuedMessage[] {
 		return session.queue.map((entry, index) => ({
 			messageId: entry.messageId,
@@ -1423,7 +1562,23 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 		return 'busy'
 	}
 
-	/** Send one frame to one socket, if it is still open. Events and replies both go through here. */
+	/**
+	 * Send one frame to one socket, if it is still open. Events and replies both go through here.
+	 *
+	 * A closed socket is skipped without an error. To reach every subscriber of a
+	 * session use `publish(session, event)`; for every connection use `broadcast(frame)`.
+	 *
+	 * @param ws - A client socket, for example `ctx.ws` in a `handle()` handler
+	 * @param frame - Any JSON object. The client emits it under `frame.type`
+	 * @example
+	 * ```typescript
+	 * const chat = container.server('chatService', { port: 4410, defaultAssistant: 'default' })
+	 * chat.handle('shop.status', (input, ctx) => {
+	 *   chat.sendFrame(ctx.ws, { type: 'shop.notice', text: 'We close early today' })
+	 *   return { open: true } // the reply to the request itself
+	 * })
+	 * ```
+	 */
 	sendFrame(ws: any, frame: any): void {
 		if (ws.readyState === 1) void this.websocket.send(ws, frame)
 	}
@@ -1435,6 +1590,22 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	 * argument is the client's message id, or options (messageId,
 	 * attachments, source, from, askOptions). A message id that was already
 	 * accepted does not run again: the result has `duplicate: true`.
+	 * It returns at once: the turn runs in the background and its text goes to
+	 * the session's subscribers as events. Read the result later with
+	 * `transcriptFor(session)` or the `afterTurn` hook.
+	 *
+	 * @returns `{ turnId, queued, messageId }`, plus `position` when queued and `duplicate: true` for a repeated message id
+	 * @example
+	 * ```typescript
+	 * // (no-run) the turn calls the model
+	 * const chat = container.server('chatService', { port: 4410, defaultAssistant: 'default' })
+	 * await chat.start()
+	 * const session = await chat.openSession(undefined, 'default')
+	 * const first = chat.enqueueTurn(session, 'Summarize the open repair orders', { messageId: 'job-1', from: 'scheduler' })
+	 * console.log(first)  // { turnId: '3ed0f7cc-...', queued: false, messageId: 'job-1' }
+	 * const again = chat.enqueueTurn(session, 'Summarize the open repair orders', 'job-1')
+	 * console.log(again)  // { turnId: '3ed0f7cc-...', queued: false, messageId: 'job-1', duplicate: true }
+	 * ```
 	 */
 	enqueueTurn(
 		session: ChatSession,
@@ -2241,6 +2412,25 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	 * subscribers (settings_updated) and the host (onSettings), and save them
 	 * with the thread. A null value restores the assistant's default; inside
 	 * `extra`, a null value removes that key.
+	 * @param session - The session to change
+	 * @param incoming - For example `{ model: 'gpt-5-mini' }` or `{ extra: { tone: 'short' } }`. Keys you leave out keep their value
+	 * @param options.persist - Pass false to skip saving with the thread
+	 * @returns The session's merged settings
+	 * @example
+	 * ```typescript
+	 * // A folder with a CORE.md is an assistant. This one is enough to open a session.
+	 * const fs = container.feature('fs')
+	 * await fs.ensureFolder('assistants/default')
+	 * await fs.writeFileAsync('assistants/default/CORE.md', 'You answer questions for a bicycle shop.\n')
+	 *
+	 * const port = await container.feature('networking').findOpenPort(4410)
+	 * const chat = container.server('chatService', { port, defaultAssistant: 'default' })
+	 * await chat.start()
+	 * const session = await chat.openSession(undefined, 'default')
+	 * console.log(chat.applySettings(session, { model: 'gpt-5-mini' })) // { model: 'gpt-5-mini' }
+	 * console.log(chat.applySettings(session, { model: null }))         // {} (back to the assistant's default)
+	 * await chat.stop()
+	 * ```
 	 */
 	applySettings(session: ChatSession, incoming: ChatSettings, options: { persist?: boolean } = {}): ChatSettings {
 		const a = session.assistant
@@ -2297,7 +2487,31 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 
 	// ── Client tools ──
 
-	/** Mount tools a socket provides onto the session's assistant. Each call is forwarded to that socket. */
+	/**
+	 * Mount tools a socket provides onto the session's assistant. Each call is
+	 * forwarded to that socket. The service does this itself when a client calls
+	 * `chat.registerTool(...)` on `chatServiceClient`; call it directly only from
+	 * your own `handle()` handler. Throws when a server-side tool already has the name.
+	 *
+	 * @param session - The session whose assistant gets the tools
+	 * @param ws - The socket that runs the tools
+	 * @param tools - `{ name, description, parameters, timeoutMs? }` each. `parameters` is JSON Schema, not zod
+	 * @returns The names of the tools this socket now provides on the session
+	 * @example
+	 * ```typescript
+	 * const chat = container.server('chatService', { port: 4410, defaultAssistant: 'default' })
+	 * // ctx.session is set when the request data has a sessionId:
+	 * // client side: await client.request('shop.addTools', { sessionId: client.sessionId })
+	 * chat.handle('shop.addTools', (input, ctx) => {
+	 *   const names = chat.registerRemoteTools(ctx.session, ctx.ws, [{
+	 *     name: 'readSelection',
+	 *     description: 'Read the text the user has selected',
+	 *     parameters: { type: 'object', properties: {} },
+	 *   }])
+	 *   return { names } // ['readSelection']
+	 * })
+	 * ```
+	 */
 	registerRemoteTools(session: ChatSession, ws: any, tools: ChatRemoteTool[]): string[] {
 		for (const tool of tools) {
 			const owner = session.remoteTools.get(tool.name)
@@ -2313,6 +2527,21 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 		return this._remoteToolNames(session, ws)
 	}
 
+	/**
+	 * Remove tools a socket provides from the session's assistant.
+	 *
+	 * @param session - The session
+	 * @param ws - The socket that provided the tools. Tools of other sockets are not touched
+	 * @param names - The tools to remove. Leave it out to remove all of this socket's tools
+	 * @returns The names of the tools this socket still provides
+	 * @example
+	 * ```typescript
+	 * const chat = container.server('chatService', { port: 4410, defaultAssistant: 'default' })
+	 * chat.handle('shop.dropTools', (input, ctx) => {
+	 *   return { left: chat.unregisterRemoteTools(ctx.session, ctx.ws, ['readSelection']) } // { left: [] }
+	 * })
+	 * ```
+	 */
 	unregisterRemoteTools(session: ChatSession, ws: any, names?: string[]): string[] {
 		let changed = false
 		for (const [name, entry] of session.remoteTools) {
@@ -2510,6 +2739,24 @@ export class ChatServiceServer extends Server<ChatServiceState, ChatServiceOptio
 	 * Erase a session's conversation and its thread. The session gets a new
 	 * generation: a turn that was running is aborted, and nothing it still
 	 * writes can land in the cleared thread.
+	 * The session itself stays in memory with the same id. Subscribers get a
+	 * `session_cleared` event. To remove the session from memory use `dropSession(id)`.
+	 *
+	 * @example
+	 * ```typescript
+	 * // A folder with a CORE.md is an assistant. This one is enough to open a session.
+	 * const fs = container.feature('fs')
+	 * await fs.ensureFolder('assistants/default')
+	 * await fs.writeFileAsync('assistants/default/CORE.md', 'You answer questions for a bicycle shop.\n')
+	 *
+	 * const port = await container.feature('networking').findOpenPort(4410)
+	 * const chat = container.server('chatService', { port, defaultAssistant: 'default' })
+	 * await chat.start()
+	 * const session = await chat.openSession(undefined, 'default')
+	 * await chat.clearSession(session)
+	 * console.log(session.generation, chat.transcriptFor(session)) // 1 []
+	 * await chat.stop()
+	 * ```
 	 */
 	async clearSession(session: ChatSession): Promise<void> {
 		session.generation++

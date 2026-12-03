@@ -73,6 +73,29 @@ export const TelegramEventsSchema = FeatureEventsSchema.extend({
  * Requires a bot token from @BotFather: set the `TELEGRAM_BOT_TOKEN` environment
  * variable (read automatically) or pass `token` explicitly as an option.
  *
+ * There is no `send` method on this feature. To send a message, call the
+ * Telegram Bot API through the grammY object: `tg.bot.api.sendMessage(chatId, text)`.
+ * Sending does not need `start()`; `start()` is only for receiving updates.
+ *
+ * Missing token: `container.feature('telegram')` itself does not throw. The
+ * first read of `tg.bot` or `tg.token` throws `Telegram bot token required.
+ * Set options.token or TELEGRAM_BOT_TOKEN env var.` Check the variable first,
+ * as the first example shows.
+ *
+ * @example
+ * ```typescript
+ * // (no-run) requires TELEGRAM_BOT_TOKEN and sends a real message
+ * if (!process.env.TELEGRAM_BOT_TOKEN) {
+ *   throw new Error('Set TELEGRAM_BOT_TOKEN in .env (get one from @BotFather)')
+ * }
+ * const tg = container.feature('telegram')
+ *
+ * // chat id: a number, or '@channelname'. A person must message the bot first.
+ * // Find it in a handler as ctx.chat.id.
+ * const sent = await tg.bot.api.sendMessage(123456789, 'The report is ready.')
+ * console.log(sent.message_id, sent.chat.id, sent.date) // 42 123456789 1764633600
+ * ```
+ *
  * @example
  * ```typescript
  * // (no-run) requires TELEGRAM_BOT_TOKEN
@@ -153,6 +176,23 @@ export class Telegram extends Feature<TelegramState, TelegramOptions> {
     return this.container.feature('ui').colors
   }
 
+  /**
+   * Checks the token with a `getMe` call, stores the result in `state.botInfo`,
+   * prints a short status, and calls `start()` when `autoStart` is set.
+   *
+   * A bad or missing token does not throw here: the error is printed and saved
+   * in `state.lastError`. With `autoStart` and no token, `start()` then throws.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires TELEGRAM_BOT_TOKEN
+   * const tg = await container.feature('telegram').enable()
+   * console.log(tg.state.get('botInfo'))
+   * // { id: 123456789, firstName: 'Shop Bot', username: 'bike_shop_bot',
+   * //   canJoinGroups: true, canReadAllGroupMessages: false }
+   * console.log(tg.state.get('lastError')) // undefined when the token is good
+   * ```
+   */
   override async enable(options: any = {}): Promise<this> {
     await super.enable(options)
 
@@ -213,7 +253,18 @@ export class Telegram extends Feature<TelegramState, TelegramOptions> {
     return this
   }
 
-  /** Stop the bot gracefully. */
+  /**
+   * Stop the bot gracefully. In polling mode this stops the polling loop; in
+   * webhook mode it removes the webhook from Telegram. Emits `stopped`.
+   * Does nothing when the bot is not running.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires TELEGRAM_BOT_TOKEN
+   * await tg.stop()
+   * console.log(tg.isRunning, tg.mode) // false 'idle'
+   * ```
+   */
   async stop(): Promise<this> {
     if (!this.isRunning) return this
 
@@ -275,7 +326,19 @@ export class Telegram extends Feature<TelegramState, TelegramOptions> {
     return this
   }
 
-  /** Add grammY middleware. */
+  /**
+   * Add grammY middleware. It runs for every update, before the command and
+   * `handle()` handlers registered after it. Call `next()` to pass the update on.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires TELEGRAM_BOT_TOKEN
+   * tg.use(async (ctx, next) => {
+   *   console.log('update from chat', ctx.chat?.id)
+   *   await next()
+   * })
+   * ```
+   */
   use(...middleware: Middleware[]): this {
     for (const mw of middleware) {
       this.bot.use(mw)
@@ -283,7 +346,21 @@ export class Telegram extends Feature<TelegramState, TelegramOptions> {
     return this
   }
 
-  /** Start long-polling mode. */
+  /**
+   * Start long-polling mode. `start()` calls this for you when `mode` is
+   * 'polling'. Returns at once: the polling loop runs in the background, so a
+   * script must stay alive to keep receiving updates.
+   *
+   * @param dropPendingUpdates - true skips updates that queued while the bot was offline. Defaults to the `dropPendingUpdates` option, then false.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires TELEGRAM_BOT_TOKEN
+   * tg.handle('message:text', (ctx) => ctx.reply(`Echo: ${ctx.message.text}`))
+   * await tg.startPolling(true)
+   * console.log(tg.mode) // 'polling'
+   * ```
+   */
   async startPolling(dropPendingUpdates?: boolean): Promise<this> {
     const drop = dropPendingUpdates ?? this.options.dropPendingUpdates ?? false
     const c = this.c
@@ -311,7 +388,22 @@ export class Telegram extends Feature<TelegramState, TelegramOptions> {
     return this
   }
 
-  /** Set up webhook mode with an Express server. */
+  /**
+   * Set up webhook mode: mounts the bot on the container's express server at
+   * `path`, starts that server when it is not listening, and registers
+   * `url + path` with Telegram. Emits `webhook_ready` with the full URL.
+   *
+   * @param url - Public HTTPS base URL. Defaults to the `webhookUrl` option; throws when neither is set.
+   * @param path - Route for updates. Defaults to the `webhookPath` option, then '/telegram/webhook'.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires TELEGRAM_BOT_TOKEN and a public HTTPS URL
+   * const tg = container.feature('telegram', { mode: 'webhook', webhookPort: 3000 })
+   * await tg.setupWebhook('https://bot.example.com')
+   * console.log(tg.state.get('webhookUrl')) // 'https://bot.example.com/telegram/webhook'
+   * ```
+   */
   async setupWebhook(url?: string, path?: string): Promise<this> {
     const webhookUrl = url || this.options.webhookUrl
     const webhookPath = path || this.options.webhookPath || '/telegram/webhook'
@@ -350,19 +442,56 @@ export class Telegram extends Feature<TelegramState, TelegramOptions> {
     return this
   }
 
-  /** Remove the webhook from Telegram. */
+  /**
+   * Remove the webhook from Telegram. Telegram refuses long polling while a
+   * webhook is set, so call this before you change a bot from webhook to polling.
+   * It does not stop the express server and does not change `isRunning`; use `stop()` for that.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires TELEGRAM_BOT_TOKEN
+   * await tg.deleteWebhook()
+   * console.log(tg.state.get('webhookUrl')) // undefined
+   * ```
+   */
   async deleteWebhook(): Promise<this> {
     await this.bot.api.deleteWebhook()
     this.setState({ webhookUrl: undefined })
     return this
   }
 
-  /** Get bot info from Telegram API. */
+  /**
+   * Get bot info from the Telegram API. A quick way to test that the token works.
+   * The result uses Telegram's snake_case field names, unlike `state.botInfo`.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires TELEGRAM_BOT_TOKEN
+   * const me = await tg.getMe()
+   * // { id: 123456789, is_bot: true, first_name: 'Shop Bot', username: 'bike_shop_bot',
+   * //   can_join_groups: true, can_read_all_group_messages: false, ... }
+   * ```
+   */
   async getMe(): Promise<UserFromGetMe> {
     return await this.bot.api.getMe()
   }
 
-  /** Print a diagnostic summary of the bot's current state. */
+  /**
+   * Print a diagnostic summary of the bot's current state to the console.
+   * Returns the feature, not the data. Read `tg.state.current` for the values.
+   * `bot:` shows 'not authenticated' until `enable()` has run with a good token.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires TELEGRAM_BOT_TOKEN
+   * await tg.enable()
+   * tg.diagnostics()
+   * //   bot:       @bike_shop_bot (123456789)
+   * //   status:    stopped
+   * //   mode:      idle
+   * //   commands:  none
+   * ```
+   */
   diagnostics(): this {
     const c = this.c
     const info = this.state.get('botInfo')

@@ -171,7 +171,15 @@ export class VoiceChat extends Feature<VoiceChatState, VoiceChatOptions> {
 		return session
 	}
 
-	/** Stop every session (host shutdown). */
+	/**
+	 * Stop every session (host shutdown). Aborts the turns in progress. Does nothing when no session is open.
+	 *
+	 * @example
+	 * ```typescript
+	 * const voice = container.feature('voiceChat')
+	 * voice.closeAll()   // returns nothing
+	 * ```
+	 */
 	closeAll(): void {
 		for (const id of [...this.runtimes.keys()]) this.closeSession(id)
 	}

@@ -153,10 +153,23 @@ export type AssistantsManagerOptions = z.infer<typeof AssistantsManagerOptionsSc
  * @example
  * ```typescript
  * const manager = container.feature('assistantsManager')
- * manager.discover()
+ * await manager.discover()
  * console.log(manager.list()) // [{ name: 'chief-of-staff', folder: '...', ... }]
  * const assistant = manager.create('chief-of-staff')
  * const answer = await assistant.ask('Hello!')
+ * ```
+ *
+ * @example
+ * ```typescript
+ * // (no-run) needs a model
+ * // Run an assistant from a command or a script: discover, create, ask, stop.
+ * // The assistant lives in assistants/shop-helper/ (CORE.md, optional tools.ts and hooks.ts).
+ * const manager = container.feature('assistantsManager')
+ * await manager.discover()                      // async: without the await, create() finds nothing
+ * const assistant = manager.create('shop-helper')   // sync. Throws 'Assistant "x" not found. Available assistants: ...'
+ * const answer = await assistant.ask('When do you open on Monday?')   // the reply text
+ * console.log(answer)
+ * await assistant.stop()                        // lets a one-shot script exit
  * ```
  */
 export class AssistantsManager extends Feature<AssistantsManagerState, AssistantsManagerOptions> {
@@ -337,6 +350,15 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 	 *
 	 * @param {string} name - The assistant name
 	 * @returns {Record<string, any>} Merged overrides for this assistant
+	 *
+	 * @example
+	 * ```typescript
+	 * const manager = container.feature('assistantsManager')
+	 * manager.setOptionOverrides({ defaults: { maxTokens: 800 }, 'shop-helper': { temperature: 0.2 } })
+	 * manager.overridesFor('shop-helper')              // { maxTokens: 800, temperature: 0.2 }
+	 * manager.overridesFor('assistants/shop-helper')   // the same
+	 * manager.overridesFor('other')                    // { maxTokens: 800 }
+	 * ```
 	 */
 	overridesFor(name: string): Record<string, any> {
 		const map = (this.state.get('optionOverrides') || {}) as Record<string, any>
@@ -457,7 +479,18 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 	 * wins, then the home folder, then extra folders; the shadowed folders are
 	 * recorded on the winning entry's `shadows` array.
 	 *
+	 * It is async: await it before `list()`, `get()` or `create()`. Before it has
+	 * run they see no assistants from disk. Call it again to pick up new folders.
+	 *
 	 * @returns {Promise<this>} This instance, for chaining
+	 *
+	 * @example
+	 * ```typescript
+	 * const manager = container.feature('assistantsManager')
+	 * manager.available   // [] before discover()
+	 * await manager.discover()
+	 * manager.available   // ['shop-helper', ...] with every assistant in assistants/ and ~/.luca/assistants/
+	 * ```
 	 */
 	async discover(): Promise<this> {
 		const { fs, paths, os } = this.container
@@ -714,8 +747,19 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 
 	/**
 	 * Returns all discovered assistant entries as an array, excluding disabled ones.
+	 * Factories added with `register()` are listed too, with `source: 'registered'` and an empty `folder`.
 	 *
 	 * @returns {AssistantEntry[]} All discovered entries
+	 *
+	 * @example
+	 * ```typescript
+	 * await manager.discover()
+	 * manager.list()
+	 * // => [{ name: 'shop-helper', folder: '/project/assistants/shop-helper', source: 'project',
+	 * //       hasCorePrompt: true, hasTools: true, hasHooks: false, hasVoice: false,
+	 * //       meta: { maxTokens: 500 } }]        // meta is the CORE.md frontmatter; `about` is set when ABOUT.md exists
+	 * manager.list().filter(entry => entry.source === 'project').map(entry => entry.name)
+	 * ```
 	 */
 	list(): AssistantEntry[] {
 		const discovered = Object.values(this.entries).filter((e) => !this.isDisabled(e.name))
@@ -740,8 +784,19 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 	/**
 	 * Looks up a single assistant entry by name.
 	 *
+	 * This is the entry (name, folder, which files exist), not a running assistant.
+	 * Use `create(name)` for one you can ask. The name is the folder name, with no `assistants/` prefix.
+	 *
 	 * @param {string} name - The assistant name (e.g. 'chief-of-staff')
 	 * @returns {AssistantEntry | undefined} The entry, or undefined if not found
+	 *
+	 * @example
+	 * ```typescript
+	 * await manager.discover()
+	 * const entry = manager.get('shop-helper')
+	 * // => { name: 'shop-helper', folder: '/project/assistants/shop-helper', source: 'project', hasCorePrompt: true, ... }
+	 * manager.get('no-such-assistant')   // undefined
+	 * ```
 	 */
 	get(name: string): AssistantEntry | undefined {
 		return this.entries[name]
@@ -794,6 +849,10 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 	 * starts it again on the next call. Other process settings: `spawnTimeoutMs`,
 	 * `bridgeTimeoutMs`, `stopTimeoutMs`, `forwardOutput`, `muteEvents`,
 	 * `launcher`, `env`.
+	 *
+	 * The call is synchronous and makes no model call. A second `create()` with the
+	 * same name and the same options returns the same assistant, with its conversation.
+	 * Pass `cached: false` for a separate one.
 	 *
 	 * @param {string} name - The assistant name (must match a registered factory or discovered entry)
 	 * @param {Record<string, any>} options - Additional options to pass to the Assistant constructor, plus `isolation` and its process settings
@@ -947,6 +1006,14 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 	 * @param {Record<string, any>} options - Final assistant options
 	 * @returns {Assistant} The new assistant
 	 * @throws {Error} If the name is not found among registered factories or discovered assistants
+	 *
+	 * @example
+	 * ```typescript
+	 * await manager.discover()
+	 * // No options.yml overrides and no hooks are applied. `cached: false` gives a fresh instance.
+	 * const scratch = manager.createUnmanaged('shop-helper', { cached: false, maxTokens: 200 })
+	 * scratch.assistantName   // 'shop-helper'
+	 * ```
 	 */
 	createUnmanaged(name: string, options: Record<string, any> = {}): Assistant {
 		const factory = this.factories[name]
@@ -1020,6 +1087,12 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 	 *
 	 * @param {string} assistantId - The assistant name
 	 * @returns {string} The thread prefix
+	 *
+	 * @example
+	 * ```typescript
+	 * const prefix = manager.threadPrefixFor('shop-helper')   // 'shop-helper:13h5520:' (name, 8-char hash of the cwd)
+	 * const sessions = await container.feature('conversationHistory').findByThreadPrefix(prefix)
+	 * ```
 	 */
 	threadPrefixFor(assistantId: string): string {
 		const cwdHash = hashObject(this.container.cwd).slice(0, 8)
@@ -1080,6 +1153,13 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 	 *
 	 * @param {string} name - The assistant name
 	 * @returns {Assistant | undefined} The instance, or undefined if not yet created
+	 *
+	 * @example
+	 * ```typescript
+	 * manager.getInstance('shop-helper')   // undefined: it does not create one
+	 * const assistant = manager.create('shop-helper')
+	 * manager.getInstance('shop-helper') === assistant   // true
+	 * ```
 	 */
 	getInstance(name: string): Assistant | undefined {
 		return this.instances[name]
@@ -1090,6 +1170,14 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 	 * listing their names and which definition files are present.
 	 *
 	 * @returns {string} Markdown-formatted summary
+	 *
+	 * @example
+	 * ```typescript
+	 * await manager.discover()
+	 * manager.toSummary()
+	 * // => '## Assistants\n\n- **shop-helper** — CORE.md, tools.ts, hooks.ts'
+	 * // Before discover(): '## Assistants\n\nNo assistants discovered.'
+	 * ```
 	 */
 	toSummary(): string {
 		const entries = this.list()
@@ -1325,6 +1413,12 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 	 * uncached so it does not disturb (or get confused with) a live instance of
 	 * the same assistant. Makes real model calls.
 	 *
+	 * `toolCalls` is built from the assistant's `toolCall` events. With an agent
+	 * provider (`claude-code`, `codex`) the agent runs the tools in its own loop
+	 * and those events do not fire, so `toolCalls` is `[]` even when a tool ran.
+	 * Check the tool's side effect instead (the file it wrote, the row it added),
+	 * and use `modelProviders.isAgentProvider(id)` to know which case you are in.
+	 *
 	 * @param {object} args - Arguments
 	 * @param {string} args.name - The assistant name (must be a discovered entry)
 	 * @param {string} args.message - The message to send
@@ -1333,6 +1427,15 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 	 * @example
 	 * ```typescript
 	 * const { reply, toolCalls } = await manager.testAssistant({ name: 'haikuWriter', message: 'Write one about zod' })
+	 * ```
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) makes a model call
+	 * const result = await manager.testAssistant({ name: 'shop-helper', message: 'When do you open on Monday?' })
+	 * // => { reply: 'We open at 9.', toolCalls: [{ tool: 'getOpeningHours', args: { day: 'Monday' } }],
+	 * //      availableTools: ['getOpeningHours'] }
+	 * // With provider 'claude-code' or 'codex': toolCalls is [] even though the tool ran.
 	 * ```
 	 */
 	async testAssistant(args: { name: string; message: string }): Promise<{ reply: string; toolCalls: Array<{ tool: string; args: Record<string, any> }>; availableTools: string[] }> {

@@ -86,6 +86,10 @@ const DEFAULT_FIELDS = 'files(id,name,mimeType,size,createdTime,modifiedTime,par
  * scope). Creates a Drive v3 API client lazily and passes the auth client from
  * googleAuth — authenticate once via googleAuth and this feature picks it up.
  *
+ * READ-ONLY. This feature cannot upload, create, rename, move, share, trash or delete
+ * anything in Drive. It has no method for any of those, and the default scope is
+ * `drive.readonly`. It reads Drive and writes only to the local disk.
+ *
  * Use `download()`/`downloadTo()` for binary files and `exportFile()` to convert
  * Google Workspace documents (Docs, Sheets, Slides) to formats like PDF, CSV, or
  * plain text. Listing defaults: 100 results per page, ordered by modifiedTime desc.
@@ -109,6 +113,8 @@ const DEFAULT_FIELDS = 'files(id,name,mimeType,size,createdTime,modifiedTime,par
  * const { files: pdfs } = await drive.search('quarterly report', {
  *   mimeType: 'application/pdf',
  * })
+ * // downloadTo does not create the folder
+ * await container.fs.ensureFolder(container.paths.resolve('downloads'))
  * await drive.downloadTo(pdfs[0].id, './downloads/report.pdf')
  * ```
  */
@@ -195,10 +201,28 @@ export class GoogleDrive extends Feature<GoogleDriveState, GoogleDriveOptions> {
   }
 
   /**
-   * List files within a specific folder.
+   * List files within a specific folder (direct children only, trashed files excluded).
+   * Subfolders are in the same list, with `mimeType: 'application/vnd.google-apps.folder'`.
+   * Use `browse()` to get files and folders already separated.
    *
-   * @param folderId - The Drive folder ID
+   * @param folderId - The Drive folder ID, or `'root'` for the top of My Drive. It is the last part of the folder's URL, not its name.
    * @param options - Pagination and filtering options
+   * @returns `{ files, nextPageToken }`, the same shape as `listFiles()`
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const drive = container.feature('googleDrive')
+   * const { files, nextPageToken } = await drive.listFolder('root', { pageSize: 50, orderBy: 'name' })
+   * // files[0] => {
+   * //   id: '1AbCdEfGhIjKlMnOpQrStUvWxYz012345', name: 'price-list.pdf', mimeType: 'application/pdf',
+   * //   size: '48211',                      // a string of bytes; missing for Google Docs, Sheets, folders
+   * //   createdTime: '2026-01-15T15:30:00.000Z', modifiedTime: '2026-02-01T09:12:44.000Z',
+   * //   parents: ['0AJxyz...'], webViewLink: 'https://drive.google.com/file/d/1AbC.../view',
+   * //   iconLink: 'https://...', owners: [{ displayName: 'Bike Shop', emailAddress: 'hello@example.com' }],
+   * // }
+   * const subfolders = files.filter(f => f.mimeType === 'application/vnd.google-apps.folder')
+   * ```
    */
   async listFolder(folderId: string, options: ListFilesOptions = {}): Promise<DriveFileList> {
     const query = `'${folderId}' in parents and trashed = false`
@@ -278,8 +302,22 @@ export class GoogleDrive extends Feature<GoogleDriveState, GoogleDriveOptions> {
   /**
    * Get file metadata by file ID.
    *
+   * Returns metadata only, not the content. Throws when the id does not exist or the
+   * account cannot see the file.
+   *
    * @param fileId - The Drive file ID
-   * @param fields - Specific fields to request (defaults to common fields)
+   * @param fields - Comma-separated Drive field names to request (defaults to common fields). Fields outside the `DriveFile` shape are dropped from the result.
+   * @returns One `DriveFile`: `{ id, name, mimeType, size, createdTime, modifiedTime, parents, webViewLink, iconLink, owners }`
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const drive = container.feature('googleDrive')
+   * const file = await drive.getFile('1AbCdEfGhIjKlMnOpQrStUvWxYz012345')
+   * console.log(file.name, file.mimeType, file.modifiedTime)
+   * // Google Docs, Sheets and Slides have a mimeType that starts with this, and need exportFile()
+   * const isGoogleDoc = file.mimeType.startsWith('application/vnd.google-apps.')
+   * ```
    */
   async getFile(fileId: string, fields?: string): Promise<DriveFile> {
     try {
@@ -299,9 +337,21 @@ export class GoogleDrive extends Feature<GoogleDriveState, GoogleDriveOptions> {
 
   /**
    * Download a file's content as a Buffer.
-   * Uses alt=media for binary download of non-Google files.
+   * Uses alt=media for binary download of non-Google files (PDF, images, .docx, .csv ...).
+   * It fails on a Google Doc, Sheet or Slides file: use `exportFile()` for those.
+   * The whole file is held in memory.
    *
    * @param fileId - The Drive file ID
+   * @returns The file bytes as a Buffer
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const drive = container.feature('googleDrive')
+   * const buffer = await drive.download('1AbCdEfGhIjKlMnOpQrStUvWxYz012345')
+   * console.log(buffer.length)             // bytes
+   * const text = buffer.toString('utf-8')  // for a text file such as .csv or .md
+   * ```
    */
   async download(fileId: string): Promise<Buffer> {
     try {
@@ -320,11 +370,22 @@ export class GoogleDrive extends Feature<GoogleDriveState, GoogleDriveOptions> {
   }
 
   /**
-   * Download a file and save it to a local path.
+   * Download a file and save it to a local path. Overwrites an existing file.
+   * It does not create the target folder: call `container.fs.ensureFolder()` first.
+   * Like `download()`, it fails on Google Docs, Sheets and Slides.
    *
    * @param fileId - The Drive file ID
    * @param localPath - Local file path (resolved relative to container cwd)
    * @returns Absolute path of the saved file
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const drive = container.feature('googleDrive')
+   * await container.fs.ensureFolder(container.paths.resolve('downloads'))
+   * const saved = await drive.downloadTo('1AbCdEfGhIjKlMnOpQrStUvWxYz012345', 'downloads/price-list.pdf')
+   * // saved => '/home/user/project/downloads/price-list.pdf'
+   * ```
    */
   async downloadTo(fileId: string, localPath: string): Promise<string> {
     const buffer = await this.download(fileId)
@@ -335,10 +396,26 @@ export class GoogleDrive extends Feature<GoogleDriveState, GoogleDriveOptions> {
 
   /**
    * Export a Google Workspace file (Docs, Sheets, Slides) to a given MIME type.
-   * Uses the Files.export endpoint.
+   * Uses the Files.export endpoint. Returns the bytes; it does not write a file.
+   * It fails on ordinary files (use `download()`), and Google limits an export to 10 MB.
+   * A Sheet exported as `text/csv` gives the first tab only.
    *
    * @param fileId - The Drive file ID of a Google Workspace document
    * @param mimeType - Target MIME type (e.g. 'text/plain', 'application/pdf', 'text/csv')
+   * @returns The exported bytes as a Buffer
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const drive = container.feature('googleDrive')
+   * // A Google Doc as plain text
+   * const text = (await drive.exportFile('1DocIdAbCdEfGhIjKlMnOpQrStUv', 'text/plain')).toString('utf-8')
+   * // A Google Doc as PDF, saved to disk
+   * const pdf = await drive.exportFile('1DocIdAbCdEfGhIjKlMnOpQrStUv', 'application/pdf')
+   * await container.fs.writeFileAsync(container.paths.resolve('report.pdf'), pdf)
+   * // Other targets: 'text/markdown', 'text/html', 'text/csv' (Sheets),
+   * // 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' (.docx)
+   * ```
    */
   async exportFile(fileId: string, mimeType: string): Promise<Buffer> {
     try {
@@ -357,9 +434,20 @@ export class GoogleDrive extends Feature<GoogleDriveState, GoogleDriveOptions> {
   }
 
   /**
-   * List all shared drives the user has access to.
+   * List the shared drives (team drives) the user has access to, at most 100.
+   * "My Drive" is not in this list. Returns `[]` for an account with no shared drives.
    *
    * @returns Array of shared drive objects
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const drive = container.feature('googleDrive')
+   * const drives = await drive.listDrives()
+   * // => [{ id: '0AJxyzSharedDriveId', name: 'Bike Shop Team', colorRgb: '#4986e7' }]
+   * // A shared drive's id is also the id of its root folder
+   * const { files } = await drive.listFolder(drives[0].id, { corpora: 'allDrives' })
+   * ```
    */
   async listDrives(): Promise<SharedDrive[]> {
     try {

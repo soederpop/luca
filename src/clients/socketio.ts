@@ -98,6 +98,25 @@ export class SocketIOClient<
    * The socket and its event listeners are created once — subsequent calls after a
    * manual disconnect reuse the same socket instance without rewiring listeners.
    * Resolves once connected; rejects on first connection error.
+   *
+   * Only the server's `message` event is re-emitted on this client. To hear
+   * another named event, listen on the raw socket after connect:
+   * `sio.socket.on('bikeSold', handler)`.
+   *
+   * @returns This client
+   * @example
+   * ```typescript
+   * // (no-run) needs a socket.io server
+   * const sio = container.client('socketio', { baseURL: 'http://localhost:3000' })
+   * sio.on('open', () => console.log('connected as', sio.state.get('socketId')))
+   * sio.on('message', (data) => console.log('message', data))
+   * try {
+   *   await sio.connect()
+   * } catch (error) {
+   *   console.error('server is down:', error.message)
+   * }
+   * sio.socket.on('bikeSold', (bike) => console.log('sold', bike.model)) // a named server event
+   * ```
    */
   override async connect(): Promise<this> {
     if (this.isConnected) return this
@@ -161,6 +180,13 @@ export class SocketIOClient<
    * Connects first if not already connected.
    *
    * @param data - The data to send
+   * @example
+   * ```typescript
+   * // (no-run) needs a socket.io server
+   * const sio = container.client('socketio', { baseURL: 'http://localhost:3000' })
+   * await sio.send({ text: 'hello' }) // the server gets it with socket.on('message', (data) => ...)
+   * // It does not wait for a reply. Use ask() when you need the answer.
+   * ```
    */
   async send(data: any): Promise<void> {
     if (!this.isConnected) await this.connect()
@@ -227,6 +253,16 @@ export class SocketIOClient<
   /**
    * Gracefully close the socket.io connection. Calling `socket.disconnect()`
    * suppresses socket.io's built-in auto-reconnect automatically.
+   *
+   * @returns This client
+   * @example
+   * ```typescript
+   * // (no-run) needs a socket.io server
+   * const sio = container.client('socketio', { baseURL: 'http://localhost:3000' })
+   * await sio.connect()
+   * await sio.disconnect()
+   * console.log(sio.state.get('connected')) // false
+   * ```
    */
   async disconnect(): Promise<this> {
     if (this.socket) {

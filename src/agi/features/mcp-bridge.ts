@@ -327,6 +327,21 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 	 * and cache the results. Safe to call multiple times (no-ops if already connected).
 	 * Loads and validates configFile before connecting. A missing file warns and
 	 * loads no servers; an unreadable or invalid file rejects.
+	 * One server that fails does not reject: it emits `serverError` and its
+	 * state holds the error. Read `connectedServers` or `state.get('servers')`
+	 * to see what came up. `assistant.use(bridge)` calls this for you.
+	 *
+	 * @example
+	 * ```ts
+	 * // (no-run) starts an MCP server process
+	 * const bridge = container.feature('mcpBridge', {
+	 *   servers: { notes: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', 'notes/'] } },
+	 * })
+	 * await bridge.connectAll()
+	 * bridge.connectedServers       // ['notes']
+	 * bridge.state.get('servers')   // { notes: { status: 'connected', toolCount: 14, resourceCount: 0, promptCount: 0 } }
+	 * bridge.allTools[0]            // { server: 'notes', tool: { name, description, inputSchema }, materializedName: 'notes__read_file' }
+	 * ```
 	 */
 	async connectAll(): Promise<void> {
 		if (this._connected) return
@@ -358,6 +373,20 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 	/**
 	 * The merged server map: configFile entries (with ${VAR} expanded) overlaid
 	 * by explicit `servers` options. Does not connect anything.
+	 * Entries named in `skipServers` are left out.
+	 *
+	 * @example
+	 * ```ts
+	 * const bridge = container.feature('mcpBridge', {
+	 *   servers: {
+	 *     notes: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', 'notes/'] },
+	 *     remote: { url: 'https://mcp.example.com/mcp' },
+	 *   },
+	 *   skipServers: ['remote'],
+	 * })
+	 * const servers = await bridge.loadServerConfigs()
+	 * // { notes: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', 'notes/'] } }
+	 * ```
 	 */
 	async loadServerConfigs(): Promise<Record<string, McpServerConfig>> {
 		const opts = this.options as McpBridgeOptions
@@ -390,6 +419,25 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 
 	/**
 	 * Connect to a single MCP server, discover its tools/resources/prompts.
+	 * Unlike connectAll, this rejects when the server fails. An OAuth server
+	 * with no stored login rejects with McpAuthRequiredError unless you pass
+	 * `{ interactiveAuth: true }`, which opens a browser and waits.
+	 *
+	 * @param name - The name the server gets in `connectedServers` and in tool names
+	 * @param config - `{ command, args, env, cwd }` for stdio or `{ url, headers }` for http
+	 * @param connectOptions - `interactiveAuth` overrides the feature option for this call
+	 * @returns The connection: `{ client, transport, tools, resources, prompts, instructions? }`
+	 *
+	 * @example
+	 * ```ts
+	 * // (no-run) starts an MCP server process
+	 * const bridge = container.feature('mcpBridge')
+	 * const conn = await bridge.connectServer('notes', {
+	 *   command: 'npx',
+	 *   args: ['-y', '@modelcontextprotocol/server-filesystem', 'notes/'],
+	 * })
+	 * conn.tools.map(t => t.name) // ['read_file', 'list_directory', ...]
+	 * ```
 	 */
 	async connectServer(name: string, config: McpServerConfig, connectOptions: { interactiveAuth?: boolean } = {}): Promise<ConnectedServer> {
 		// Update state to connecting
@@ -556,6 +604,13 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 	 * and disconnect it. The next connect needs a fresh login.
 	 *
 	 * @param name - Server name from the config
+	 *
+	 * @example
+	 * ```ts
+	 * // (no-run) deletes a stored login
+	 * const bridge = container.feature('mcpBridge', { configFile: '.mcp.json' })
+	 * await bridge.logout('fellow') // throws when 'fellow' is not an http server in the config
+	 * ```
 	 */
 	async logout(name: string): Promise<void> {
 		const config = (await this.loadServerConfigs())[name]
@@ -569,7 +624,16 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 
 	/**
 	 * Which configured http servers have a stored OAuth login. Reads the store
-	 * only; it does not check that the tokens are still accepted.
+	 * only; it does not check that the tokens are still accepted. Stdio
+	 * servers are not listed.
+	 *
+	 * @example
+	 * ```ts
+	 * // (no-run) reads the login store in the home folder
+	 * const bridge = container.feature('mcpBridge', { servers: { remote: { url: 'https://mcp.example.com/mcp' } } })
+	 * await bridge.authStatus()
+	 * // { remote: { url: 'https://mcp.example.com/mcp', oauth: true, loggedIn: false, tokensSavedAt: undefined, hasRefreshToken: false } }
+	 * ```
 	 */
 	async authStatus(): Promise<Record<string, { url: string; oauth: boolean; loggedIn: boolean; tokensSavedAt?: string; hasRefreshToken: boolean }>> {
 		const servers = await this.loadServerConfigs()
@@ -590,7 +654,15 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 	}
 
 	/**
-	 * Disconnect from all MCP servers and clean up.
+	 * Disconnect from all MCP servers and clean up. Stdio server processes
+	 * are closed. connectAll() works again after this.
+	 *
+	 * @example
+	 * ```ts
+	 * // (no-run) needs connected servers
+	 * await bridge.disconnectAll()
+	 * bridge.connectedServers // []
+	 * ```
 	 */
 	async disconnectAll(): Promise<void> {
 		const closePromises: Promise<void>[] = []
@@ -610,7 +682,14 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 	}
 
 	/**
-	 * Disconnect a single server.
+	 * Disconnect a single server. A name that is not connected is ignored.
+	 *
+	 * @example
+	 * ```ts
+	 * // (no-run) needs a connected server
+	 * await bridge.disconnectServer('notes')
+	 * bridge.state.get('servers').notes.status // 'disconnected'
+	 * ```
 	 */
 	async disconnectServer(name: string): Promise<void> {
 		const conn = this._connections.get(name)
@@ -626,6 +705,23 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 
 	/**
 	 * List capabilities across all connected servers or a specific one.
+	 * Only connected servers appear. With nothing connected the result is `{}`.
+	 *
+	 * @example
+	 * ```ts
+	 * // (no-run) needs a connected server
+	 * const caps = await bridge.listMcpCapabilities({})
+	 * // {
+	 * //   notes: {
+	 * //     status: 'connected',
+	 * //     tools: [{ name: 'read_file', description: 'Read a file' }],
+	 * //     resources: [{ uri: 'file:///notes/todo.md', name: 'todo.md', description: undefined }],
+	 * //     prompts: [{ name: 'summarize', description: 'Summarize a note' }],
+	 * //   },
+	 * // }
+	 * await bridge.listMcpCapabilities({ server: 'nope' })
+	 * // { error: 'Server "nope" is not connected. Connected servers: notes' }
+	 * ```
 	 */
 	async listMcpCapabilities(args: { server?: string }) {
 		const result: Record<string, any> = {}
@@ -648,7 +744,27 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 	}
 
 	/**
-	 * Call a tool on a specific MCP server.
+	 * Call a tool on a specific MCP server. `arguments` is a JSON string, not
+	 * an object, and `tool` is the server's own tool name (`read_file`), not
+	 * the materialized one (`notes__read_file`).
+	 *
+	 * The result has no fixed shape. A single text part comes back as a
+	 * string, several as `{ results: string[] }`, structured content as that
+	 * object, images as `{ text?, images: [dataUrl] }`, nothing as `{ ok: true }`.
+	 * A tool error or a server that is not connected gives `{ error }`. It
+	 * does not throw, except on invalid JSON in `arguments`.
+	 *
+	 * @example
+	 * ```ts
+	 * // (no-run) needs a connected server
+	 * const text = await bridge.useMcpTool({
+	 *   server: 'notes',
+	 *   tool: 'read_file',
+	 *   arguments: JSON.stringify({ path: 'notes/todo.md' }),
+	 * })
+	 * // '# Todo ...'
+	 * if (text && typeof text === 'object' && 'error' in text) throw new Error(text.error)
+	 * ```
 	 */
 	async useMcpTool(args: { server: string; tool: string; arguments?: string }) {
 		const conn = this._connections.get(args.server)
@@ -669,7 +785,16 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 	}
 
 	/**
-	 * Read a resource from a connected MCP server.
+	 * Read a resource from a connected MCP server. All parts of the resource
+	 * are joined into one string. A binary part comes back as its base64 text.
+	 *
+	 * @example
+	 * ```ts
+	 * // (no-run) needs a connected server
+	 * const res = await bridge.readMcpResource({ server: 'notes', uri: 'file:///notes/todo.md' })
+	 * // { uri: 'file:///notes/todo.md', contents: '# Todo ...' }
+	 * // not connected => { error: 'Server "notes" is not connected.' }
+	 * ```
 	 */
 	async readMcpResource(args: { server: string; uri: string }) {
 		const conn = this._connections.get(args.server)
@@ -683,7 +808,20 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 	}
 
 	/**
-	 * Get a prompt from a connected MCP server.
+	 * Get a prompt from a connected MCP server. `arguments` is a JSON string
+	 * of the prompt's arguments. Only text content is kept: an image message
+	 * comes back with `content: ''`.
+	 *
+	 * @example
+	 * ```ts
+	 * // (no-run) needs a connected server
+	 * const prompt = await bridge.getMcpPrompt({
+	 *   server: 'notes',
+	 *   name: 'summarize',
+	 *   arguments: JSON.stringify({ path: 'notes/todo.md' }),
+	 * })
+	 * // { description: 'Summarize a note', messages: [{ role: 'user', content: 'Summarize notes/todo.md' }] }
+	 * ```
 	 */
 	async getMcpPrompt(args: { server: string; name: string; arguments?: string }) {
 		const conn = this._connections.get(args.server)
@@ -747,7 +885,19 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 
 	// ── Accessors ────────────────────────────────────────────────────────────
 
-	/** Get a connected server by name. */
+	/**
+	 * Get a connected server by name, for direct use of the MCP SDK client.
+	 * Returns undefined when the server is not connected.
+	 *
+	 * @example
+	 * ```ts
+	 * // (no-run) needs a connected server
+	 * const conn = bridge.getServer('notes')
+	 * // { client, transport, tools: [{ name, description, inputSchema }], resources, prompts, instructions? }
+	 * const raw = await conn?.client.callTool({ name: 'read_file', arguments: { path: 'notes/todo.md' } })
+	 * // raw is the unformatted MCP result: { content: [{ type: 'text', text: '...' }], isError? }
+	 * ```
+	 */
 	getServer(name: string): ConnectedServer | undefined {
 		return this._connections.get(name)
 	}
@@ -804,6 +954,16 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 	 * Empty until a server is connected.
 	 *
 	 * @returns Tool schemas and handlers keyed by materialized name
+	 *
+	 * @example
+	 * ```ts
+	 * // (no-run) needs a connected server
+	 * await bridge.connectAll()
+	 * const { schemas, handlers } = bridge.materializedTools()
+	 * Object.keys(schemas) // ['notes__read_file', 'notes__list_directory']
+	 * const text = await handlers['notes__read_file']({ path: 'notes/todo.md' }) // an object here, not a JSON string
+	 * assistant.use(bridge.materializedTools())
+	 * ```
 	 */
 	materializedTools(): { schemas: Record<string, any>; handlers: Record<string, (args: Record<string, any>) => Promise<any>> } {
 		const sep = (this.options as McpBridgeOptions).separator || '__'

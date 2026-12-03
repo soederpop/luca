@@ -52,10 +52,14 @@ export interface TranscribeOptions {
  * Point it at a provider from `~/.luca/model-providers.yml` with
  * `container.feature('voiceProviders').speechToText('whisper')` on the server.
  *
+ * The result is one plain string. There are no timestamps or segments.
+ *
  * @example
  * ```typescript
- * const stt = container.client('speechToText', { baseURL: 'http://chief:8001' })
+ * // (no-run) needs a running Whisper server, or OPENAI_API_KEY for api.openai.com
+ * const stt = container.client('speechToText', { baseURL: 'http://localhost:8001' })
  * const text = await stt.transcribe(pcm, { sampleRate: 16000, language: 'en' })
+ * // "Two inner tubes and a chain, please."
  * ```
  *
  * @extends RestClient
@@ -81,13 +85,25 @@ export class SpeechToTextClient extends RestClient<SpeechToTextState, SpeechToTe
   /**
    * Transcribe audio and return the text, trimmed. Empty when nothing was heard.
    *
+   * Gotcha: a Uint8Array is sent as WAV. If it is not a WAV file, it is
+   * wrapped as raw PCM16. So the bytes of an mp3, m4a or webm file must go in
+   * a Blob with the right `type`, or the server gets noise.
+   *
    * @param audio - Raw PCM16 mono, a WAV file, or a Blob (webm, mp3, ...)
    * @param options - Language, prompt, sample rate for raw PCM, abort signal
    * @returns The recognized text
    *
    * @example
    * ```typescript
-   * const text = await stt.transcribe(wavBytes)
+   * // (no-run) needs a running Whisper server, or OPENAI_API_KEY for api.openai.com
+   * const stt = container.client('speechToText') // api.openai.com, model whisper-1
+   * const wavBytes = await container.feature('fs').readFileAsync('recordings/memo.wav', null)
+   * const text = await stt.transcribe(wavBytes, { prompt: 'derailleur' })
+   * // "The rear derailleur needs a new cable."
+   *
+   * // an mp3 (or m4a, webm, ogg): wrap the bytes in a Blob that names the format
+   * const mp3 = await container.feature('fs').readFileAsync('recordings/call.mp3', null)
+   * const fromMp3 = await stt.transcribe(new Blob([mp3], { type: 'audio/mpeg' }))
    * ```
    */
   async transcribe(audio: Uint8Array | Blob, options: TranscribeOptions = {}): Promise<string> {
@@ -115,9 +131,17 @@ export class SpeechToTextClient extends RestClient<SpeechToTextState, SpeechToTe
   /**
    * Check the server answers. Tries `/health`, then the models list.
    *
+   * Throws when neither route answers.
+   *
    * @example
    * ```typescript
-   * await stt.connect()
+   * // (no-run) needs a running Whisper server
+   * const stt = container.client('speechToText', { baseURL: 'http://localhost:8001' })
+   * try {
+   *   await stt.connect()
+   * } catch (error) {
+   *   console.log('speech server is not reachable:', error.message)
+   * }
    * ```
    */
   override async connect(): Promise<this> {

@@ -203,6 +203,17 @@ export class VM<
    *
    * @param filePath - The file path to scope native require resolution to
    * @returns A require function with `.resolve` preserved from the native require
+   *
+   * `vm.run` and `vm.loadModule` build this for you. Call it only when you run code in a context of your own.
+   *
+   * @example
+   * ```typescript
+   * const vm = container.feature('vm')
+   * vm.defineModule('shop-config', { currency: 'EUR' })
+   * const require = vm.createRequireFor(container.paths.resolve('package.json'))
+   * require('shop-config').currency  // => 'EUR' (a virtual module)
+   * typeof require('path').join      // => 'function' (falls back to Node resolution)
+   * ```
    */
   createRequireFor(filePath: string, opts: VMRequireOptions = {}): ((id: string) => any) & { resolve: RequireResolve } {
     const nodeRequire = createRequire(filePath)
@@ -582,6 +593,15 @@ export class VM<
    *
    * `new Function` is used for *parsing only* — it is never invoked. Under bun,
    * `new vm.Script` compiles lazily, so it cannot serve as an eager parse probe.
+   *
+   * @example
+   * ```typescript
+   * const vm = container.feature('vm')
+   * vm.wrapTopLevelAwait('const x = await Promise.resolve(2)\nx * 21')
+   * // => '(async () => {\nconst x = await Promise.resolve(2)\n\nreturn (x * 21\n)})()'
+   * vm.wrapTopLevelAwait('1 + 1') // => '1 + 1' (no await: returned unchanged)
+   * // vm.run() calls this for you: await vm.run('const x = await Promise.resolve(2)\nx * 21') => 42
+   * ```
    */
   wrapTopLevelAwait(code: string): string {
     // No "already starts with async" shortcut: `async function f() {}` at the

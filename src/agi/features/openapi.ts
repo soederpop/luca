@@ -214,7 +214,21 @@ export class OpenAPI extends Feature<OpenAPIState, OpenAPIOptions> {
    * Fetches and parses the OpenAPI spec from the configured URL.
    * Populates `endpoints`, updates state with spec metadata.
    *
+   * The `url` option is one of: a spec URL that ends in `.json`, `.yaml` or
+   * `.yml`; an API base URL (then `<url>/openapi.json` is fetched); or a local
+   * spec file path. A YAML spec is parsed too. The endpoint lists are empty
+   * until this has run. The event it emits is `started`, not `loaded`.
+   *
    * @returns {Promise<this>} This instance, for chaining
+   * @example
+   * ```typescript
+   * // A local spec file works with no network. It must end in .json, .yaml or .yml.
+   * const api = container.feature('openapi', { url: 'shop.json' })
+   * await api.load()
+   * console.log(api.state.get('title'), api.state.get('endpointCount')) // Bicycle Shop API 3
+   * console.log(api.endpointNames) // ['listBikes', 'createBike', 'getBikeById']
+   * console.log(api.serverUrl)     // 'https://api.example.com/v1' (servers[0].url of the spec)
+   * ```
    */
   async load(): Promise<this> {
     const specUrl = this.specUrl
@@ -285,6 +299,19 @@ export class OpenAPI extends Feature<OpenAPIState, OpenAPIOptions> {
    *
    * @param {string} name - The friendly name or operationId to look up
    * @returns {EndpointInfo | undefined} The endpoint info, or undefined if not found
+   * @example
+   * ```typescript
+   * const api = container.feature('openapi', { url: 'shop.json' })
+   * await api.load()
+   * const ep = api.endpoint('getBikeById')
+   * // {
+   * //   name: 'getBikeById', operationId: 'getBikeById', method: 'get', path: '/bikes/{bikeId}',
+   * //   summary: 'Get one bike', description: '', tags: ['bikes'],
+   * //   parameters: [{ name: 'bikeId', in: 'path', description: '', required: true, schema: { type: 'integer' } }],
+   * //   requestBody: null, responses: {}, deprecated: false,
+   * // }
+   * api.endpoint('nope') // undefined
+   * ```
    */
   endpoint(name: string): EndpointInfo | undefined {
     return this._endpoints.get(name)
@@ -296,6 +323,25 @@ export class OpenAPI extends Feature<OpenAPIState, OpenAPIOptions> {
    *
    * @param {Function} [filter] - Optional predicate to select which endpoints to include
    * @returns {OpenAIToolDef[]} Array of tool definitions ready for the OpenAI tools parameter
+   * @example
+   * ```typescript
+   * const api = container.feature('openapi', { url: 'shop.json' })
+   * await api.load()
+   * const tools = api.toOpenAITools((ep) => ep.method === 'get')
+   * // [{
+   * //   type: 'function',
+   * //   function: {
+   * //     name: 'listBikes',
+   * //     description: 'List bikes',
+   * //     parameters: {
+   * //       type: 'object',
+   * //       properties: { color: { type: 'string', description: 'query parameter' } },
+   * //       required: [],
+   * //     },
+   * //   },
+   * // }, ...]
+   * // These are definitions only. To run one, use api.call(name, args).
+   * ```
    */
   toOpenAITools(filter?: (ep: EndpointInfo) => boolean): OpenAIToolDef[] {
     const eps = filter ? this.endpoints.filter(filter) : this.endpoints
@@ -310,6 +356,15 @@ export class OpenAPI extends Feature<OpenAPIState, OpenAPIOptions> {
    *
    * @param {string} name - The endpoint friendly name or operationId
    * @returns {OpenAIToolDef | undefined} The tool definition, or undefined if not found
+   * @example
+   * ```typescript
+   * const api = container.feature('openapi', { url: 'shop.json' })
+   * await api.load()
+   * const tool = api.toTool('createBike')
+   * // { type: 'function', function: { name: 'createBike', description: 'Add a bike',
+   * //   parameters: { type: 'object', properties: { model: { type: 'string' }, price: { type: 'number' } }, required: ['model'] } } }
+   * // The JSON body fields (model, price) are flattened into the same object as path and query parameters.
+   * ```
    */
   toTool(name: string): OpenAIToolDef | undefined {
     const ep = this.endpoint(name)
@@ -322,6 +377,14 @@ export class OpenAPI extends Feature<OpenAPIState, OpenAPIOptions> {
    *
    * @param {Function} [filter] - Optional predicate to select which endpoints to include
    * @returns {OpenAIFunctionDef[]} Array of function definitions
+   * @example
+   * ```typescript
+   * const api = container.feature('openapi', { url: 'shop.json' })
+   * await api.load()
+   * const fns = api.toFunctions()
+   * console.log(fns.map((f) => f.name)) // ['listBikes', 'createBike', 'getBikeById']
+   * // Each entry is { name, description, parameters }: the same as toOpenAITools() without the { type: 'function', function } wrapper.
+   * ```
    */
   toFunctions(filter?: (ep: EndpointInfo) => boolean): OpenAIFunctionDef[] {
     const eps = filter ? this.endpoints.filter(filter) : this.endpoints
@@ -333,6 +396,14 @@ export class OpenAPI extends Feature<OpenAPIState, OpenAPIOptions> {
    *
    * @param {string} name - The endpoint friendly name or operationId
    * @returns {OpenAIFunctionDef | undefined} The function definition, or undefined if not found
+   * @example
+   * ```typescript
+   * const api = container.feature('openapi', { url: 'shop.json' })
+   * await api.load()
+   * api.toFunction('getBikeById')
+   * // { name: 'getBikeById', description: 'Get one bike',
+   * //   parameters: { type: 'object', properties: { bikeId: { type: 'integer', description: 'path parameter' } }, required: ['bikeId'] } }
+   * ```
    */
   toFunction(name: string): OpenAIFunctionDef | undefined {
     const ep = this.endpoint(name)
@@ -353,7 +424,11 @@ export class OpenAPI extends Feature<OpenAPIState, OpenAPIOptions> {
    *
    * @example
    * ```typescript
+   * // (no-run) calls the live API
    * const pet = await api.call('getPetById', { petId: 42 })
+   * // One flat object: path, query and header parameters by name, the other keys become the JSON body
+   * const bike = await api.call('createBike', { model: 'Roadster', price: 450 })
+   * if (bike?.error) console.log(bike.status, bike.data) // HTTP errors are returned, not thrown
    * ```
    */
   async call(name: string, args: Record<string, any> = {}): Promise<any> {
@@ -430,6 +505,16 @@ export class OpenAPI extends Feature<OpenAPIState, OpenAPIOptions> {
    *
    * @param {{ only?: string[], except?: string[] }} [options] - Filter tools by endpoint name
    * @returns Tools bundle consumable by `assistant.use()`
+   * @example
+   * ```typescript
+   * const api = container.feature('openapi', { url: 'shop.json' })
+   * await api.load()
+   * const tools = api.toTools({ only: ['listBikes'] })
+   * console.log(Object.keys(tools.schemas))  // ['listBikes']
+   * console.log(Object.keys(tools.handlers)) // ['listBikes']
+   * // A handler does the live HTTP call: await tools.handlers.listBikes({ color: 'red' })
+   * // The usual way: assistant.use(api), or assistant.use(api.toTools({ except: ['createBike'] }))
+   * ```
    */
   override toTools(options?: { only?: string[], except?: string[] }): ReturnType<Helper['toTools']> {
     let eps = this.endpoints
@@ -483,6 +568,15 @@ export class OpenAPI extends Feature<OpenAPIState, OpenAPIOptions> {
    * not just what its tools are.
    *
    * @returns {string} Text suitable for a system prompt extension
+   * @example
+   * ```typescript
+   * const api = container.feature('openapi', { url: 'shop.json' })
+   * await api.load()
+   * console.log(api.toSystemPrompt())
+   * // You have tools for the "Bicycle Shop API" API (3 endpoints). Each tool calls the live API and returns its response.
+   * //
+   * // Stock and orders for a bicycle shop.
+   * ```
    */
   toSystemPrompt(): string {
     const info = this.info
@@ -502,6 +596,22 @@ export class OpenAPI extends Feature<OpenAPIState, OpenAPIOptions> {
    * Return a compact JSON summary of all endpoints, useful for logging or REPL inspection.
    *
    * @returns {{ title: string, version: string, serverUrl: string, endpointCount: number, endpoints: object[] }} Serializable summary
+   * @example
+   * ```typescript
+   * const api = container.feature('openapi', { url: 'shop.json' })
+   * await api.load()
+   * console.log(api.toJSON())
+   * // {
+   * //   title: 'Bicycle Shop API',
+   * //   version: '1.0.0',
+   * //   serverUrl: 'https://api.example.com/v1',
+   * //   endpointCount: 3,
+   * //   endpoints: [
+   * //     { name: 'listBikes', method: 'GET', path: '/bikes', summary: 'List bikes', tags: ['bikes'], deprecated: false },
+   * //     ...
+   * //   ],
+   * // }
+   * ```
    */
   toJSON() {
     return {

@@ -579,6 +579,23 @@ export class IpcSocket<T extends IpcState = IpcState> extends Feature<T> {
    * @param clientId - Target client (required in server mode; omit in client mode)
    *
    * @throws {Error} In server mode when clientId is omitted
+   *
+   * @example
+   * ```typescript
+   * // Two instances in one process: different `name` options give different instances
+   * const hub = container.feature('ipcSocket', { name: 'hub' })
+   * const sock = `/tmp/reply-demo-${process.pid}.sock`
+   * await hub.listen(sock, true)
+   * hub.on('message', (data, clientId) => {
+   *   // data => { a: 2, b: 3, requestId: '356d5c17-...' }. requestId is only there for an ask().
+   *   if (data.requestId) hub.reply(data.requestId, { total: data.a + data.b }, clientId)
+   * })
+   *
+   * const spoke = container.feature('ipcSocket', { name: 'spoke' })
+   * await spoke.connect(sock)
+   * const answer = await spoke.ask({ a: 2, b: 3 }) // => { total: 5 } (the reply payload itself)
+   * spoke.disconnect(); await hub.stopServer()
+   * ```
    */
   reply(requestId: string, data: any, clientId?: string): void {
     const envelope = JSON.stringify({

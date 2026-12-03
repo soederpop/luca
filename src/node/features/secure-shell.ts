@@ -493,6 +493,9 @@ export class SecureShell extends Feature<SecureShellState, SecureShellOptions> {
 	 * // (no-run) requires a reachable SSH host
 	 * const ssh = container.feature('secureShell', { host: 'example.com', username: 'admin', key: '~/.ssh/id_rsa' })
 	 * const uptime = await ssh.exec('uptime')
+	 * // => '10:42  up 3 days,  2:15, 1 user, load averages: 0.10 0.08 0.05'
+	 * // The result is the trimmed stdout as ONE string. It is not a { stdout, stderr, exitCode } object.
+	 * // A non-zero exit throws, and stderr is in the error message.
 	 * console.log('Remote uptime:', uptime)
 	 *
 	 * // $HOME expands on the REMOTE host, not locally

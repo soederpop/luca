@@ -1421,6 +1421,19 @@ export class ModelProviders extends Feature<ModelProvidersState> {
    * Whether a provider runs a coding agent's own loop (Claude Code, Codex)
    * instead of answering tool calls. An assistant on one of these gets its
    * tools through a `luca mcp` server the agent starts.
+   *
+   * The agent runs those tools in its own process, so the assistant's `toolCall`
+   * events do not fire and `assistantsManager.testAssistant()` reports `toolCalls: []`
+   * even when a tool ran. Check the tool's side effect instead.
+   *
+   * @example
+   * ```typescript
+   * const mp = container.feature('modelProviders')
+   * mp.isAgentProvider('claude-code')            // true
+   * mp.isAgentProvider('codex')                  // true
+   * mp.isAgentProvider('openai')                 // false
+   * mp.isAgentProvider(mp.resolveDefaultId())    // is the default provider an agent?
+   * ```
    */
   isAgentProvider(id: string | undefined): boolean {
     if (!id) return false
@@ -1582,6 +1595,24 @@ export class ModelProviders extends Feature<ModelProvidersState> {
     return patch
   }
 
+  /**
+   * Register a provider profile, or replace the one with the same id. Returns this.
+   * For a plain OpenAI-compatible server, `registerLocal` is shorter.
+   *
+   * @example
+   * ```typescript
+   * const mp = container.feature('modelProviders')
+   * mp.registerProfile({
+   *   id: 'shop-box',
+   *   label: 'Shop GPU box',
+   *   apiMode: 'openai-chat-completions',   // or 'openai-responses'
+   *   auth: 'none',                          // 'apiKey' reads apiKey, then process.env[apiKeyEnv]
+   *   baseURL: 'http://192.168.1.50:8000/v1',
+   *   defaultModel: 'qwen3-8b',
+   * })
+   * const assistant = container.feature('assistant', { provider: 'shop-box', systemPrompt: 'You are helpful.' })
+   * ```
+   */
   registerProfile(profile: ModelProviderProfile) {
     const profiles = new Map(this.profileMap)
     profiles.set(profile.id, cloneProfile(profile))
@@ -1628,31 +1659,100 @@ export class ModelProviders extends Feature<ModelProvidersState> {
     })
   }
 
+  /**
+   * Register the transport that serves one API mode. A transport is an object with
+   * `apiMode` and an async generator `stream(request, provider)` that yields
+   * `chunk` events and ends with one `response` event. Returns this.
+   *
+   * @example
+   * ```typescript
+   * const mp = container.feature('modelProviders')
+   * mp.registerTransport('echo', {
+   *   apiMode: 'echo',
+   *   async *stream(request) {
+   *     const last = request.messages[request.messages.length - 1]
+   *     const text = `You said: ${last?.content}`
+   *     yield { type: 'chunk', text }
+   *     yield { type: 'response', response: { content: text, toolCalls: [] } }
+   *   },
+   * })
+   * mp.registerProfile({ id: 'echo', apiMode: 'echo', auth: 'none', defaultModel: 'echo-1' })
+   * mp.hasTransport('echo')   // true
+   * ```
+   */
   registerTransport(apiMode: ModelProviderApiMode, transport: ModelTransport) {
     this.transports.set(apiMode, transport)
     return this
   }
 
-  /** Returns true when a provider profile with this id is registered. */
+  /**
+   * Returns true when a provider profile with this id is registered.
+   * A profile can exist with no transport behind it: check `hasTransport(profile.apiMode)` too.
+   *
+   * @example
+   * ```typescript
+   * mp.hasProfile('claude-code')   // true, built in
+   * mp.hasProfile('shop-box')      // false until you register it
+   * ```
+   */
   hasProfile(id: string): boolean {
     return this.profileMap.has(id)
   }
 
-  /** Returns true when a transport is registered for this API mode. */
+  /**
+   * Returns true when a transport is registered for this API mode.
+   *
+   * @example
+   * ```typescript
+   * mp.hasTransport('openai-chat-completions')   // true
+   * mp.hasTransport('anthropic-messages')        // false unless something registered one
+   * mp.transportsAvailable   // ['openai-chat-completions', 'openai-responses', 'openai-codex', 'claude-session']
+   * ```
+   */
   hasTransport(apiMode: ModelProviderApiMode): boolean {
     return this.transports.has(apiMode)
   }
 
-  /** The transport registered for this API mode, if any. */
+  /**
+   * The transport registered for this API mode, if any.
+   *
+   * @example
+   * ```typescript
+   * mp.getTransport('openai-responses')?.apiMode   // 'openai-responses'
+   * mp.getTransport('no-such-mode')                // undefined
+   * ```
+   */
   getTransport(apiMode: ModelProviderApiMode): ModelTransport | undefined {
     return this.transports.get(apiMode)
   }
 
+  /**
+   * One provider profile by id, or undefined. The result is a copy: change a profile
+   * with `setDefaultModel`, `setBaseURL` or `registerProfile`, not by editing this object.
+   *
+   * @example
+   * ```typescript
+   * mp.get('openai')
+   * // => { id: 'openai', label: 'OpenAI', apiMode: 'openai-chat-completions', auth: 'apiKey',
+   * //      baseURL: 'https://api.openai.com/v1', apiKeyEnv: 'OPENAI_API_KEY', defaultModel: 'gpt-5.4-mini' }
+   * mp.get('no-such-provider')   // undefined
+   * ```
+   */
   get(id: string): ModelProviderProfile | undefined {
     const profile = this.profileMap.get(id)
     return profile ? cloneProfile(profile) : undefined
   }
 
+  /**
+   * Every registered profile, as copies. Built-in ids: local, openai, openai-responses,
+   * openai-chat, openai-compatible, lmstudio, ollama, openai-codex, codex, anthropic, claude-code.
+   *
+   * @example
+   * ```typescript
+   * mp.list().map(profile => profile.id)
+   * // => ['local', 'openai', 'openai-responses', ..., 'claude-code', plus any from config files]
+   * ```
+   */
   list(): ModelProviderProfile[] {
     return Array.from(this.profileMap.values()).map(cloneProfile)
   }
@@ -1690,7 +1790,18 @@ export class ModelProviders extends Feature<ModelProvidersState> {
     return Object.fromEntries(this.list().map(profile => [profile.id, profile.defaultModel]))
   }
 
-  /** REPL-friendly provider overview that never exposes raw API keys. */
+  /**
+   * REPL-friendly provider overview that never exposes raw API keys.
+   *
+   * @example
+   * ```typescript
+   * mp.summary()
+   * // => [{ id: 'local', label: 'Local llama-server', apiMode: 'openai-chat-completions', auth: 'none',
+   * //       defaultModel: 'gemma-4-E2B-it-Q4_K_M', baseURL: 'http://127.0.0.1:8143/v1',
+   * //       hasApiKey: false, apiKeyEnv: undefined, transportAvailable: true }, ...]
+   * const usable = mp.summary().filter(p => p.transportAvailable && (p.auth !== 'apiKey' || p.hasApiKey))
+   * ```
+   */
   summary(): ModelProviderSummary[] {
     return this.list().map(profile => this.summarizeProfile(profile))
   }
@@ -1698,6 +1809,16 @@ export class ModelProviders extends Feature<ModelProvidersState> {
   /**
    * Describe one provider or, when no id is supplied, all providers.
    * This is intentionally concise and safe for REPL output.
+   * An unknown id throws "Unknown model provider: <id>".
+   *
+   * @example
+   * ```typescript
+   * mp.describeProvider('openai')
+   * // => { id: 'openai', label: 'OpenAI', apiMode: 'openai-chat-completions', auth: 'apiKey',
+   * //      defaultModel: 'gpt-5.4-mini', baseURL: 'https://api.openai.com/v1',
+   * //      hasApiKey: false, apiKeyEnv: 'OPENAI_API_KEY', transportAvailable: true }
+   * mp.describeProvider()   // the same as summary(): an array
+   * ```
    */
   describeProvider(id?: string): ModelProviderSummary | ModelProviderSummary[] {
     if (!id) return this.summary()
@@ -1706,17 +1827,41 @@ export class ModelProviders extends Feature<ModelProvidersState> {
     return this.summarizeProfile(profile)
   }
 
-  /** Set a provider's default model. */
+  /**
+   * Set a provider's default model. Returns this. Throws for an unknown provider id.
+   * The change lasts for this process only. It is not written to a config file.
+   *
+   * @example
+   * ```typescript
+   * mp.setDefaultModel('openai', 'gpt-5.4')
+   * mp.get('openai')?.defaultModel   // 'gpt-5.4'
+   * ```
+   */
   setDefaultModel(providerId: string, model: string) {
     return this.updateProfile(providerId, { defaultModel: model })
   }
 
-  /** Set a provider's base URL. */
+  /**
+   * Set a provider's base URL. Returns this. Throws for an unknown provider id.
+   *
+   * @example
+   * ```typescript
+   * mp.setBaseURL('lmstudio', 'http://192.168.1.50:1234/v1')
+   * ```
+   */
   setBaseURL(providerId: string, baseURL: string) {
     return this.updateProfile(providerId, { baseURL })
   }
 
-  /** Remove a registered provider profile. */
+  /**
+   * Remove a registered provider profile.
+   *
+   * @example
+   * ```typescript
+   * mp.removeProfile('shop-box')   // true
+   * mp.removeProfile('shop-box')   // false: it was not registered
+   * ```
+   */
   removeProfile(id: string): boolean {
     if (!this.profileMap.has(id)) return false
     const profiles = new Map(this.profileMap)
@@ -1752,6 +1897,13 @@ export class ModelProviders extends Feature<ModelProvidersState> {
    *   4. `local` when the llama-server binary and a chat model are installed (`luca setup`)
    *   5. `anthropic` when ANTHROPIC_API_KEY is set
    *   6. The first user-registered custom profile whose auth is satisfied
+   *
+   * @example
+   * ```typescript
+   * const id = container.feature('modelProviders').resolveDefaultId()
+   * // => 'openai', 'local', 'claude-code', ... or undefined when nothing is usable
+   * if (!id) console.log('Set OPENAI_API_KEY or run `luca setup`')
+   * ```
    */
   resolveDefaultId(): string | undefined {
     const pinned = (this.state.get('defaultProvider' as any) as string | undefined) || process.env.LUCA_DEFAULT_PROVIDER
@@ -1778,6 +1930,13 @@ export class ModelProviders extends Feature<ModelProvidersState> {
    * Like resolveDefaultId(), but throws an actionable error when no provider
    * is available — a brand-new user with no API key and no local model gets
    * told exactly how to fix it instead of a downstream auth failure.
+   *
+   * @example
+   * ```typescript
+   * const mp = container.feature('modelProviders')
+   * const id = mp.requireDefaultId()   // throws 'No model provider is available. ...' when there is none
+   * if (mp.isAgentProvider(id)) console.log(`${id} runs its own tool loop`)
+   * ```
    */
   requireDefaultId(): string {
     const id = this.resolveDefaultId()
@@ -2030,6 +2189,29 @@ export class ModelProviders extends Feature<ModelProvidersState> {
     }
   }
 
+  /**
+   * Turn a provider id, a profile, or an inline `{ baseURL, model }` object into a
+   * ready-to-use provider: the profile plus `model`, the `apiKey` value and the
+   * `transport`. With no `provider` it uses the default one. Resolving `local`
+   * starts the llama-server when it is not running. An unknown id throws
+   * "Unknown model provider: <id>".
+   *
+   * The result holds the real API key. Do not log it.
+   *
+   * @example
+   * ```typescript
+   * const mp = container.feature('modelProviders')
+   * const provider = await mp.resolve({ provider: { baseURL: 'http://localhost:1234/v1', model: 'phi-4' } })
+   * // => { id: 'custom', apiMode: 'openai-chat-completions', auth: 'none', baseURL: 'http://localhost:1234/v1',
+   * //      defaultModel: 'phi-4', model: 'phi-4', apiKey: undefined, providerOptions: {}, transport }
+   * const byId = await mp.resolve({ provider: 'openai', model: 'gpt-5.4' })   // model overrides the profile default
+   *
+   * // Send one request through it (this part needs a running server):
+   * // for await (const event of provider.transport.stream({ model: provider.model, messages: [{ role: 'user', content: 'Hi' }] }, provider)) {
+   * //   if (event.type === 'response') console.log(event.response.content)
+   * // }
+   * ```
+   */
   async resolve(options: ModelProviderResolveOptions = {}): Promise<ResolvedModelProvider> {
     const input = options.provider ?? this.requireDefaultId()
     const profile = this.profileFromInput(input)

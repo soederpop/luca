@@ -99,36 +99,37 @@ export const GoogleMailEventsSchema = FeatureEventsSchema.extend({
 /**
  * Google Mail feature for searching, reading, and watching Gmail messages.
  *
- * Depends on the googleAuth feature for authentication. Creates a Gmail v1 API
- * client lazily. Supports Gmail search query syntax, individual message reading,
- * and polling-based new mail detection with event emission.
+ * READ-ONLY. This feature cannot send, draft, reply, label, archive or delete mail.
+ * It has no method for any of those. To send mail use the `internetMail` feature (SMTP).
+ *
+ * Depends on the googleAuth feature for authentication: run `googleAuth.authorize()` once
+ * (the default scopes include `gmail.readonly`) and this feature restores the saved token
+ * by itself. Creates a Gmail v1 API client lazily. Supports Gmail search query syntax,
+ * individual message reading, and polling-based new mail detection with event emission.
  *
  * @example
  * ```typescript
+ * // (no-run) requires Google OAuth credentials
  * const mail = container.feature('googleMail')
  *
- * // Search by sender
- * const fromBoss = await mail.search({ from: 'boss@company.com' })
+ * // search() returns an object, not an array: the messages are in `.messages`
+ * const { messages } = await mail.search({ from: 'hello@example.com', isUnread: true, maxResults: 5 })
+ * for (const msg of messages) {
+ *   console.log(msg.id, msg.from, msg.subject, msg.snippet)
+ * }
  *
- * // Use Gmail query string
+ * // Raw Gmail query syntax also works
  * const unread = await mail.search({ query: 'is:unread category:primary' })
  *
- * // Read a specific message
- * const msg = await mail.getMessage('message-id-here')
- *
- * // Get a full thread
- * const thread = await mail.getThread('thread-id-here')
- *
- * // List labels
- * const labels = await mail.listLabels()
+ * // Read one message, or the whole thread it belongs to
+ * const msg = await mail.getMessage(messages[0].id)
+ * const thread = await mail.getThread(msg.threadId)
  *
  * // Watch for new mail (polls and emits 'newMail' events)
- * mail.on('newMail', (messages) => {
- *   console.log(`Got ${messages.length} new messages!`)
+ * mail.on('newMail', (newMessages) => {
+ *   console.log(`Got ${newMessages.length} new messages!`)
  * })
  * await mail.startWatching()
- *
- * // Stop watching
  * mail.stopWatching()
  * ```
  */
@@ -183,8 +184,44 @@ export class GoogleMail extends Feature<GoogleMailState, GoogleMailOptions> {
   /**
    * Search for messages using Gmail query syntax and/or structured filters.
    *
+   * The structured filters are joined with spaces (Gmail treats that as AND) and appended to
+   * `query`. Dates for `after` / `before` use Gmail's `YYYY/MM/DD` form. Returns at most
+   * `maxResults` messages (default 20), newest first, each one fetched in full, so a large
+   * `maxResults` is slow. With no options it returns the 20 newest messages in the mailbox.
+   *
    * @param options - Search filters including query, from, to, subject, date ranges
-   * @returns Messages array with optional nextPageToken
+   * @returns An object `{ messages, nextPageToken, resultSizeEstimate }`. It is not an array.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const mail = container.feature('googleMail')
+   * const result = await mail.search({
+   *   from: 'hello@example.com',
+   *   subject: 'invoice',
+   *   after: '2026/01/15',       // builds: from:hello@example.com subject:invoice after:2026/01/15 ...
+   *   hasAttachment: true,
+   *   isUnread: true,
+   *   label: 'INBOX',
+   *   maxResults: 10,
+   * })
+   * // result => { messages: MailMessage[], nextPageToken?: string, resultSizeEstimate?: number }
+   * // result.messages[0] => {
+   * //   id: '18f0c2a9b7d3e411', threadId: '18f0c2a9b7d3e411', labelIds: ['UNREAD', 'INBOX'],
+   * //   snippet: 'Hi, the invoice for the bicycle repair is attached...',
+   * //   subject: 'Invoice 1042', from: 'Bike Shop <hello@example.com>', to: 'me@example.com',
+   * //   cc: undefined, date: 'Thu, 15 Jan 2026 09:30:00 -0600',   // raw Date header, a string
+   * //   body: 'Hi,\nthe invoice for...', bodyHtml: '<div>Hi,...</div>',
+   * //   isUnread: true, hasAttachments: true,
+   * //   attachments: [{ filename: 'invoice.pdf', mimeType: 'application/pdf', size: 48211, attachmentId: 'ANGjdJ...' }],
+   * // }
+   *
+   * // Any Gmail search operator works in `query`
+   * await mail.search({ query: 'newer_than:2d (from:hello@example.com OR to:hello@example.com) -category:promotions' })
+   *
+   * // Next page
+   * if (result.nextPageToken) await mail.search({ from: 'hello@example.com', pageToken: result.nextPageToken })
+   * ```
    */
   async search(options: SearchMailOptions = {}): Promise<MailMessageList> {
     const query = buildQuery(options)
@@ -225,9 +262,27 @@ export class GoogleMail extends Feature<GoogleMailState, GoogleMailOptions> {
   /**
    * Get a single message by ID.
    *
+   * `from`, `to` and `cc` are the raw header strings (`'Bike Shop <hello@example.com>'`), and
+   * `date` is the raw Date header. `body` is the plain text part, or the HTML when the message
+   * has no plain text part. Attachments are listed as metadata only: this feature has no
+   * method that downloads attachment bytes. Throws when the id does not exist.
+   *
    * @param messageId - The message ID
-   * @param format - Message format (defaults to options.format or 'full')
+   * @param format - Message format (defaults to options.format or 'full'). Only 'full' fills `body`. 'metadata' gives headers and snippet with an empty body; 'minimal' and 'raw' leave subject, from, to and body empty.
    * @returns The full mail message
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const mail = container.feature('googleMail')
+   * const msg = await mail.getMessage('18f0c2a9b7d3e411')
+   * // msg => { id, threadId, labelIds, snippet, subject, from, to, cc, date,
+   * //          body, bodyHtml, isUnread, hasAttachments, attachments }
+   * console.log(msg.subject, msg.body.slice(0, 200))
+   *
+   * // Headers only, faster: body is ''
+   * const light = await mail.getMessage('18f0c2a9b7d3e411', 'metadata')
+   * ```
    */
   async getMessage(messageId: string, format?: 'full' | 'metadata' | 'minimal' | 'raw'): Promise<MailMessage> {
     try {
@@ -248,8 +303,19 @@ export class GoogleMail extends Feature<GoogleMailState, GoogleMailOptions> {
   /**
    * Get a full thread with all its messages.
    *
-   * @param threadId - The thread ID
+   * @param threadId - The thread ID. Every message carries it as `threadId`.
    * @returns The thread with all messages
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const mail = container.feature('googleMail')
+   * const { messages } = await mail.search({ subject: 'bike order', maxResults: 1 })
+   * const thread = await mail.getThread(messages[0].threadId)
+   * // thread => { id: '18f0c2a9b7d3e411', snippet: '...', historyId: '4821093', messages: MailMessage[] }
+   * // thread.messages are in the order Gmail returns them, oldest first
+   * for (const m of thread.messages) console.log(m.date, m.from, m.body)
+   * ```
    */
   async getThread(threadId: string): Promise<MailThread> {
     try {
@@ -273,9 +339,23 @@ export class GoogleMail extends Feature<GoogleMailState, GoogleMailOptions> {
   }
 
   /**
-   * List all labels for the authenticated user.
+   * List all labels for the authenticated user, with message counts.
+   * Makes one extra request per label. A count of zero comes back as `undefined`, not 0.
    *
    * @returns Array of label objects
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const mail = container.feature('googleMail')
+   * const labels = await mail.listLabels()
+   * // => [
+   * //   { id: 'INBOX', name: 'INBOX', type: 'system', messagesTotal: 1280, messagesUnread: 12 },
+   * //   { id: 'Label_7', name: 'Receipts', type: 'user', messagesTotal: 40, messagesUnread: undefined },
+   * // ]
+   * // Pass a label's name or id to search()
+   * const { messages } = await mail.search({ label: 'Receipts' })
+   * ```
    */
   async listLabels(): Promise<MailLabel[]> {
     try {
@@ -318,6 +398,24 @@ export class GoogleMail extends Feature<GoogleMailState, GoogleMailOptions> {
    * Emits 'newMail' events with an array of new messages when they arrive.
    *
    * Uses Gmail history API to efficiently detect only new messages since the last check.
+   * Only mail that arrives after this call is reported. The check runs every `pollInterval`
+   * ms (default 30000), so the first event comes at the earliest one interval later. It fires
+   * for every message added to the mailbox, which includes mail the user sends: filter on
+   * `labelIds.includes('INBOX')` for incoming mail. The timer keeps the process alive until
+   * `stopWatching()`. Poll errors are emitted as `error` events and do not stop the watch.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const mail = container.feature('googleMail', { pollInterval: 60_000 })
+   * mail.on('newMail', (messages) => {
+   *   for (const msg of messages.filter(m => m.labelIds.includes('INBOX'))) {
+   *     console.log('new mail:', msg.from, msg.subject)
+   *   }
+   * })
+   * mail.on('error', (err) => console.error('gmail poll failed:', err.message))
+   * await mail.startWatching()   // resolves at once; events come later
+   * ```
    */
   async startWatching(): Promise<void> {
     if (this._watchTimer) return
@@ -340,7 +438,17 @@ export class GoogleMail extends Feature<GoogleMailState, GoogleMailOptions> {
   }
 
   /**
-   * Stop watching for new mail.
+   * Stop watching for new mail. Clears the poll timer and emits `watchStopped`.
+   * Does nothing when no watch is running. Synchronous: no `await` needed.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const mail = container.feature('googleMail')
+   * await mail.startWatching()
+   * // ... later, so the script can exit
+   * mail.stopWatching()
+   * ```
    */
   stopWatching(): void {
     if (this._watchTimer) {

@@ -36,15 +36,31 @@ function clipLine(content: string): string {
  * modeled on the tools that coding assistants (Claude Code, Cursor, etc.) rely on:
  * read, write, edit, list, search, find, stat, mkdir, move, copy, delete.
  *
- * Usage:
+ * Every method takes ONE args object and returns a string, because the result goes back to a model.
+ * `listDirectory`, `searchFiles`, `findFiles` and `fileInfo` return JSON text: call `JSON.parse` on it.
+ * Paths are relative to the container cwd.
+ *
+ * @extends Feature
+ *
+ * @example
  * ```typescript
+ * // (no-run) needs an assistant
  * const fileTools = container.feature('fileTools')
  * assistant.use(fileTools)
  * // or selectively:
  * assistant.use(fileTools.toTools({ only: ['readFile', 'searchFiles', 'listDirectory'] }))
+ * // or keep the assistant inside one folder and away from secrets:
+ * assistant.use(container.feature('fileTools', { lockToFolder: 'notes', forbid: ['.env'] }))
  * ```
  *
- * @extends Feature
+ * @example
+ * ```typescript
+ * // Call the tools yourself, with no assistant
+ * const fileTools = container.feature('fileTools')
+ * await fileTools.writeFile({ path: 'notes/todo.md', content: '# Todo\n- fix brakes\n' })
+ * const text = await fileTools.readFile({ path: 'notes/todo.md' })           // => '# Todo\n- fix brakes\n'
+ * const found = JSON.parse(await fileTools.findFiles({ pattern: '*.md' }))   // => ['README.md', 'notes/todo.md']
+ * ```
  */
 export class FileTools extends Feature {
 	static override shortcut = 'features.fileTools' as const
@@ -190,6 +206,16 @@ export class FileTools extends Feature {
 	 * return numbered lines. Both range values must be positive integers.
 	 * @param args - File path and optional 1-based offset and maximum line count
 	 * @returns File text, or lines prefixed with their number and a tab
+	 *
+	 * @example
+	 * ```typescript
+	 * const fileTools = container.feature('fileTools')
+	 * await fileTools.writeFile({ path: 'notes/todo.md', content: '# Todo\n- fix brakes\n- order tires\n' })
+	 * await fileTools.readFile({ path: 'notes/todo.md' })
+	 * // => '# Todo\n- fix brakes\n- order tires\n'
+	 * await fileTools.readFile({ path: 'notes/todo.md', offset: 2, limit: 1 })
+	 * // => '2\t- fix brakes'   (line number, a tab, then the line)
+	 * ```
 	 */
 	async readFile(args: { path: string; offset?: number; limit?: number }): Promise<string> {
 		this.validatePath(args.path)
@@ -215,6 +241,13 @@ export class FileTools extends Feature {
 	 * Replace a file with UTF-8 text, creating parent directories as needed.
 	 * @param args - Destination path and complete replacement content
 	 * @returns Confirmation with the number of UTF-8 bytes written
+	 *
+	 * @example
+	 * ```typescript
+	 * const fileTools = container.feature('fileTools')
+	 * await fileTools.writeFile({ path: 'notes/todo.md', content: '# Todo\n- fix brakes\n' })
+	 * // => 'Wrote 20 bytes to notes/todo.md'
+	 * ```
 	 */
 	async writeFile(args: { path: string; content: string }): Promise<string> {
 		this.validatePath(args.path)
@@ -229,6 +262,20 @@ export class FileTools extends Feature {
 	 * absent, or ambiguous match returns an Error: message without changing the file.
 	 * @param args - File path, exact existing text, replacement text, and optional replaceAll
 	 * @returns Confirmation, or an Error: message explaining how to correct the match
+	 *
+	 * A failed match does not throw: check whether the returned string starts with `Error:`.
+	 *
+	 * @example
+	 * ```typescript
+	 * const fileTools = container.feature('fileTools')
+	 * await fileTools.writeFile({ path: 'notes/todo.md', content: '# Todo\n- fix brakes\n- order tires\n' })
+	 * await fileTools.editFile({ path: 'notes/todo.md', oldString: 'fix brakes', newString: 'fix gears' })
+	 * // => 'Edited notes/todo.md'
+	 * await fileTools.editFile({ path: 'notes/todo.md', oldString: '- ', newString: '* ' })
+	 * // => 'Error: "- " appears 2 times in notes/todo.md. Use replaceAll or provide a more specific string.'
+	 * await fileTools.editFile({ path: 'notes/todo.md', oldString: '- ', newString: '* ', replaceAll: true })
+	 * // => 'Replaced 2 occurrence(s) in notes/todo.md'
+	 * ```
 	 */
 	async editFile(args: { path: string; oldString: string; newString: string; replaceAll?: boolean }): Promise<string> {
 		this.validatePath(args.path)
@@ -257,6 +304,22 @@ export class FileTools extends Feature {
 		return `Edited ${args.path}`
 	}
 
+	/**
+	 * List the files and directories under a path. Names are relative to `path`. Not recursive unless
+	 * `recursive` is true. node_modules and .git are skipped unless you pass your own `exclude`.
+	 * @param args - Optional directory path, recursive flag, and include / exclude globs
+	 * @returns JSON text of `{ files: string[], directories: string[] }`
+	 *
+	 * @example
+	 * ```typescript
+	 * const fileTools = container.feature('fileTools')
+	 * await fileTools.writeFile({ path: 'notes/todo.md', content: '# Todo\n' })
+	 * JSON.parse(await fileTools.listDirectory({}))
+	 * // => { files: ['README.md', 'package.json', 'data.json'], directories: ['notes', 'src', 'config'] }
+	 * JSON.parse(await fileTools.listDirectory({ path: 'notes', recursive: true }))
+	 * // => { files: ['todo.md'], directories: [] }
+	 * ```
+	 */
 	async listDirectory(args: { path?: string; recursive?: boolean; include?: string; exclude?: string }): Promise<string> {
 		const dir = args.path || '.'
 		this.validatePath(dir)
@@ -277,6 +340,21 @@ export class FileTools extends Feature {
 		return JSON.stringify({ files: result.files, directories: result.directories })
 	}
 
+	/**
+	 * Search inside file contents for a regex pattern (ripgrep). At most `maxResults` matches (default 50).
+	 * Matched lines longer than 500 characters are cut.
+	 * @param args - Regex pattern, plus optional path, include / exclude globs, ignoreCase and maxResults
+	 * @returns JSON text of an array of `{ file, line, content }`. `file` is relative to the cwd, `line` is 1-based.
+	 *
+	 * @example
+	 * ```typescript
+	 * const fileTools = container.feature('fileTools')
+	 * await fileTools.writeFile({ path: 'notes/todo.md', content: '# Todo\n- fix brakes\n- order tires\n' })
+	 * const matches = JSON.parse(await fileTools.searchFiles({ pattern: 'tires', include: '*.md' }))
+	 * // => [{ file: 'notes/todo.md', line: 3, content: '- order tires' }]
+	 * // No match gives [] (it does not throw).
+	 * ```
+	 */
 	async searchFiles(args: { pattern: string; path?: string; include?: string; exclude?: string; ignoreCase?: boolean; maxResults?: number }): Promise<string> {
 		if (args.path) this.validatePath(args.path)
 		const results: GrepMatch[] = await this.grep.search({
@@ -295,6 +373,20 @@ export class FileTools extends Feature {
 		})))
 	}
 
+	/**
+	 * Find files by name. The pattern is a glob: one with no slash matches the file name at any depth
+	 * (`*.md` also finds `notes/todo.md`). Returns files only, never directories.
+	 * @param args - Glob pattern, plus optional start directory and exclude glob
+	 * @returns JSON text of an array of file paths, relative to `path`
+	 *
+	 * @example
+	 * ```typescript
+	 * const fileTools = container.feature('fileTools')
+	 * await fileTools.writeFile({ path: 'notes/todo.md', content: '# Todo\n' })
+	 * JSON.parse(await fileTools.findFiles({ pattern: '*.md' }))          // => ['README.md', 'notes/todo.md']
+	 * JSON.parse(await fileTools.findFiles({ pattern: 'notes/**\/*.md' })) // => ['notes/todo.md']
+	 * ```
+	 */
 	async findFiles(args: { pattern: string; path?: string; exclude?: string }): Promise<string> {
 		const dir = args.path || '.'
 		this.validatePath(dir)
@@ -308,6 +400,20 @@ export class FileTools extends Feature {
 		return JSON.stringify(result.files)
 	}
 
+	/**
+	 * Report whether a path exists and what it is. A missing path does not throw.
+	 * @param args - The path to check
+	 * @returns JSON text of `{ exists, isFile, isDirectory, size, modified }`, or `{ exists: false }`
+	 *
+	 * @example
+	 * ```typescript
+	 * const fileTools = container.feature('fileTools')
+	 * JSON.parse(await fileTools.fileInfo({ path: 'package.json' }))
+	 * // => { exists: true, isFile: true, isDirectory: false, size: 79, modified: '2026-01-15T09:30:00.000Z' }
+	 * JSON.parse(await fileTools.fileInfo({ path: 'missing.txt' }))
+	 * // => { exists: false }
+	 * ```
+	 */
 	async fileInfo(args: { path: string }): Promise<string> {
 		this.validatePath(args.path)
 		const exists = await this.fs.existsAsync(args.path)
@@ -323,12 +429,36 @@ export class FileTools extends Feature {
 		})
 	}
 
+	/**
+	 * Create a directory and any missing parents. No error if it already exists.
+	 * @param args - The directory path
+	 * @returns Confirmation text
+	 *
+	 * @example
+	 * ```typescript
+	 * const fileTools = container.feature('fileTools')
+	 * await fileTools.createDirectory({ path: 'notes/archive' }) // => 'Created notes/archive'
+	 * ```
+	 */
 	async createDirectory(args: { path: string }): Promise<string> {
 		this.validatePath(args.path)
 		await this.fs.ensureFolderAsync(args.path)
 		return `Created ${args.path}`
 	}
 
+	/**
+	 * Move or rename a file or directory. Parent directories of the destination are created.
+	 * @param args - Source path and destination path
+	 * @returns Confirmation text
+	 *
+	 * @example
+	 * ```typescript
+	 * const fileTools = container.feature('fileTools')
+	 * await fileTools.writeFile({ path: 'notes/todo.md', content: '# Todo\n' })
+	 * await fileTools.moveFile({ source: 'notes/todo.md', destination: 'notes/archive/todo.md' })
+	 * // => 'Moved notes/todo.md → notes/archive/todo.md'
+	 * ```
+	 */
 	async moveFile(args: { source: string; destination: string }): Promise<string> {
 		this.validatePath(args.source)
 		this.validatePath(args.destination)
@@ -336,6 +466,18 @@ export class FileTools extends Feature {
 		return `Moved ${args.source} → ${args.destination}`
 	}
 
+	/**
+	 * Copy a file or a whole directory. An existing destination file is overwritten.
+	 * @param args - Source path and destination path
+	 * @returns Confirmation text
+	 *
+	 * @example
+	 * ```typescript
+	 * const fileTools = container.feature('fileTools')
+	 * await fileTools.copyFile({ source: 'README.md', destination: 'notes/readme-copy.md' })
+	 * // => 'Copied README.md → notes/readme-copy.md'
+	 * ```
+	 */
 	async copyFile(args: { source: string; destination: string }): Promise<string> {
 		this.validatePath(args.source)
 		this.validatePath(args.destination)
@@ -343,6 +485,21 @@ export class FileTools extends Feature {
 		return `Copied ${args.source} → ${args.destination}`
 	}
 
+	/**
+	 * Delete one file. A directory is refused with an `Error:` string and nothing is removed.
+	 * A missing file is not an error.
+	 * @param args - The file path
+	 * @returns Confirmation text, or an `Error:` message for a directory
+	 *
+	 * @example
+	 * ```typescript
+	 * const fileTools = container.feature('fileTools')
+	 * await fileTools.writeFile({ path: 'notes/old.md', content: 'x' })
+	 * await fileTools.deleteFile({ path: 'notes/old.md' }) // => 'Deleted notes/old.md'
+	 * await fileTools.deleteFile({ path: 'notes' })
+	 * // => 'Error: "notes" is a directory. Use deleteFile only for files.'
+	 * ```
+	 */
 	async deleteFile(args: { path: string }): Promise<string> {
 		this.validatePath(args.path)
 		const isDir = await this.fs.isDirectoryAsync(args.path)

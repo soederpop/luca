@@ -184,6 +184,17 @@ export class SocketRepl<
 
   /**
    * Stop the socket REPL server and disconnect all clients.
+   *
+   * Returns this instance. Does nothing when the server is not started.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) starts a network server
+   * const socketRepl = container.feature('socketRepl', { enable: true })
+   * await socketRepl.start({ port: 8282 })
+   * await socketRepl.stop()
+   * socketRepl.state.get('started') // => false
+   * ```
    */
   async stop() {
     if (!this.isStarted || !this._wsServer) return this

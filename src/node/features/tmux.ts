@@ -590,6 +590,17 @@ export class Tmux extends Feature<TmuxState, TmuxOptions> {
 
   /**
    * Check whether a named session exists.
+   *
+   * Throws when tmux is not installed: check `tmux.available` first.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs tmux installed
+   * const tmux = container.feature('tmux', { enable: true })
+   * await tmux.hasSession('worker') // => false
+   * await tmux.createSession('worker')
+   * await tmux.hasSession('worker') // => true
+   * ```
    */
   async hasSession(name: string): Promise<boolean> {
     this._assertAvailable()
@@ -610,6 +621,19 @@ export class Tmux extends Feature<TmuxState, TmuxOptions> {
    * @param options.width - Pane width in columns (default: feature option or 220)
    * @param options.height - Pane height in rows (default: feature option or 50)
    * @param options.cwd - Working directory for the session
+   *
+   * The session is detached: it keeps running after your script ends, until you kill it.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs tmux installed
+   * const tmux = container.feature('tmux', { enable: true })
+   * const session = await tmux.createSession('worker', { command: 'sh', cwd: '/tmp', width: 100, height: 30 })
+   * await session.send('echo hello-from-tmux') // types the text and presses Enter
+   * const screen = await session.capture()      // the visible pane text, as one string
+   * // screen ends with: 'sh-3.2$ echo hello-from-tmux\nhello-from-tmux\nsh-3.2$'
+   * await session.kill()
+   * ```
    */
   async createSession(
     name: string,
@@ -694,6 +718,17 @@ export class Tmux extends Feature<TmuxState, TmuxOptions> {
 
   /**
    * Kill a named session by name.
+   *
+   * Returns nothing, and does not throw when no session has that name.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs tmux installed
+   * const tmux = container.feature('tmux', { enable: true })
+   * await tmux.createSession('worker')
+   * await tmux.killSession('worker')
+   * await tmux.hasSession('worker') // => false
+   * ```
    */
   async killSession(name: string): Promise<void> {
     await this.run(['kill-session', '-t', name])

@@ -339,6 +339,14 @@ export class HermesAgent extends Feature<HermesAgentState, HermesAgentOptions> {
    * (model, provider, yolo, safeMode, ignoreRules, maxTurns, acceptHooks).
    *
    * @returns {Promise<void>}
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs the hermes CLI
+   * const hermes = container.feature('hermesAgent')
+   * await hermes.run('Summarize the README in this folder')
+   * await hermes.restartAdapter()   // stops the `hermes acp` process and starts a new one
+   * ```
    */
   async restartAdapter(): Promise<void> {
     await this.stopAdapter()
@@ -707,6 +715,15 @@ export class HermesAgent extends Feature<HermesAgentState, HermesAgentOptions> {
    *
    * @param {string} sessionId - The local session ID to abort
    * @returns {void}
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs the hermes CLI
+   * const sessionId = await hermes.start('Do something long')
+   * hermes.abort(sessionId)   // returns at once; the session settles a moment later
+   * const session = await hermes.waitForSession(sessionId)
+   * console.log(session.status, session.stopReason, session.error)
+   * ```
    */
   abort(sessionId: string): void {
     const session = this.state.current.sessions[sessionId]
@@ -741,6 +758,15 @@ export class HermesAgent extends Feature<HermesAgentState, HermesAgentOptions> {
    *
    * @param {string} sessionId - The session ID to look up
    * @returns {HermesSession | undefined} The session object, or undefined if not found
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a session from run() or start()
+   * const session = hermes.getSession(sessionId)
+   * // => { id, acpSessionId?, status: 'running' | 'completed' | 'error', prompt, result?, stopReason?,
+   * //      error?, turns, messages: [...], toolCalls: [...], usage? }
+   * // `id` is the local id for getSession/abort/usage. `acpSessionId` is the one for resumeSessionId.
+   * ```
    */
   getSession(sessionId: string): HermesSession | undefined {
     return this.state.current.sessions[sessionId]
@@ -753,6 +779,16 @@ export class HermesAgent extends Feature<HermesAgentState, HermesAgentOptions> {
    * @param {string} sessionId - The session ID to wait for
    * @returns {Promise<HermesSession>} The completed or errored session
    * @throws {Error} If the session ID is not found
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs the hermes CLI
+   * const sessionId = await hermes.start('List the files in this folder')
+   * const session = await hermes.waitForSession(sessionId)
+   * if (session.status === 'completed') console.log(session.result)
+   * else console.error(session.error)   // a failed session resolves, it does not reject
+   * await hermes.stopAdapter()          // or a short script does not exit
+   * ```
    */
   async waitForSession(sessionId: string): Promise<HermesSession> {
     const session = this.state.current.sessions[sessionId]

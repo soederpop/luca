@@ -244,6 +244,7 @@ export class ZeroshotClassifier extends Feature<ZeroshotClassifierState, Zerosho
 	 *
 	 * @example
 	 * ```typescript
+	 * // (no-run) needs a local model (about 2.5GB) or a remote endpoint
 	 * const probabilities = await classifier.run('this app crashes on launch')
 	 * // { refund_request: 0.04, bug_report: 0.95, other: 0.01 }
 	 * ```
@@ -260,6 +261,7 @@ export class ZeroshotClassifier extends Feature<ZeroshotClassifierState, Zerosho
 	 *
 	 * @example
 	 * ```typescript
+	 * // (no-run) needs a local model (about 2.5GB) or a remote endpoint
 	 * const { label, probability } = await classifier.classify('where is my refund??')
 	 * ```
 	 */

@@ -151,10 +151,21 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	}
 
 	/**
-	 * Save a conversation. Creates or overwrites by ID.
+	 * Save a conversation. Creates or overwrites by ID. The whole record is written,
+	 * messages included, so load the current record first. `updatedAt` and
+	 * `messageCount` are set for you.
 	 *
 	 * @param {ConversationRecord} record - The full conversation record to persist
 	 * @returns {Promise<void>}
+	 *
+	 * @example
+	 * ```typescript
+	 * const record = await history.load(id)
+	 * if (record) {
+	 *   record.title = 'Fixing a flat'
+	 *   await history.save(record)
+	 * }
+	 * ```
 	 */
 	async save(record: ConversationRecord): Promise<void> {
 		record.updatedAt = new Date().toISOString()
@@ -177,9 +188,28 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 
 	/**
 	 * Create a new conversation from messages, returning the saved record.
+	 * Pass a `title`. Without one, a title is requested from the OpenAI client
+	 * (a network call) and falls back to the first 60 characters of the first user message.
 	 *
 	 * @param {object} opts - Creation options including messages, optional title, model, tags, thread, and metadata
 	 * @returns {Promise<ConversationRecord>} The newly created and persisted conversation record
+	 *
+	 * @example
+	 * ```typescript
+	 * const history = container.feature('conversationHistory', { namespace: 'shop-demo' })
+	 * const record = await history.create({
+	 *   title: 'Flat tire question',
+	 *   thread: 'support:2026-01-05',
+	 *   tags: ['support'],
+	 *   messages: [
+	 *     { role: 'user', content: 'How do I fix a flat tire?' },
+	 *     { role: 'assistant', content: 'Remove the wheel first.' },
+	 *   ],
+	 * })
+	 * // => { id: '<uuid>', title: 'Flat tire question', model: 'unknown', messages: [...], tags: ['support'],
+	 * //      thread: 'support:2026-01-05', createdAt: '<ISO>', updatedAt: '<ISO>', messageCount: 2, metadata: {} }
+	 * // Defaults: model 'unknown', thread 'default', tags [], metadata {}
+	 * ```
 	 */
 	async create(opts: {
 		id?: string
@@ -218,6 +248,12 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 *
 	 * @param {string} id - The conversation ID
 	 * @returns {Promise<ConversationRecord | null>} The full record, or null if not found
+	 *
+	 * @example
+	 * ```typescript
+	 * const record = await history.load(id)   // null for an unknown id, it does not throw
+	 * if (record) console.log(record.title, record.messages.length)
+	 * ```
 	 */
 	async load(id: string): Promise<ConversationRecord | null> {
 		const exists = await this.diskCache.has(this.buildCacheKey(id))
@@ -230,6 +266,12 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 *
 	 * @param {string} id - The conversation ID
 	 * @returns {Promise<ConversationMeta | null>} The lightweight metadata record, or null if not found
+	 *
+	 * @example
+	 * ```typescript
+	 * const meta = await history.getMeta(id)
+	 * // => { id, title, model, tags, thread, createdAt, updatedAt, messageCount, metadata } or null
+	 * ```
 	 */
 	async getMeta(id: string): Promise<ConversationMeta | null> {
 		const exists = await this.diskCache.has(this.metaKey(id))
@@ -243,6 +285,12 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 * @param {string} id - The conversation ID to append to
 	 * @param {Message[]} messages - The messages to append
 	 * @returns {Promise<ConversationRecord | null>} The updated record, or null if the conversation was not found
+	 *
+	 * @example
+	 * ```typescript
+	 * const updated = await history.append(id, [{ role: 'user', content: 'Thanks!' }])
+	 * updated?.messageCount   // 3, or undefined when the id is unknown
+	 * ```
 	 */
 	async append(id: string, messages: Message[]): Promise<ConversationRecord | null> {
 		const record = await this.load(id)
@@ -258,6 +306,12 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 *
 	 * @param {string} id - The conversation ID to delete
 	 * @returns {Promise<boolean>} True if the conversation existed and was deleted
+	 *
+	 * @example
+	 * ```typescript
+	 * await history.delete(id)   // true
+	 * await history.delete(id)   // false: already gone
+	 * ```
 	 */
 	async delete(id: string): Promise<boolean> {
 		const exists = await this.diskCache.has(this.buildCacheKey(id))
@@ -277,6 +331,15 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 *
 	 * @param {SearchOptions} [options] - Optional filters for tag, thread, model, date range, and text query
 	 * @returns {Promise<ConversationMeta[]>} Filtered and sorted metadata records (newest first)
+	 *
+	 * @example
+	 * ```typescript
+	 * const metas = await history.list()
+	 * // => [{ id, title: 'Fixing a flat', model: 'gpt-5.4-mini', tags: ['tires'], thread: 'support:2026-01-05',
+	 * //       createdAt: '<ISO>', updatedAt: '<ISO>', messageCount: 3, metadata: { customer: 'hello@example.com' } }]
+	 * const recent = await history.list({ thread: 'support:2026-01-05', limit: 10 })
+	 * // No `messages` field here. Call history.load(meta.id) to get them.
+	 * ```
 	 */
 	async list(options?: SearchOptions): Promise<ConversationMeta[]> {
 		const ids = await this.getIndex()
@@ -296,6 +359,15 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 *
 	 * @param {SearchOptions} options - Search and filter criteria
 	 * @returns {Promise<ConversationMeta[]>} Matching metadata records (newest first)
+	 *
+	 * @example
+	 * ```typescript
+	 * // `query` is a case-insensitive substring match on title, tags, thread and metadata.
+	 * // It does NOT search the message text.
+	 * const byText = await history.search({ query: 'flat', limit: 5 })
+	 * const byTag = await history.search({ tag: 'tires', after: '2026-01-01' })
+	 * const both = await history.search({ tags: ['tires', 'support'] })   // must have every tag
+	 * ```
 	 */
 	async search(options: SearchOptions): Promise<ConversationMeta[]> {
 		return this.list(options)
@@ -305,6 +377,11 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 * Get all unique tags across all conversations.
 	 *
 	 * @returns {Promise<string[]>} Sorted array of unique tag strings
+	 *
+	 * @example
+	 * ```typescript
+	 * await history.allTags()   // ['support', 'tires']
+	 * ```
 	 */
 	async allTags(): Promise<string[]> {
 		const metas = await this.list()
@@ -321,6 +398,11 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 * Get all unique threads across all conversations.
 	 *
 	 * @returns {Promise<string[]>} Sorted array of unique thread identifiers
+	 *
+	 * @example
+	 * ```typescript
+	 * await history.allThreads()   // ['support:2026-01-05']
+	 * ```
 	 */
 	async allThreads(): Promise<string[]> {
 		const metas = await this.list()
@@ -337,6 +419,12 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 * @param {string} id - The conversation ID
 	 * @param {...string} tags - One or more tags to add
 	 * @returns {Promise<boolean>} True if the conversation was found and updated
+	 *
+	 * @example
+	 * ```typescript
+	 * await history.tag(id, 'tires', 'support')   // true. Tags are separate arguments, not an array.
+	 * await history.tag('unknown-id', 'tires')    // false
+	 * ```
 	 */
 	async tag(id: string, ...tags: string[]): Promise<boolean> {
 		const record = await this.load(id)
@@ -356,6 +444,11 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 * @param {string} id - The conversation ID
 	 * @param {...string} tags - One or more tags to remove
 	 * @returns {Promise<boolean>} True if the conversation was found and updated
+	 *
+	 * @example
+	 * ```typescript
+	 * await history.untag(id, 'support')   // true, also when the tag was not on the record
+	 * ```
 	 */
 	async untag(id: string, ...tags: string[]): Promise<boolean> {
 		const record = await this.load(id)
@@ -374,6 +467,12 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 * @param {string} id - The conversation ID
 	 * @param {object} updates - Partial updates for title, tags, thread, and/or metadata
 	 * @returns {Promise<boolean>} True if the conversation was found and updated
+	 *
+	 * @example
+	 * ```typescript
+	 * // `metadata` is merged into the stored metadata. `tags` replaces the whole list.
+	 * await history.updateMeta(id, { title: 'Fixing a flat', metadata: { customer: 'hello@example.com' } })   // true
+	 * ```
 	 */
 	async updateMeta(id: string, updates: Partial<Pick<ConversationRecord, 'title' | 'tags' | 'thread' | 'metadata'>>): Promise<boolean> {
 		const record = await this.load(id)
@@ -393,6 +492,13 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 *
 	 * @param {string} thread - The exact thread ID to match
 	 * @returns {Promise<ConversationRecord | null>} The full record with messages, or null if none found
+	 *
+	 * @example
+	 * ```typescript
+	 * const record = await history.findByThread('support:2026-01-05')   // exact match only
+	 * record?.messages.length                  // 3
+	 * await history.findByThread('support:')   // null: a prefix does not match, use findByThreadPrefix
+	 * ```
 	 */
 	async findByThread(thread: string): Promise<ConversationRecord | null> {
 		const metas = await this.list({ thread })
@@ -405,6 +511,13 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 *
 	 * @param {string} prefix - The thread prefix to match
 	 * @returns {Promise<ConversationMeta[]>} Matching metadata records (newest first)
+	 *
+	 * @example
+	 * ```typescript
+	 * const metas = await history.findByThreadPrefix('support:')
+	 * metas.map(m => m.thread)   // ['support:2026-01-05']
+	 * // Metadata only. Load the messages with history.load(metas[0].id).
+	 * ```
 	 */
 	async findByThreadPrefix(prefix: string): Promise<ConversationMeta[]> {
 		const all = await this.list()
@@ -416,6 +529,11 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 *
 	 * @param {string} thread - The exact thread ID
 	 * @returns {Promise<number>} Number of conversations deleted
+	 *
+	 * @example
+	 * ```typescript
+	 * await history.deleteThread('support:2026-01-05')   // 1
+	 * ```
 	 */
 	async deleteThread(thread: string): Promise<number> {
 		const metas = await this.list({ thread })
@@ -431,6 +549,11 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 *
 	 * @param {string} prefix - The thread prefix to match
 	 * @returns {Promise<number>} Number of conversations deleted
+	 *
+	 * @example
+	 * ```typescript
+	 * await history.deleteByThreadPrefix('support:')   // the number deleted, 0 when nothing matched
+	 * ```
 	 */
 	async deleteByThreadPrefix(prefix: string): Promise<number> {
 		const metas = await this.findByThreadPrefix(prefix)
@@ -557,11 +680,21 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	 * Generate a concise summary of a stored conversation using the LLM.
 	 * The summary is stored in `metadata.summary` and returned.
 	 * No tool calls are made — this is a single completion request.
+	 * It always goes through the `openai` client, not the default model provider,
+	 * and uses the record's own `model` unless you pass one.
 	 *
 	 * @param {string} id - The conversation ID to summarize
 	 * @param {object} [options] - Optional settings
 	 * @param {string} [options.model] - Override the model used for summarization
 	 * @returns {Promise<string | null>} The generated summary, or null if conversation not found
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs OPENAI_API_KEY
+	 * const summary = await history.summarize(id, { model: 'gpt-4o-mini' })   // a string, or null for an unknown id
+	 * const meta = await history.getMeta(id)
+	 * meta?.metadata.summary   // the same text
+	 * ```
 	 */
 	async summarize(id: string, options?: { model?: string }): Promise<string | null> {
 		const record = await this.load(id)
@@ -593,12 +726,20 @@ export class ConversationHistory extends Feature<ConversationHistoryState, Conve
 	/**
 	 * Generate a short, descriptive title for a stored conversation using the LLM.
 	 * The title is stored both as the record's `title` field and in `metadata.generatedTitle`,
-	 * then returned. No tool calls are made.
+	 * then returned. No tool calls are made. It always goes through the `openai` client,
+	 * not the default model provider.
 	 *
 	 * @param {string} id - The conversation ID to generate a title for
 	 * @param {object} [options] - Optional settings
 	 * @param {string} [options.model] - Override the model used for title generation
 	 * @returns {Promise<string | null>} The generated title, or null if conversation not found
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs OPENAI_API_KEY
+	 * const title = await history.generateTitle(id, { model: 'gpt-4o-mini' })
+	 * // title is now also record.title and record.metadata.generatedTitle
+	 * ```
 	 */
 	async generateTitle(id: string, options?: { model?: string }): Promise<string | null> {
 		const record = await this.load(id)

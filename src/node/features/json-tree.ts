@@ -35,21 +35,6 @@ export type JsonTreeState = z.infer<typeof JsonTreeStateSchema>
  * clean view of your loaded data — it filters out the internal `enabled` state
  * property, so you only ever see JSON you loaded, never framework bookkeeping.
  *
- * **Usage Example:**
- * ```typescript
- * // On-demand: enable it explicitly first.
- * const jsonTree = container.feature('jsonTree', { enable: true });
- * console.log(jsonTree.state.enabled);       // true
- * console.log(jsonTree.tree);                 // {} — empty until loaded
- * console.log('enabled' in jsonTree.tree);    // false — getter is clean
- *
- * // Scan a directory of JSON files. Paths become camelCased property paths:
- * //   data/users/profiles.json  -> tree.appData.users.profiles
- * //   data/user-profiles.json   -> tree.appData.userProfiles
- * await jsonTree.loadTree('data', 'appData');
- * const userData = jsonTree.tree.appData.users.profiles;
- * ```
- *
  * **Directory Structure Example:**
  * ```
  * data/
@@ -58,6 +43,26 @@ export type JsonTreeState = z.infer<typeof JsonTreeStateSchema>
  *     settings.json    -> tree.data.users.settings
  *   config/
  *     app-config.json  -> tree.data.config.appConfig
+ * ```
+ *
+ * @example
+ * ```typescript
+ * const fs = container.feature('fs')
+ * fs.ensureFile('data/users/profiles.json', '[{ "name": "Ada" }]')
+ * fs.ensureFile('data/shop-hours.json', '{ "open": true }')
+ *
+ * // On-demand: enable it explicitly first.
+ * const jsonTree = container.feature('jsonTree', { enable: true })
+ * jsonTree.tree // => {} (empty until loaded)
+ *
+ * // loadTree(folder, key): each file becomes a camelCased property path under `key`.
+ * // It returns the whole tree, the same object as jsonTree.tree.
+ * const tree = await jsonTree.loadTree('data', 'appData')
+ * // => { appData: { shopHours: { open: true }, users: { profiles: [{ name: 'Ada' }] } } }
+ * jsonTree.tree.appData.users.profiles[0].name // => 'Ada'
+ *
+ * // Without a key, the first segment of the folder path is used: tree.data
+ * await jsonTree.loadTree('data')
  * ```
  * 
  * @template T - The state type, defaults to JsonTreeState
@@ -213,18 +218,23 @@ export class JsonTree<T extends JsonTreeState = JsonTreeState> extends Feature<T
    * 
    * @example
    * ```typescript
+   * const fs = container.feature('fs')
+   * fs.ensureFile('data/users.json', '[{ "name": "Ada" }]')
+   * fs.ensureFile('settings/database.json', '{ "host": "localhost" }')
+   *
    * await jsonTree.loadTree('data');
-   * await jsonTree.loadTree('config', 'appConfig');
-   * 
+   * await jsonTree.loadTree('settings', 'appConfig');
+   *
    * const allTrees = jsonTree.tree;
-   * // Returns: { 
-   * //   data: { users: { ... }, products: { ... } },
-   * //   appConfig: { database: { ... }, api: { ... } }
+   * // Returns: {
+   * //   data: { users: [{ name: 'Ada' }] },
+   * //   appConfig: { database: { host: 'localhost' } }
    * // }
-   * 
+   *
    * // Access specific trees
    * const userData = jsonTree.tree.data.users;
    * const dbConfig = jsonTree.tree.appConfig.database;
+   * console.log(allTrees)
    * ```
    */
   get tree() {

@@ -396,9 +396,20 @@ export const InternetMailEventsSchema = FeatureEventsSchema.extend({
  *
  * @example
  * ```typescript
- * const mail = container.feature('internetMail')
- * const report = await mail.verify()
+ * // (no-run) needs a mailbox and an app-specific password
+ * const mail = container.feature('internetMail', {
+ *   provider: 'gmail',                    // icloud, gmail, fastmail, outlook, yahoo
+ *   address: 'hello@example.com',
+ *   passwordEnv: 'MAIL_APP_PASSWORD',     // the NAME of the env variable, not the password
+ *   trustedSenders: ['owner@example.com'],
+ * })
+ * const report = await mail.verify()      // { ok, config, secret, imap, smtp }
+ * if (!report.ok) throw new Error(JSON.stringify(report))
+ *
  * const recent = await mail.checkInbox({ limit: 5 })
+ * // [{ id: 'imap:INBOX:1700000000:42', uid: 42, from: 'owner@example.com', subject: 'Invoice', ... }]
+ * const full = await mail.readMessage(recent[0].id)
+ * console.log(full.subject, full.text)
  * const hits = await mail.searchMessages({ from: 'example.com', text: 'invoice' })
  * ```
  *
@@ -434,6 +445,25 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
    * what `verify()` reports on); `requireConfig()` enforces the required
    * fields at the point of use. The password is deliberately absent from the
    * result — it is read only inside {@link readPassword}.
+   *
+   * @example
+   * ```typescript
+   * const mail = container.feature('internetMail', {
+   *   provider: 'icloud',
+   *   address: 'hello@example.com',
+   *   passwordEnv: 'MAIL_APP_PASSWORD',
+   *   trustedSenders: ['Owner@Example.com'],
+   * })
+   * const config = mail.resolveConfig()
+   * // { provider: 'icloud', address: 'hello@example.com',
+   * //   imapUsername: 'hello', smtpUsername: 'hello@example.com',
+   * //   passwordEnv: 'MAIL_APP_PASSWORD', mailbox: 'INBOX', pollIntervalMs: 45000,
+   * //   maxMessageBytes: 5242880, attachmentDir: '.luca/mail-attachments',
+   * //   markAsRead: false, outboundEnabled: false,
+   * //   trustedSenders: ['owner@example.com'], approvedRecipients: [],
+   * //   imap: { host: 'imap.mail.me.com', port: 993, secure: true },
+   * //   smtp: { host: 'smtp.mail.me.com', port: 587, secure: false, requireTLS: true } }
+   * ```
    */
   resolveConfig(): ResolvedMailConfig {
     const opts = this.options as Record<string, any>
@@ -567,7 +597,18 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
     return this.container.store(name, { initial: { cursor: null }, scope: opts.cursorScope || 'project' })
   }
 
-  /** The persisted cursor, or null before the first baseline. */
+  /**
+   * The persisted cursor, or null before the first baseline.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) the cursor exists only after poll() has reached the mailbox
+   * await mail.readCursor() // null before the first poll
+   * await mail.poll()
+   * await mail.readCursor()
+   * // { account: 'hello@example.com', mailbox: 'INBOX', uidValidity: '1700000000', lastUid: 42 }
+   * ```
+   */
   async readCursor(): Promise<MailCursor | null> {
     const state = await this.cursorStore.read().catch(() => null)
     const cursor = state?.cursor
@@ -587,7 +628,25 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
 
   /**
    * Check the configuration, secret, IMAP login, and SMTP login independently.
-   * Never throws — every failure becomes a structured verdict.
+   * Never throws: every failure becomes a structured verdict. The checks run
+   * in order and stop at the first failed `config` or `secret`, so `imap` and
+   * `smtp` then read 'not attempted'.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) the imap and smtp checks log in to the mail server
+   * const report = await mail.verify()
+   * // { ok: true,
+   * //   config: { ok: true, detail: 'icloud hello@example.com (INBOX)' },
+   * //   secret: { ok: true, detail: 'MAIL_APP_PASSWORD is set' },
+   * //   imap:   { ok: true, detail: 'imap.mail.me.com:993 login ok as hello' },
+   * //   smtp:   { ok: true, detail: 'smtp.mail.me.com:587 login ok as hello@example.com' } }
+   *
+   * // With the env variable missing:
+   * // { ok: false, config: { ok: true, ... },
+   * //   secret: { ok: false, detail: 'internetMail: the MAIL_APP_PASSWORD environment variable is not set. ...' },
+   * //   imap: { ok: false, detail: 'not attempted' }, smtp: { ok: false, detail: 'not attempted' } }
+   * ```
    */
   async verify(): Promise<MailVerification> {
     const result: MailVerification = {
@@ -645,7 +704,25 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
     return result
   }
 
-  /** Validate config, then poll immediately and on the configured interval. */
+  /**
+   * Validate config, then poll immediately and on the configured interval.
+   * Register the `message` listener before you call it. Throws when the address,
+   * the password or `trustedSenders` is missing. The first poll only sets the
+   * baseline: mail already in the mailbox is never emitted, only mail that
+   * arrives after it.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a mailbox and an app-specific password
+   * mail.on('message', (msg) => {
+   *   // msg is a StandardMailMessage, see readMessage() for the fields
+   *   console.log(msg.from, msg.subject, msg.validation.trustScore)
+   * })
+   * mail.on('poll:error', (err) => console.error(err.stage, err.message))
+   * await mail.start()
+   * console.log(mail.isStarted) // true
+   * ```
+   */
   async start(): Promise<this> {
     if (this.isStarted) return this
 
@@ -664,7 +741,17 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
     return this
   }
 
-  /** Clear the interval, wait for an active poll, close SMTP. Cursor stays. */
+  /**
+   * Clear the interval, wait for an active poll, close SMTP. Cursor stays, so
+   * the next `start()` resumes after the last delivered message.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a mailbox and an app-specific password
+   * await mail.stop()
+   * console.log(mail.isStarted) // false
+   * ```
+   */
   async stop(): Promise<this> {
     if (this._pollTimer) {
       clearInterval(this._pollTimer)
@@ -685,6 +772,21 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
   /**
    * One poll pass: baseline or advance the UID cursor, emit each new trusted
    * message once. Overlapping calls coalesce onto the in-flight pass.
+   *
+   * Messages arrive through the `message` event, not in the return value. The
+   * first call for a mailbox only records the newest UID (`baselined: true`)
+   * and emits nothing. Mail from an address that is not in `trustedSenders` is
+   * counted in `skippedUntrusted` and never emitted. To read existing mail use
+   * `checkInbox()` or `searchMessages()`.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a mailbox and an app-specific password
+   * mail.on('message', (msg) => console.log(msg.id, msg.subject))
+   * const result = await mail.poll()
+   * // { polled: true, baselined: false, emitted: 1, skippedUntrusted: 3,
+   * //   skippedOversized: 0, quarantined: 0, lastUid: 46 }
+   * ```
    */
   async poll(): Promise<MailPollResult> {
     if (this._activePoll) return this._activePoll
@@ -909,7 +1011,24 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
     }
   }
 
-  /** The most recent messages in the configured mailbox, metadata only. */
+  /**
+   * The most recent messages in the configured mailbox, metadata only, newest
+   * first. No body text: pass an `id` to `readMessage()` for that. It does not
+   * filter by `trustedSenders`, so treat every row as untrusted input.
+   *
+   * @param options.limit Maximum number of messages (default 10)
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a mailbox and an app-specific password
+   * const recent = await mail.checkInbox({ limit: 5 })
+   * // [{ id: 'imap:INBOX:1700000000:46', uid: 46, uidValidity: '1700000000',
+   * //    from: 'owner@example.com', to: ['hello@example.com'],
+   * //    subject: 'Tune-up booking', date: '2025-01-15T09:00:00.000Z',
+   * //    size: 20480, seen: false }, ...]
+   * const unread = recent.filter(m => !m.seen)
+   * ```
+   */
   async checkInbox(options: { limit?: number } = {}): Promise<MailSummary[]> {
     const config = this.requireConfig()
     const limit = options.limit ?? 10
@@ -926,7 +1045,31 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
     })
   }
 
-  /** Read one full message by opaque id. Never alters unread state. */
+  /**
+   * Read one full message by opaque id. Never alters unread state.
+   *
+   * The id is the `id` field from `checkInbox()`, `searchMessages()` or a
+   * `message` event (`imap:<mailbox>:<uidValidity>:<uid>`), not the bare uid.
+   * `from`, `to` and `cc` are lowercase addresses with no display name.
+   * `attachments` is metadata only; use `downloadAttachments()` for the files.
+   * Throws when the message is larger than `maxMessageBytes`.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a mailbox and an app-specific password
+   * const [newest] = await mail.checkInbox({ limit: 1 })
+   * const msg = await mail.readMessage(newest.id)
+   * // { id: 'imap:INBOX:1700000000:46', uid: 46, uidValidity: '1700000000',
+   * //   rfcMessageId: '<abc123@example.com>', inReplyTo: undefined, references: [],
+   * //   from: 'owner@example.com', to: ['hello@example.com'], cc: [],
+   * //   subject: 'Tune-up booking', text: 'Can I bring the bike on Friday?',
+   * //   html: '<p>Can I bring the bike on Friday?</p>', date: '2025-01-15T09:00:00.000Z',
+   * //   authenticationResults: 'mx.example.com; spf=pass ...',
+   * //   attachments: [{ filename: 'photo.jpg', contentType: 'image/jpeg', size: 51200 }],
+   * //   validation: { auth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', raw: '...' },
+   * //                 flags: [], trustScore: 100 } }
+   * ```
+   */
   async readMessage(id: string): Promise<StandardMailMessage> {
     const config = this.requireConfig()
     const { mailbox, uid } = this.parseMessageId(id)
@@ -1013,6 +1156,25 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
    * Interrogate the full archive with IMAP SEARCH. Independent of the poll
    * cursor — never advances `lastUid`, never alters unread state. A `from`/`to`
    * value without an `@` is treated as a bare domain and matched as `@domain`.
+   *
+   * All criteria must match (AND). `text` searches the body. `since` and
+   * `before` are date strings; IMAP compares the day only, not the time.
+   * An empty query throws. Results are newest first, metadata only, with the
+   * same fields as `checkInbox()`.
+   *
+   * @param options.limit Maximum number of messages (default 25)
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a mailbox and an app-specific password
+   * const hits = await mail.searchMessages(
+   *   { from: 'example.com', subject: 'invoice', since: '2025-01-01' },
+   *   { limit: 10 },
+   * )
+   * // [{ id: 'imap:INBOX:1700000000:40', uid: 40, uidValidity: '1700000000',
+   * //    from: 'billing@example.com', to: ['hello@example.com'],
+   * //    subject: 'Invoice 1042', date: '2025-01-10T14:30:00.000Z', size: 34816, seen: true }]
+   * ```
    */
   async searchMessages(query: MailSearchQuery, options: { limit?: number } = {}): Promise<MailSummary[]> {
     const config = this.requireConfig()
@@ -1077,6 +1239,25 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
    * `approvedRecipients` or `trustedSenders`, or `approvedRecipients`
    * contains "*".
    */
+  /**
+   * Whether outbound mail may go to this address. The allowlist is
+   * `approvedRecipients` plus `trustedSenders`, compared in lowercase. It does
+   * not check `outboundEnabled`. Throws when the feature has no address or password setting.
+   *
+   * @example
+   * ```typescript
+   * const mail = container.feature('internetMail', {
+   *   provider: 'icloud',
+   *   address: 'hello@example.com',
+   *   passwordEnv: 'MAIL_APP_PASSWORD',
+   *   trustedSenders: ['owner@example.com'],
+   *   approvedRecipients: ['shop@example.com'],
+   * })
+   * mail.isApprovedRecipient('SHOP@example.com')   // true
+   * mail.isApprovedRecipient('owner@example.com')  // true (a trusted sender)
+   * mail.isApprovedRecipient('other@example.com')  // false
+   * ```
+   */
   isApprovedRecipient(address: string): boolean {
     return this.recipientApproved(this.requireConfig(), address)
   }
@@ -1113,7 +1294,33 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
     return { messageId: String(info?.messageId || ''), accepted, rejected }
   }
 
-  /** Send a new message. Requires `outboundEnabled` and approved recipients. */
+  /**
+   * Send a new message. Requires `outboundEnabled` and approved recipients.
+   *
+   * Throws before any network call when `outboundEnabled` is not true, or when
+   * a `to` or `cc` address is not in `approvedRecipients` or `trustedSenders`.
+   * Also throws when the SMTP server rejects a recipient. The From is always
+   * the configured `address`. There is no `bcc` and no attachment input.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) sends real mail
+   * const mail = container.feature('internetMail', {
+   *   provider: 'gmail',
+   *   address: 'hello@example.com',
+   *   passwordEnv: 'MAIL_APP_PASSWORD',
+   *   outboundEnabled: true,
+   *   approvedRecipients: ['owner@example.com'],
+   * })
+   * const sent = await mail.sendMessage({
+   *   to: 'owner@example.com',            // a string, a comma-separated string, or an array
+   *   subject: 'Daily report',
+   *   text: 'Three bikes sold today.',
+   *   html: '<p>Three bikes sold today.</p>', // optional
+   * })
+   * // { messageId: '<def456@example.com>', accepted: ['owner@example.com'], rejected: [] }
+   * ```
+   */
   async sendMessage(input: MailSendInput): Promise<MailSendResult> {
     const config = this.requireConfig()
     this.assertOutboundEnabled(config)
@@ -1140,7 +1347,21 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
     }
   }
 
-  /** Threaded reply to the original sender only. */
+  /**
+   * Threaded reply to the original sender only. The subject (`Re: ...`) and
+   * the threading headers come from the original message; you give only the
+   * id and the body. The sender must be on the allowlist and `outboundEnabled`
+   * must be true, or it throws.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) sends real mail
+   * mail.on('message', async (msg) => {
+   *   const sent = await mail.replyToMessage({ id: msg.id, text: 'Friday at 10 works.' })
+   *   // { messageId: '<ghi789@example.com>', accepted: ['owner@example.com'], rejected: [] }
+   * })
+   * ```
+   */
   async replyToMessage(input: MailReplyInput): Promise<MailSendResult> {
     const config = this.requireConfig()
     this.assertOutboundEnabled(config)
@@ -1159,6 +1380,16 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
   /**
    * Threaded reply to the full To/Cc set, minus anyone not on the allowlist.
    * Fails rather than sending to nobody when filtering empties the set.
+   * `withheld` lists the participants who were left out. Every recipient goes
+   * in To; the original Cc split is not kept.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) sends real mail
+   * const sent = await mail.replyAllToMessage({ id: msg.id, text: 'Booked for Friday.' })
+   * // { messageId: '<jkl012@example.com>', accepted: ['owner@example.com'],
+   * //   rejected: [], withheld: ['stranger@example.org'] }
+   * ```
    */
   async replyAllToMessage(input: MailReplyInput): Promise<MailSendResult & { withheld: string[] }> {
     const config = this.requireConfig()

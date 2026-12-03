@@ -126,6 +126,11 @@ export class TTS extends Feature<TTSState, TTSOptions> {
    * be a clear recording of the voice you want to clone. Defaults: voice
    * `'lucy'`, format `'wav'`. Throws if no RunPod API key is configured.
    *
+   * The result is a file path, not audio bytes, and nothing is played. Read
+   * the file to get the bytes. There is no mp3 output: the formats are `wav`,
+   * `flac` and `ogg`. Every call makes a new file, a repeat of the same text
+   * is not served from the folder.
+   *
    * @param text - The text to synthesize into speech
    * @param options - Override voice, format, or provide a voiceUrl for cloning
    * @returns Absolute path to the generated audio file
@@ -134,8 +139,10 @@ export class TTS extends Feature<TTSState, TTSOptions> {
    * ```typescript
    * // (no-run) requires RUNPOD_API_KEY and calls the RunPod API
    * // Use a preset voice
+   * const tts = container.feature('tts')
    * const path = await tts.synthesize('Good morning!', { voice: 'ethan' })
-   * console.log('Audio saved to:', path)
+   * // "/Users/you/.luca/tts-cache/1a2b3c4d-1796260136181.wav"
+   * const bytes = await container.feature('fs').readFileAsync(path, null)
    *
    * // Clone a voice from a reference audio URL
    * const clonedPath = await tts.synthesize('Hello world', {

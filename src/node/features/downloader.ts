@@ -14,6 +14,10 @@ import { FeatureStateSchema, FeatureOptionsSchema } from '../../schemas/base.js'
  * is resolved relative to the container's working directory. The resolved absolute
  * path is returned.
  *
+ * None of the methods create the target folder. A missing folder fails with
+ * `ENOENT: no such file or directory`. Create it first with
+ * `container.fs.ensureFolder('downloads')`.
+ *
  * @example
  * ```typescript
  * // (no-run) fetches from the network
@@ -64,6 +68,10 @@ export class Downloader extends Feature {
    * @example
    * ```typescript
    * // (no-run) fetches from the network
+   * // The target folders must exist: download does not create them
+   * container.fs.ensureFolder('images')
+   * container.fs.ensureFolder('documents')
+   *
    * // Download an image file
    * const imagePath = await downloader.download(
    *   'https://example.com/photo.jpg',
@@ -145,6 +153,10 @@ export class Downloader extends Feature {
    * never gets saved as your file), and an empty response body also throws.
    * The target path is resolved relative to the container's working directory.
    *
+   * The parent folder of `targetPath` is NOT created for you. When it does not
+   * exist the write fails with `ENOENT: no such file or directory`, after the
+   * download has finished. Call `container.fs.ensureFolder(dir)` first.
+   *
    * @param {string} url - The URL to download the file from. Must be a valid HTTP/HTTPS URL.
    * @param {string} targetPath - The local file path where the downloaded file should be saved,
    *   resolved relative to the container's base path.
@@ -161,11 +173,14 @@ export class Downloader extends Feature {
    * // (no-run) fetches from the network
    * const downloader = container.feature('downloader')
    *
+   * // The folder must exist: downloadFile does not create it (ENOENT if missing)
+   * container.fs.ensureFolder('downloads')
+   *
    * const localPath = await downloader.downloadFile(
    *   'https://example.com/data.json',
    *   'downloads/data.json'
    * )
-   * console.log(`File saved to: ${localPath}`)
+   * console.log(localPath) // '/path/to/project/downloads/data.json' (absolute)
    *
    * // A misconfigured URL fails loudly instead of saving an error page:
    * // Error: downloadFile failed: HTTP 404 for https://... — body: <html>...

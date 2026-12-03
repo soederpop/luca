@@ -80,6 +80,7 @@ export function parseCloudflaredLine(line: string): { url?: string; registered: 
  *
  * @example
  * ```ts
+ * // (no-run) needs the cloudflared binary, a network and a server on port 3000
  * const tunnel = container.feature('tunnel')
  * const url = await tunnel.open(3000)   // https://random-words.trycloudflare.com
  * await tunnel.waitUntilReachable({ path: '/health' })
@@ -164,6 +165,7 @@ export class Tunnel extends Feature<TunnelState, TunnelOptions> {
    *
    * @example
    * ```ts
+   * // (no-run) needs the cloudflared binary, a network and a server on port 3000
    * const url = await container.feature('tunnel').open(3000)
    * ```
    */
@@ -247,6 +249,7 @@ export class Tunnel extends Feature<TunnelState, TunnelOptions> {
    *
    * @example
    * ```ts
+   * // (no-run) needs the cloudflared binary, a network and a server on port 3000
    * await tunnel.waitUntilReachable({ path: '/health', timeout: 60000 })
    * ```
    */

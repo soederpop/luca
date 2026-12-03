@@ -106,11 +106,13 @@ export type SynthesizeOptions = {
  *
  * @example
  * ```typescript
+ * // (no-run) needs a running VoiceBox app (default http://127.0.0.1:17493, or VOICEBOX_URL)
  * const vb = container.client('voicebox')
- * await vb.connect()
- * const profiles = await vb.listProfiles()
+ * await vb.connect()                       // throws when VoiceBox is not running
+ * const profiles = await vb.listProfiles() // [{ id, name, language, voice_type, sample_count, ... }]
  * const audio = await vb.synthesize('Hello world', { profileId: profiles[0].id })
  * // audio is a Buffer of WAV data
+ * const file = await vb.say('Hello world', './hello.wav', { profileId: profiles[0].id })
  * ```
  */
 export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClientOptions> {
@@ -153,6 +155,8 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
    *
    * @example
    * ```typescript
+   * // (no-run) needs a running VoiceBox app
+   * const vb = container.client('voicebox')
    * (await vb.models()).filter(m => m.downloaded).map(m => m.model_name)
    * ```
    */
@@ -176,6 +180,8 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
    *
    * @example
    * ```typescript
+   * // (no-run) needs a running VoiceBox app
+   * const vb = container.client('voicebox')
    * await vb.pickEngine('3f195b08-…') // { engine: 'tada', model: 'tada-1b' }
    * ```
    */
@@ -242,6 +248,22 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
 
   /**
    * Validate the VoiceBox server is reachable by hitting the health endpoint.
+   * It is optional: every other method works without it. Use it as a check
+   * that the app is running.
+   *
+   * @returns This client
+   * @throws When VoiceBox is not reachable (the error has `code`, for example 'ECONNREFUSED')
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a running VoiceBox app
+   * const vb = container.client('voicebox')
+   * try {
+   *   await vb.connect()
+   * } catch (error) {
+   *   console.error('VoiceBox is not running:', error.message)
+   * }
+   * ```
    */
   override async connect(): Promise<this> {
     try {
@@ -265,7 +287,12 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
    *
    * @example
    * ```typescript
+   * // (no-run) needs a running VoiceBox app
+   * const vb = container.client('voicebox')
    * const profiles = await vb.listProfiles()
+   * // [{ id: '11111111-2222-3333-4444-555555555555', name: 'narrator', description: '', language: 'en',
+   * //    voice_type: 'cloned', preset_engine: null, default_engine: null, sample_count: 1, generation_count: 2,
+   * //    created_at: '2026-01-15T10:00:00.000000', ... }]
    * console.log(profiles.map(p => `${p.name} (${p.sample_count} samples)`))
    * ```
    */
@@ -279,6 +306,17 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
 
   /**
    * Get a single voice profile by ID.
+   * @param profileId - The profile `id` from listProfiles()
+   * @returns The profile: `{ id, name, description, language, voice_type, preset_engine, default_engine, sample_count, ... }`. `voice_type` is 'cloned' for a voice made from samples
+   * @throws An Error with `status: 404` for an unknown id
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a running VoiceBox app
+   * const vb = container.client('voicebox')
+   * const profile = await vb.getProfile('11111111-2222-3333-4444-555555555555')
+   * console.log(profile.name, profile.voice_type, profile.sample_count) // 'narrator' 'cloned' 1
+   * ```
    */
   async getProfile(profileId: string): Promise<any> {
     this.trackRequest()
@@ -287,6 +325,21 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
 
   /**
    * Create a new voice profile.
+   * The new profile has no voice samples yet. Add them in the VoiceBox app
+   * before you synthesize with it: this client has no method to upload a sample.
+   *
+   * @param name - The profile name
+   * @param options.description - A note about the voice
+   * @param options.language - Language code (VoiceBox uses 'en' when you leave it out)
+   * @returns The created profile, with its new `id`
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a running VoiceBox app
+   * const vb = container.client('voicebox')
+   * const profile = await vb.createProfile('narrator', { description: 'Calm reading voice', language: 'en' })
+   * console.log(profile.id, profile.sample_count) // '11111111-2222-...' 0
+   * ```
    */
   async createProfile(name: string, options: { description?: string; language?: string } = {}): Promise<any> {
     this.trackRequest()
@@ -295,6 +348,22 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
 
   /**
    * List available audio effects and their parameter definitions.
+   * @returns An object, not an array: `{ effects: [{ type, label, description, params }] }`. Use `type` and the `params` names in `effectsChain`
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a running VoiceBox app
+   * const vb = container.client('voicebox')
+   * const { effects } = await vb.listEffects()
+   * console.log(effects.map(e => e.type))
+   * // ['chorus', 'reverb', 'delay', 'compressor', 'gain', 'highpass', 'lowpass', 'pitch_shift']
+   * console.log(effects[0].params.rate_hz) // { default: 1, min: 0.01, max: 20, step: 0.01, description: 'LFO speed (Hz)' }
+   *
+   * const audio = await vb.synthesize('Hello', {
+   *   profileId: 'abc-123',
+   *   effectsChain: [{ type: 'reverb', enabled: true, params: {} }],
+   * })
+   * ```
    */
   async listEffects(): Promise<any> {
     this.trackRequest()
@@ -311,6 +380,8 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
    *
    * @example
    * ```typescript
+   * // (no-run) needs a running VoiceBox app
+   * const vb = container.client('voicebox')
    * const audio = await vb.synthesize('Hello world', { profileId: 'abc-123' })
    * // audio is a Buffer of WAV data
    * ```
@@ -364,6 +435,21 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
   /**
    * Generate speech asynchronously (returns metadata, not audio).
    * Use getAudio() to fetch the audio after generation completes.
+   * For most uses `synthesize()` or `say()` is simpler: they wait and give you
+   * the audio. Use this for long texts you want to queue.
+   *
+   * @param text - The text to speak
+   * @param options - Same as synthesize(); `profileId` is required unless `defaultProfileId` is set
+   * @returns The generation record: `{ id, profile_id, text, language, status, duration, audio_path, engine, error, created_at, ... }`
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a running VoiceBox app
+   * const vb = container.client('voicebox')
+   * const generation = await vb.generate('A long chapter of text...', { profileId: 'abc-123' })
+   * console.log(generation.id, generation.status)
+   * const wav = await vb.getAudio(generation.id) // once the generation has finished
+   * ```
    */
   async generate(text: string, options: SynthesizeOptions = {}): Promise<any> {
     const profileId = options.profileId || this.options.defaultProfileId
@@ -388,6 +474,19 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
 
   /**
    * Fetch generated audio by generation ID. Returns WAV Buffer.
+   * It throws (a raw axios error with `response.status`) while the audio is not
+   * ready or when the id is unknown.
+   *
+   * @param generationId - The `id` returned by generate()
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a running VoiceBox app
+   * const vb = container.client('voicebox')
+   * const generation = await vb.generate('Hello world', { profileId: 'abc-123' })
+   * const wav = await vb.getAudio(generation.id)
+   * await container.fs.writeFileAsync('hello.wav', wav)
+   * ```
    */
   async getAudio(generationId: string): Promise<Buffer> {
     this.trackRequest()
@@ -402,6 +501,20 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
 
   /**
    * Synthesize and write audio to a file.
+   * The audio is WAV, so name the file `.wav`.
+   *
+   * @param text - The text to speak
+   * @param outputPath - Where to write the file, relative to the project folder or absolute
+   * @param options - Same as synthesize(); `profileId` is required unless `defaultProfileId` is set
+   * @returns The absolute path of the written file
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a running VoiceBox app
+   * const vb = container.client('voicebox')
+   * const file = await vb.say('The shop opens at nine.', './hours.wav', { profileId: 'abc-123' })
+   * console.log(file) // '/path/to/project/hours.wav'
+   * ```
    */
   async say(text: string, outputPath: string, options: SynthesizeOptions = {}): Promise<string> {
     const audio = await this.synthesize(text, options)

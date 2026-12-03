@@ -102,7 +102,9 @@ const client = (wb: Running) => {
 
 describe('hooks', () => {
 	it('the catalog is every hook assistant.ts fires', () => {
+		// JSDoc examples call made-up hooks: read the code lines only.
 		const source = readFileSync(join(LUCA_ROOT, 'src/agi/features/assistant.ts'), 'utf8')
+			.split('\n').filter((line) => !/^\s*(\*|\/\*|\/\/)/.test(line)).join('\n')
 		const fired = new Set([...source.matchAll(/triggerHook\('([A-Za-z]+)'/g)].map((m) => m[1]!))
 		const listed = new Set(HOOKS.map((h) => h.name))
 		expect([...fired].filter((n) => !listed.has(n))).toEqual([])

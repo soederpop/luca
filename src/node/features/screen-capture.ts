@@ -494,6 +494,16 @@ export class ScreenCapture extends Feature<FeatureState, ScreenCaptureOptions> {
    * @returns Absolute path to the finalized movie
    *
    * @throws {Error} When the id is unknown, or no recording was ever started
+   *
+   * @example
+   * ```typescript
+   * // (no-run) interacts with the display server
+   * const capture = container.feature('screenCapture')
+   * const id = capture.trackRecording(await capture.record()) // no duration: records until stopped
+   * // ... later
+   * const moviePath = await capture.stopRecording(id) // => '/absolute/path/to/recording.mov'
+   * // With no id it stops the recording that was started last: await capture.stopRecording()
+   * ```
    */
   async stopRecording(id?: string): Promise<string> {
     const key = id ?? [...this._recordings.keys()].pop()

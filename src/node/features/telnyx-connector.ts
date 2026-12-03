@@ -32,7 +32,7 @@ export const TelnyxConnectorOptionsSchema = FeatureOptionsSchema.extend({
   rejectMessage: z.string().default("Hey, sorry, can't talk right now.").describe("What unlisted callers hear (or receive via SMS) under callerPolicy 'screen'."),
   persist: z.boolean().default(false).describe('Leave the Telnyx assistant, screening app, and number wiring in place on stop() so the next start() can reuse them. For supervised deployments that restart with the loop.'),
   transferTargets: z.array(z.object({
-    name: z.string().describe('Label the assistant uses to pick this target (e.g. "Jon\'s cell")'),
+    name: z.string().describe('Label the assistant uses to pick this target (e.g. "front desk")'),
     to: z.string().describe('Destination number (+E.164) or SIP URI'),
   })).optional().describe("Named targets for the native transfer tool. Telnyx executes transfers itself (works in noTools mode too), so any caller who reaches the assistant can request one — under callerPolicy 'tools' the only guard is prompt instructions. Requires phoneNumber: transfers originate from the deployed number."),
   dtmf: z.boolean().default(false).describe("Attach the native send_dtmf tool so the assistant can press keypad digits — navigating phone trees and extension menus on outbound calls. Telnyx executes it natively (works in noTools mode too). Pair it with prompt instructions telling the assistant which extensions to use."),
@@ -57,12 +57,32 @@ export const TelnyxConnectorEventsSchema = FeatureEventsSchema.extend({
  * Bridges a local Luca assistant to Telnyx AI by exposing tool handlers
  * as HTTP endpoints and creating a mirrored Telnyx assistant with webhook bindings.
  *
+ * It has two uses. With an `assistant`, `start()` deploys it to a phone
+ * number. With no assistant and no `start()`, the read methods
+ * (`listAssistants`, `listPhoneNumbers`, `listConversations`, ...) and
+ * `dial()` talk straight to the Telnyx API. Both need the `apiKey` option or
+ * the `TELNYX_API_KEY` environment variable. Gotcha: `searchNumbers` is free,
+ * `purchaseNumber` and `dial` spend money.
+ *
  * @example
  * ```typescript
+ * // (no-run) needs TELNYX_API_KEY and a public tunnel
  * const mgr = container.feature('assistantsManager')
- * const chief = mgr.create('chiefOfStaff')
- * const connector = container.feature('telnyxConnector', { assistant: chief })
+ * const receptionist = mgr.create('receptionist')
+ * const connector = container.feature('telnyxConnector', {
+ *   assistant: receptionist,
+ *   phoneNumber: '+13125550100',
+ * })
  * await connector.start()
+ * ```
+ *
+ * @example
+ * ```typescript
+ * // (no-run) needs TELNYX_API_KEY
+ * // Read the account with no assistant and no start()
+ * const telnyx = container.feature('telnyxConnector')
+ * const calls = await telnyx.listConversations({ limit: 10 })
+ * const transcript = await telnyx.getConversationMessages(calls[0].id)
  * ```
  *
  * @extends Feature
@@ -242,6 +262,16 @@ export class TelnyxConnector extends Feature<TelnyxConnectorState, TelnyxConnect
 
   /**
    * List all AI assistants on the account.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs TELNYX_API_KEY
+   * const telnyx = container.feature('telnyxConnector')
+   * const assistants = await telnyx.listAssistants()
+   * // [{ id: 'assistant-1a2b...', name: 'receptionist', model: 'meta-llama/Meta-Llama-3.1-70B-Instruct',
+   * //    enabled_features: ['telephony'], telephony_settings: {...}, messaging_settings: {...} }]
+   * const full = await telnyx.getAssistant(assistants[0].id) // the whole Telnyx record
+   * ```
    */
   async listAssistants() {
     const client = await this._getClient()
@@ -315,6 +345,18 @@ export class TelnyxConnector extends Feature<TelnyxConnectorState, TelnyxConnect
    * Full transcript for a conversation, oldest message first.
    * Telnyx message `text` may contain inline `<emotion .../>` control tags —
    * callers that display transcripts should strip them.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs TELNYX_API_KEY
+   * const telnyx = container.feature('telnyxConnector')
+   * const [latest] = await telnyx.listConversations({ limit: 1 })
+   * const messages = await telnyx.getConversationMessages(latest.id)
+   * // Raw Telnyx message records. Each has `role` and `text`.
+   * for (const m of messages) {
+   *   console.log(m.role, String(m.text || '').replace(/<emotion[^>]*\/>/g, ''))
+   * }
+   * ```
    */
   async getConversationMessages(conversationId: string) {
     const client = await this._getClient()
@@ -351,6 +393,18 @@ export class TelnyxConnector extends Feature<TelnyxConnectorState, TelnyxConnect
    * A fresh, signed MP3 download URL for a call's recording, or null if none.
    * Telnyx signs these URLs with a short expiry, so fetch on demand rather than
    * persisting the link.
+   *
+   * The argument is the call session id, not the conversation id. It is at
+   * `conversation.metadata.call_session_id`.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs TELNYX_API_KEY
+   * const telnyx = container.feature('telnyxConnector')
+   * const [latest] = await telnyx.listConversations({ limit: 1 })
+   * const url = await telnyx.getRecordingUrl(latest.metadata.call_session_id)
+   * // 'https://...mp3?...' or null when the call has no recording
+   * ```
    */
   async getRecordingUrl(callSessionId: string): Promise<string | null> {
     if (!callSessionId) return null
@@ -790,6 +844,16 @@ export class TelnyxConnector extends Feature<TelnyxConnectorState, TelnyxConnect
 
   /**
    * List all phone numbers on the Telnyx account with their status and connection info.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs TELNYX_API_KEY
+   * const telnyx = container.feature('telnyxConnector')
+   * const numbers = await telnyx.listPhoneNumbers()
+   * // [{ id: '1234567890', phone_number: '+13125550100', status: 'active',
+   * //    connection_id: '9876543210', connection_name: 'ai-assistant-1a2b...',
+   * //    messaging_profile_id: null, tags: [] }]
+   * ```
    */
   async listPhoneNumbers() {
     const client = await this._getClient()
@@ -1057,9 +1121,11 @@ export class TelnyxConnector extends Feature<TelnyxConnectorState, TelnyxConnect
    *
    * @example
    * ```ts
+   * // (no-run) needs TELNYX_API_KEY and places a real, billed phone call
    * await connector.dial('+13125550000', {
-   *   greeting: 'Hey Jon, calling with your morning brief.',
-   *   context: 'You called Jon to deliver his morning brief. Keep it under two minutes.',
+   *   from: '+13125550100', // omit to use the phoneNumber option
+   *   greeting: 'Hello, this is the bicycle shop. Your repair is ready.',
+   *   context: 'You called a customer to say the repair is ready. Keep it under one minute.',
    *   machineDetection: 'DetectMessageEnd',
    * })
    * ```

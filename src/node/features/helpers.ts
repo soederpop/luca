@@ -642,8 +642,9 @@ export class Helpers extends Feature<HelpersState, HelpersOptions> {
    *
    * @example
    * ```typescript
-   * // ~/.luca/plugins/agentic-loop is a checkout (or symlink) of a luca project
-   * await container.helpers.usePlugin('agentic-loop')
+   * // (no-run) needs a plugin folder in ~/.luca/plugins
+   * // ~/.luca/plugins/my-plugin is a checkout (or symlink) of a luca project
+   * await container.helpers.usePlugin('my-plugin')
    * container.commands.available // now includes the plugin's commands
    * ```
    */
@@ -718,6 +719,16 @@ export class Helpers extends Feature<HelpersState, HelpersOptions> {
    * @param type - The registry type
    * @param name - The helper name
    * @returns Markdown description of the helper's interface
+   *
+   * `type` is the plural registry name: 'features', 'clients', 'servers', 'commands', 'endpoints' or 'selectors'.
+   * Throws when the name is not registered; the error lists the names that are.
+   *
+   * @example
+   * ```typescript
+   * const helpers = container.feature('helpers')
+   * const markdown = helpers.describeHelper('features', 'fs')
+   * // => '# FS (features.fs)\n\n> Stability: `core`\n\nThe FS feature provides methods for ...'
+   * ```
    */
   describeHelper(type: RegistryType, name: string): string {
     const { registry } = this.registryMap[type]
@@ -739,7 +750,12 @@ export class Helpers extends Feature<HelpersState, HelpersOptions> {
    *
    * @example
    * ```typescript
-   * const mod = await container.helpers.loadModuleExports('/abs/path/to/plugin.ts')
+   * const fs = container.feature('fs')
+   * await fs.writeFileAsync('greeter.ts', 'export const greeting = "hello"\nexport function greet(name: string) { return greeting + " " + name }\n')
+   *
+   * // The path must be absolute
+   * const mod = await container.helpers.loadModuleExports(container.paths.resolve('greeter.ts'))
+   * console.log(mod.greet('Ada')) // 'hello Ada'
    * ```
    */
   async loadModuleExports(absPath: string, options?: { cacheBust?: boolean }): Promise<Record<string, any>> {

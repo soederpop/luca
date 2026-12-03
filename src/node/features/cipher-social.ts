@@ -82,17 +82,25 @@ export const CipherEventsSchema = FeatureEventsSchema.extend({
  * Cipher's GossipEnvelope/SealedBox format (ephemeral X25519 ECDH + XChaCha20-Poly1305),
  * fully compatible with the Cipher desktop app.
  *
+ * The feature id is `cipherSocial`. It needs the optional `@number0/iroh`
+ * native addon: `connect()` throws with the install command when it is
+ * missing. A peer is addressed by its base64 X25519 public key. Two agents
+ * find each other faster when one passes the other's `nodeAddrJson` in
+ * `bootstrapAddrs`.
+ *
  * @example
  * ```typescript
- * const cipher = container.feature('cipher', { name: 'planner-agent' })
+ * // (no-run) needs the @number0/iroh addon and the network
+ * const cipher = container.feature('cipherSocial', { name: 'planner-agent', meshId: 'bike-shop' })
  * await cipher.connect()
  * console.log('My public key:', cipher.publicKey)
  *
- * cipher.on('message', ({ from, payload }) => {
+ * cipher.on('message', ({ from, payload, timestamp }) => {
  *   console.log('Message from', from.slice(0, 8), payload)
  * })
  *
- * await cipher.send(recipientPublicKey, { type: 'task', data: { ... } })
+ * await cipher.send(recipientPublicKey, { type: 'task', data: { order: 42 } })
+ * await cipher.disconnect()
  * ```
  */
 export class CipherSocialFeature extends Feature<CipherState, CipherOptions> {
@@ -180,7 +188,25 @@ export class CipherSocialFeature extends Feature<CipherState, CipherOptions> {
     return this._irohModule
   }
 
-  /** Connect to the Cipher gossip mesh. Generates identity on first run. */
+  /**
+   * Connect to the Cipher gossip mesh. Generates identity on first run.
+   * With `bootstrapAddrs` it waits up to 8 seconds to join those peers. It
+   * resolves either way, so a resolved connect() does not prove a peer is
+   * reachable. Listen for `presence` to know who is there.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs the @number0/iroh addon and the network
+   * const cipher = container.feature('cipherSocial', {
+   *   name: 'shop-agent',
+   *   bootstrapAddrs: [otherAgentNodeAddrJson], // the other agent's cipher.nodeAddrJson
+   * })
+   * cipher.on('presence', ({ publicKey, name, nodeId }) => console.log('saw', name, publicKey))
+   * await cipher.connect()
+   * console.log(cipher.publicKey)    // 'gMb7G/sgdK3Xm/tAkCC9N4BYeHRURSo4CQ5YYw1zMR0='
+   * console.log(cipher.nodeAddrJson) // JSON string, give it to peers for bootstrapAddrs
+   * ```
+   */
   async connect(): Promise<void> {
     const { Iroh } = await this.loadIroh()
     await this.loadOrGenerateKeypair()
@@ -242,7 +268,21 @@ export class CipherSocialFeature extends Feature<CipherState, CipherOptions> {
 
   /**
    * Send an encrypted message to a specific agent by their X25519 public key.
-   * The payload can be any JSON-serializable value.
+   * The payload can be any JSON-serializable value. Returns nothing: there
+   * is no delivery receipt. Throws when connect() was not called first.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs the @number0/iroh addon and the network
+   * await cipher.send(recipientPublicKey, { type: 'text', text: 'The repair is ready' })
+   *
+   * // The recipient gets the same payload back in its 'message' event:
+   * cipher.on('message', ({ from, payload, timestamp }) => {
+   *   // from: the sender's base64 public key
+   *   // payload: { type: 'text', text: 'The repair is ready' }
+   *   // timestamp: 1796260136 (seconds, not milliseconds)
+   * })
+   * ```
    */
   async send(recipientPublicKey: string, payload: any): Promise<void> {
     if (!this._sender || !this._publicKey) throw new Error('Not connected — call connect() first')
@@ -403,6 +443,19 @@ export class CipherSocialFeature extends Feature<CipherState, CipherOptions> {
    * @param recipientPublicKey Recipient's X25519 public key (base64)
    * @param filePath Path to the file (relative to container.cwd)
    * @param caption Optional text caption
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs the @number0/iroh addon and the network
+   * await cipher.sendFile(recipientPublicKey, 'reports/weekly.pdf', 'This week')
+   *
+   * // The recipient gets a payload of type 'file' and fetches the blob:
+   * cipher.on('message', async ({ payload }) => {
+   *   if (payload.type !== 'file') return
+   *   // payload: { type, filename, blobHash, blobFormat, blobNodeAddr, size, caption }
+   *   await cipher.fetchBlobToFile(payload.blobHash, payload.blobNodeAddr, `inbox/${payload.filename}`)
+   * })
+   * ```
    */
   async sendFile(recipientPublicKey: string, filePath: string, caption?: string): Promise<void> {
     const blob = await this.storeFile(filePath)
@@ -419,7 +472,17 @@ export class CipherSocialFeature extends Feature<CipherState, CipherOptions> {
 
   /**
    * Load or generate the keypair without starting the Iroh node.
-   * Useful for printing identity without joining the network.
+   * Useful for printing identity without joining the network. The first call
+   * writes `identity.json` (it holds the private key) under `dataDir`, which
+   * defaults to `~/.luca/cipher/<name>`.
+   *
+   * @example
+   * ```typescript
+   * const cipher = container.feature('cipherSocial', { name: 'shop-agent' })
+   * console.log(cipher.publicKey) // undefined until loadIdentity() or connect()
+   * await cipher.loadIdentity()
+   * console.log(cipher.publicKey) // 'gMb7G/sgdK3Xm/tAkCC9N4BYeHRURSo4CQ5YYw1zMR0='
+   * ```
    */
   async loadIdentity(): Promise<void> {
     await this.loadOrGenerateKeypair()

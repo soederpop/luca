@@ -86,21 +86,23 @@ export type PartialManifest = {
  * - Lazy initialization - only scans when started
  * - In-memory indexing for fast queries
  * 
- * **Usage Example:**
+ * @example
  * ```typescript
- * const finder = container.feature('packageFinder');
- * await finder.start();
- * 
- * // Find duplicates
- * console.log('Duplicate packages:', finder.duplicates);
- * 
- * // Find package by name
- * const lodash = finder.findByName('lodash');
- * 
- * // Find dependents of a package
- * const dependents = finder.findDependentsOf('react');
+ * const finder = container.feature('packageFinder')
+ * await finder.start() // scans node_modules; the getters are empty before this
+ *
+ * finder.packageNames // => ['@acme/tools', 'left-pad']
+ * finder.duplicates   // => [] (names installed in more than one place)
+ * finder.counts       // => { '@acme/tools': 1, 'left-pad': 1 }
+ *
+ * // A manifest is the package.json plus __path, the absolute path of that file
+ * const pkg = finder.findByName('left-pad')
+ * // => { name: 'left-pad', version: '1.3.0', __path: '/project/node_modules/left-pad/package.json' }
+ *
+ * // Which installed packages depend on it
+ * finder.findDependentsOf('left-pad').map(m => m.name) // => ['@acme/tools']
  * ```
- * 
+ *
  * @template T - The state type, defaults to PackageFinderState
  * @template K - The options type, defaults to PackageFinderOptions
  * @extends {Feature<T, K>}
@@ -490,6 +492,20 @@ export class PackageFinder<
     return results;
   }
 
+  /**
+   * Finds the folders in this project that hold a package.json of their own: the project root
+   * and any workspace packages. node_modules is skipped. It does not need `start()`.
+   * The paths are relative to the cwd and begin with `.`. Uses the `find` program (macOS and Linux).
+   *
+   * @returns Promise resolving to the folder paths
+   *
+   * @example
+   * ```typescript
+   * const finder = container.feature('packageFinder')
+   * const folders = await finder.findLocalPackageFolders()
+   * // => ['.', './packages/api', './packages/web']
+   * ```
+   */
   async findLocalPackageFolders(): Promise<string[]> {
 	  // Prune node_modules so find never descends into it; the filter below
 	  // still drops any stray match. Spawned, so the event loop stays free.

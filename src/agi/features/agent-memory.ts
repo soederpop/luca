@@ -225,6 +225,24 @@ export interface MemoryConsolidateReport {
  * const results = await mem.search('user-prefs', 'UI preferences')
  * ```
  *
+ * @example
+ * ```typescript
+ * // The registry id is 'memory'. Use `namespace` to keep one memory set apart from another.
+ * // Embeddings need an OpenAI key or local embeddings (`luca setup --local-embeddings`).
+ * const mem = container.feature('memory', { namespace: 'shop-demo' })
+ * const row = await mem.create('facts', 'The shop opens at 9am on weekdays', { source: 'owner' })
+ * // Every row (create, get, getAll, search) has these fields:
+ * // { id: 1, category: 'facts', document: 'The shop opens at 9am on weekdays', metadata: { source: 'owner' },
+ * //   created_at: '2026-01-05 09:00:00', updated_at: '2026-01-05 09:00:00', layer: 'belief', status: 'active',
+ * //   superseded_by: null, confirmations: 1, usage_count: 0, last_used_at: null, derived_from: [],
+ * //   reviewed_epoch: 0, valid_until: null }
+ * // The text is in `document`, not `text` or `content`. search() rows also have `distance`.
+ *
+ * // Give the same memory to an assistant: it gets remember, recall, forget and more as tools.
+ * const assistant = container.feature('assistant', { systemPrompt: 'You run a bicycle shop.' })
+ * assistant.use(mem)
+ * ```
+ *
  * @extends Feature
  */
 export class Memory extends Feature<MemoryState, MemoryOptions> {
@@ -435,7 +453,23 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
 
   // --- Tool handler methods (auto-wired by toTools via matching names) ---
 
-  /** Tool handler: store a memory with declared intent — observe, correct by id, or confirm by id. */
+  /**
+   * Tool handler: store a memory with declared intent — observe, correct by id, or confirm by id.
+   * It takes one args object and never throws for a bad id or date: read `stored` in the result.
+   * From code, `create`, `observe`, `revise` and `confirm` do the same work and return the full row.
+   *
+   * @example
+   * ```typescript
+   * await mem.remember({ category: 'facts', text: 'Tube repair costs 12 dollars' })
+   * // => { stored: true, id: 4, category: 'facts' }
+   * await mem.remember({ category: 'facts', text: 'The shop opens at 10am on weekdays', intent: 'correction', regarding: 1 })
+   * // => { stored: true, id: 5, category: 'facts', superseded: 1 }
+   * await mem.remember({ category: 'preferences', text: 'Short replies', intent: 'confirmation', regarding: 3 })
+   * // => { confirmed: true, id: 3, confirmations: 2 }
+   * // A correction with no `regarding` stores nothing when similar memories exist:
+   * // => { stored: false, reason: '...', candidates: [{ id, document, created_at }] }
+   * ```
+   */
   async remember(args: { category: string; text: string; intent?: 'observation' | 'correction' | 'confirmation'; regarding?: number; valid_until?: string; metadata?: Record<string, any> }) {
     const intent = args.intent ?? 'observation'
     const metadata = args.metadata || {}
@@ -483,7 +517,17 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
     return { stored: true, id: created.id, category: created.category }
   }
 
-  /** Tool handler: search memories by semantic similarity, across all categories unless one is given. */
+  /**
+   * Tool handler: search memories by semantic similarity, across all categories unless one is given.
+   * Returns a shorter row than `search()`, with `distance` rounded to 3 places (0 is identical).
+   *
+   * @example
+   * ```typescript
+   * const hits = await mem.recall({ query: 'when does the shop open', n_results: 2 })
+   * // => [{ id: 5, category: 'facts', document: 'The shop opens at 10am on weekdays', metadata: {},
+   * //       distance: 0.225, created_at: '2026-01-05 09:00:00', confirmations: 1, valid_until: null }, ...]
+   * ```
+   */
   async recall(args: { category?: string; query: string; n_results?: number }) {
     const results = await this.search(args.category || null, args.query, args.n_results ?? 5)
     return results.map(r => ({
@@ -498,7 +542,17 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
     }))
   }
 
-  /** Tool handler: retract one memory by id. */
+  /**
+   * Tool handler: retract one memory by id. The row stays in the database with
+   * status 'retracted' and is no longer returned by search or recall.
+   *
+   * @example
+   * ```typescript
+   * await mem.forget({ category: 'facts', id: 2, reason: 'not useful' })   // { retracted: true, id: 2 }
+   * await mem.forget({ category: 'facts', id: 999 })
+   * // => { retracted: false, reason: 'No memory with id 999 in facts' }
+   * ```
+   */
   async forget(args: { category: string; id: number; reason?: string }) {
     if (args.reason) {
       await this.update(args.category, args.id, { metadata: { retracted_reason: args.reason } })
@@ -508,13 +562,30 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
     return { retracted: false, reason: `No memory with id ${args.id} in ${args.category}` }
   }
 
-  /** Tool handler: wipe all memories in a category. */
+  /**
+   * Tool handler: wipe all memories in a category. This deletes the rows for good.
+   *
+   * @example
+   * ```typescript
+   * await mem.forgetCategory({ category: 'preferences' })   // { deleted: 1, category: 'preferences' }
+   * ```
+   */
   async forgetCategory(args: { category: string }) {
     const deleted = await this.wipeCategory(args.category)
     return { deleted, category: args.category }
   }
 
-  /** Tool handler: run a consolidation pass (the assistant gardening its own memory). */
+  /**
+   * Tool handler: run a consolidation pass (the assistant gardening its own memory).
+   * Calls `consolidate()` and returns the counts without the per-cluster actions.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a model to judge the clusters
+   * const report = await mem.consolidateMemory({ category: 'facts', dryRun: true })
+   * // => { epoch, rowsReviewed, merged, superseded, generalized, dormant, expired, warnings: [], dryRun: true }
+   * ```
+   */
   async consolidateMemory(args: { category?: string; dryRun?: boolean } = {}) {
     const report = await this.consolidate({
       categories: args.category ? [args.category] : undefined,
@@ -534,7 +605,15 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
     }
   }
 
-  /** Tool handler: list all categories with counts. */
+  /**
+   * Tool handler: list all categories with counts. The counts include rows that
+   * are superseded or retracted, not only active ones.
+   *
+   * @example
+   * ```typescript
+   * await mem.listCategories()   // { categories: { facts: 4, preferences: 1 } }
+   * ```
+   */
   async listCategories() {
     const cats = await this.categories()
     const counts: Record<string, number> = {}
@@ -732,6 +811,12 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    * @param {string} category - The category the memory belongs to
    * @param {number} id - The memory id
    * @returns {Promise<boolean>} True if a row was retracted
+   *
+   * @example
+   * ```typescript
+   * await mem.retract('facts', 2)     // true
+   * await mem.retract('facts', 999)   // false: no such row in this category
+   * ```
    */
   async retract(category: string, id: number): Promise<boolean> {
     await this.ensureDb()
@@ -751,6 +836,12 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    * @param {string} category - The category the memory belongs to
    * @param {number} id - The memory id
    * @returns {Promise<MemoryRecord | null>} The strengthened memory, or null if not found
+   *
+   * @example
+   * ```typescript
+   * const row = await mem.confirm('preferences', 3)
+   * row?.confirmations   // 2. null when the id is not in that category
+   * ```
    */
   async confirm(category: string, id: number): Promise<MemoryRecord | null> {
     await this.ensureDb()
@@ -846,6 +937,13 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    * @param {string} category - The category the memory belongs to
    * @param {number} id - The memory ID
    * @returns {Promise<MemoryRecord | null>} The memory, or null if not found
+   *
+   * @example
+   * ```typescript
+   * const row = await mem.get('facts', 1)   // both the category and the id must match
+   * // => { id: 1, category: 'facts', document: 'The shop opens at 9am on weekdays', status: 'superseded', superseded_by: 5, ... }
+   * await mem.get('preferences', 1)         // null: the id exists, but in another category
+   * ```
    */
   async get(category: string, id: number): Promise<MemoryRecord | null> {
     await this.ensureDb()
@@ -868,6 +966,19 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    * @param {string} options.sortOrder - 'asc' or 'desc' by created_at (default 'desc')
    * @param {Record<string, any>} options.filterMetadata - Filter by metadata key-value pairs
    * @returns {Promise<MemoryRecord[]>} Array of memories
+   *
+   * @example
+   * ```typescript
+   * const rows = await mem.getAll('facts', { limit: 50, sortOrder: 'asc' })
+   * // => [{ id: 1, category: 'facts', document: 'The shop opens at 9am on weekdays', metadata: { source: 'owner' },
+   * //       created_at: '2026-01-05 09:00:00', updated_at: '2026-01-05 09:00:00', layer: 'belief',
+   * //       status: 'superseded', superseded_by: 5, confirmations: 1, usage_count: 0, last_used_at: null,
+   * //       derived_from: [], reviewed_epoch: 0, valid_until: null }, ...]
+   * // Rows of EVERY status come back (superseded, retracted, dormant...). Keep the live ones:
+   * const live = rows.filter(row => row.status === 'active')
+   * // The default limit is 20, and filterMetadata is applied after the limit.
+   * const fromOwner = await mem.getAll('facts', { limit: 500, filterMetadata: { source: 'owner' } })
+   * ```
    */
   async getAll(category: string, options: { limit?: number; sortOrder?: 'asc' | 'desc'; filterMetadata?: Record<string, any> } = {}): Promise<MemoryRecord[]> {
     await this.ensureDb()
@@ -897,7 +1008,15 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    * @param {object} updates - Fields to update
    * @param {string} updates.text - New text content (re-embeds automatically)
    * @param {Record<string, any>} updates.metadata - Metadata to merge
-   * @returns {Promise<MemoryRecord | null>} The updated memory
+   * @returns {Promise<MemoryRecord | null>} The updated memory, or null if not found
+   *
+   * @example
+   * ```typescript
+   * const row = await mem.update('preferences', 3, { metadata: { checked: true } })
+   * row?.metadata   // { checked: true }, merged into what was there
+   * await mem.update('facts', 4, { text: 'Tube repair costs 15 dollars' })   // overwrites in place and re-embeds
+   * // To keep the old statement for audit, use revise() instead.
+   * ```
    */
   async update(category: string, id: number, updates: { text?: string; metadata?: Record<string, any> }): Promise<MemoryRecord | null> {
     await this.ensureDb()
@@ -935,6 +1054,12 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    * @param {string} category - The category
    * @param {number} id - The memory ID
    * @returns {Promise<boolean>} True if deleted
+   *
+   * @example
+   * ```typescript
+   * await mem.delete('facts', 4)   // true. The row is gone for good; retract() keeps it for audit.
+   * await mem.delete('facts', 4)   // false
+   * ```
    */
   async delete(category: string, id: number): Promise<boolean> {
     await this.ensureDb()
@@ -956,6 +1081,12 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    *
    * @param {string} category - The category to wipe
    * @returns {Promise<number>} Number of deleted memories
+   *
+   * @example
+   * ```typescript
+   * await mem.wipeCategory('preferences')   // 1
+   * await mem.wipeCategory('no-such')       // 0
+   * ```
    */
   async wipeCategory(category: string): Promise<number> {
     await this.ensureDb()
@@ -969,9 +1100,17 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
   }
 
   /**
-   * Delete all memories across all categories in this namespace.
+   * Delete all memories across all categories in this namespace, and set the epoch back to 1.
+   * Other namespaces in the same database file are not touched.
    *
    * @returns {Promise<number>} Number of deleted memories
+   *
+   * @example
+   * ```typescript
+   * const mem = container.feature('memory', { namespace: 'shop-demo' })
+   * await mem.wipeAll()   // the number of rows deleted
+   * mem.getEpoch()        // 1
+   * ```
    */
   async wipeAll(): Promise<number> {
     await this.ensureDb()
@@ -990,7 +1129,13 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    * Count memories in a category (or all categories if omitted).
    *
    * @param {string} category - Optional category to count
-   * @returns {Promise<number>} The count
+   * @returns {Promise<number>} The count, which includes rows that are no longer active
+   *
+   * @example
+   * ```typescript
+   * await mem.count()          // 5, every category in this namespace
+   * await mem.count('facts')   // 4
+   * ```
    */
   async count(category?: string): Promise<number> {
     await this.ensureDb()
@@ -1014,6 +1159,11 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    * List all categories that have memories.
    *
    * @returns {Promise<string[]>} Array of category names
+   *
+   * @example
+   * ```typescript
+   * await mem.categories()   // ['facts', 'preferences']
+   * ```
    */
   async categories(): Promise<string[]> {
     await this.ensureDb()
@@ -1030,6 +1180,11 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    * List every namespace stored in this database, not just the current one.
    *
    * @returns {Promise<string[]>} Namespace names, sorted
+   *
+   * @example
+   * ```typescript
+   * await mem.namespaces()   // ['shop-demo']. A namespace with no rows is not listed.
+   * ```
    */
   async namespaces(): Promise<string[]> {
     await this.ensureDb()
@@ -1330,6 +1485,16 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    * @param {boolean} options.includeInactive - Also return superseded/retracted/dormant/consolidated/expired rows and rows past their valid_until (default false)
    * @param {boolean} options.trackUsage - Bump usage_count/last_used_at on the returned rows (default true). Internal comparisons pass false so bookkeeping reads don't count as recalls
    * @returns {Promise<MemorySearchResult[]>} Memories sorted by similarity (closest first)
+   *
+   * @example
+   * ```typescript
+   * // Arguments are positional: category (or null for all), query, how many, options.
+   * const hits = await mem.search('facts', 'opening hours', 2)
+   * // => [{ id: 5, category: 'facts', document: 'The shop opens at 10am on weekdays', metadata: {},
+   * //       status: 'active', layer: 'belief', confirmations: 1, usage_count: 1, ..., distance: 0.35 }, ...]
+   * // `distance` is cosine distance: 0 is identical, smaller is closer. It is not a 0-1 score.
+   * const everywhere = await mem.search(null, 'tire repair', 5, { maxDistance: 0.6 })
+   * ```
    */
   async search(category: string | null, query: string, nResults = 5, options: { maxDistance?: number; filterMetadata?: Record<string, any>; includeInactive?: boolean; trackUsage?: boolean } = {}): Promise<MemorySearchResult[]> {
     await this.ensureDb()
@@ -1380,8 +1545,13 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
   // --- Epoch / Events ---
 
   /**
-   * Get the current epoch value.
+   * Get the current epoch value. Synchronous. The epoch counts finished consolidation passes and starts at 1.
    * @returns {number} The current epoch
+   *
+   * @example
+   * ```typescript
+   * mem.getEpoch()   // 1
+   * ```
    */
   getEpoch(): number {
     return this.state.get('epoch') ?? 1
@@ -1390,6 +1560,12 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
   /**
    * Set the epoch to a specific value.
    * @param {number} value - The new epoch value
+   *
+   * @example
+   * ```typescript
+   * await mem.setEpoch(5)   // returns nothing
+   * mem.getEpoch()          // 5
+   * ```
    */
   async setEpoch(value: number) {
     await this.ensureDb()
@@ -1401,6 +1577,11 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
   /**
    * Increment the epoch by 1.
    * @returns {Promise<number>} The new epoch value
+   *
+   * @example
+   * ```typescript
+   * await mem.incrementEpoch()   // 2
+   * ```
    */
   async incrementEpoch(): Promise<number> {
     const next = this.getEpoch() + 1
@@ -1415,6 +1596,13 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    * @param {string} text - The event description
    * @param {Record<string, any>} metadata - Optional additional metadata
    * @returns {Promise<MemoryRecord>} The created event memory
+   *
+   * @example
+   * ```typescript
+   * const event = await mem.createEvent('Weekly report sent', { to: 'hello@example.com' })
+   * event.category   // 'events'
+   * event.metadata   // { to: 'hello@example.com', type: 'event', epoch: 5 }
+   * ```
    */
   async createEvent(text: string, metadata: Record<string, any> = {}): Promise<MemoryRecord> {
     return this.create('events', text, { ...metadata, type: 'event', epoch: this.getEpoch() })
@@ -1427,6 +1615,12 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    * @param {number} options.epoch - Filter to a specific epoch
    * @param {number} options.limit - Max results (default 10)
    * @returns {Promise<MemoryRecord[]>} Array of event memories
+   *
+   * @example
+   * ```typescript
+   * const recent = await mem.getEvents({ limit: 20 })                  // newest first
+   * const thisEpoch = await mem.getEvents({ epoch: mem.getEpoch() })   // [] when none were made in this epoch
+   * ```
    */
   async getEvents(options: { epoch?: number; limit?: number } = {}): Promise<MemoryRecord[]> {
     const filterMetadata = options.epoch !== undefined ? { type: 'event', epoch: options.epoch } : { type: 'event' }
@@ -1584,6 +1778,11 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
    * @param {object} options - Settle options
    * @param {number} options.dormantAfterEpochs - Decay horizon (default: the feature option, then 3). 0 disables decay
    * @returns {Promise<{ epoch: number; dormant: number; expired: number }>} The new epoch and how many rows changed
+   *
+   * @example
+   * ```typescript
+   * await mem.settleConsolidation()   // { epoch: 6, dormant: 0, expired: 0 }. The epoch always goes up by 1.
+   * ```
    */
   async settleConsolidation(options: { dormantAfterEpochs?: number } = {}): Promise<{ epoch: number; dormant: number; expired: number }> {
     await this.ensureDb()
@@ -1850,6 +2049,14 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
 
   /**
    * Export all memories in this namespace to a JSON-serializable object.
+   * Rows of every status are included. Embeddings are not.
+   *
+   * @example
+   * ```typescript
+   * const dump = await mem.exportToJson()
+   * // => { namespace: 'shop-demo', epoch: 6, memories: [{ id, category, document, metadata, status, ... }] }
+   * await container.fs.writeFileAsync('memory-backup.json', JSON.stringify(dump, null, 2))
+   * ```
    */
   async exportToJson(): Promise<{ namespace: string; epoch: number; memories: MemoryRecord[] }> {
     await this.ensureDb()
@@ -1869,9 +2076,22 @@ export class Memory extends Feature<MemoryState, MemoryOptions> {
   /**
    * Import memories from a JSON export. Optionally replaces all existing memories.
    *
+   * Each row is embedded again and stored as a new active belief with a new id.
+   * Only `category`, `document` and `metadata` are read, so a row that was retracted
+   * or superseded in the export comes back active. Pass `false` as the second
+   * argument to add to what is there, or everything in the namespace is deleted first.
+   *
    * @param {object} data - The exported data object
    * @param {boolean} replace - If true, wipe existing memories before importing (default true)
    * @returns {Promise<number>} Number of memories imported
+   *
+   * @example
+   * ```typescript
+   * const added = await mem.importFromJson({
+   *   memories: [{ category: 'facts', document: 'The shop sells helmets', metadata: { source: 'owner' } }],
+   * }, false)
+   * // => 1
+   * ```
    */
   async importFromJson(data: { namespace?: string; epoch?: number; memories: Array<{ category: string; document: string; metadata?: Record<string, any> }> }, replace = true): Promise<number> {
     await this.ensureDb()

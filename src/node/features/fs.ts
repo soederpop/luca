@@ -153,6 +153,11 @@ export class FS extends Feature {
    * Synchronously reads a file and returns its contents as a string.
    * added this method because AI Assistants are understandly confused by this deviation from 2000's era node style
    * @alias readFile
+   *
+   * @example
+   * ```typescript
+   * const text = fs.readFileSync('README.md') // same as fs.readFile: a utf-8 string
+   * ```
    */
   readFileSync(path: string, encoding?: BufferEncoding | null): string | Buffer {
     return this.readFile(path,encoding)
@@ -245,6 +250,11 @@ export class FS extends Feature {
   /**
     * Read and parse a JSON file synchronously
     * @alias readJson
+   *
+   * @example
+   * ```typescript
+   * const pkg = fs.readJsonSync('package.json') // same as fs.readJson: the parsed object
+   * ```
    */
   readJsonSync(path: string): any {
     return this.readJson(path)
@@ -305,6 +315,11 @@ export class FS extends Feature {
   /**
    * Asynchronously reads the contents of a directory.
    * @alias readdir
+   *
+   * @example
+   * ```typescript
+   * const names = await fs.readdirAsync('src') // => ['index.ts'] (names, not paths)
+   * ```
    */
   async readdirAsync(path: string): Promise<string[]> {
     return this.readdir(path)
@@ -313,6 +328,11 @@ export class FS extends Feature {
   /**
    * Asynchronously reads the contents of a directory (camelCase spelling).
    * @alias readdir
+   *
+   * @example
+   * ```typescript
+   * const names = await fs.readDir('src') // => ['index.ts'] (names, not paths)
+   * ```
    */
   async readDir(path: string): Promise<string[]> {
     return this.readdir(path)
@@ -321,6 +341,11 @@ export class FS extends Feature {
   /**
    * Synchronously reads the contents of a directory (camelCase spelling).
    * @alias readdirSync
+   *
+   * @example
+   * ```typescript
+   * const names = fs.readDirSync('src') // => ['index.ts'] (names, not paths)
+   * ```
    */
   readDirSync(path: string): string[] {
     return this.readdirSync(path)
@@ -353,6 +378,11 @@ export class FS extends Feature {
   /**
    * Synchronously writes content to a file (node's name).
    * @alias writeFile
+   *
+   * @example
+   * ```typescript
+   * fs.writeFileSync('output.txt', 'Hello World') // same as fs.writeFile. The parent folder must exist.
+   * ```
    */
   writeFileSync(path: string, content: Buffer | string, options?: { mode?: number }): void {
     this.writeFile(path, content, options)
@@ -387,6 +417,10 @@ export class FS extends Feature {
    * @example
    * ```typescript
    * fs.writeJson('config.json', { version: '1.0.0', debug: false })
+   *
+   * // Round trip: write an object, read it back
+   * fs.writeJson('shop.json', { name: 'Bicycle Shop', open: true })
+   * const shop = fs.readJson('shop.json') // => { name: 'Bicycle Shop', open: true }
    * ```
    */
   writeJson(path: string, data: any, indent: number = 2): void {
@@ -396,6 +430,11 @@ export class FS extends Feature {
   /**
    * Synchronously writes an object to a file as JSON.
    * @alias writeJson
+   *
+   * @example
+   * ```typescript
+   * fs.writeJsonSync('config.json', { version: '1.0.0' }) // same as fs.writeJson
+   * ```
    */
   writeJsonSync(path: string, data: any, indent: number = 2): void {
     this.writeJson(path, data, indent)
@@ -437,6 +476,11 @@ export class FS extends Feature {
   /**
    * Synchronously appends content to a file (node's name).
    * @alias appendFile
+   *
+   * @example
+   * ```typescript
+   * fs.appendFileSync('log.txt', 'New line\n') // same as fs.appendFile. Creates the file if it is missing.
+   * ```
    */
   appendFileSync(path: string, content: Buffer | string): void {
     this.appendFile(path, content)
@@ -587,6 +631,11 @@ export class FS extends Feature {
   /**
    * Synchronously creates a directory, including parent directories — always recursive.
    * @alias ensureFolder
+   *
+   * @example
+   * ```typescript
+   * const dir = fs.mkdirSync('logs/debug') // => absolute path. Creates parents, no error if it exists.
+   * ```
    */
   mkdirSync(path: string, _options: { recursive?: boolean } = {}): string {
     return this.ensureFolder(path)
@@ -595,6 +644,11 @@ export class FS extends Feature {
   /**
    * Asynchronously creates a directory, including parent directories — always recursive.
    * @alias ensureFolderAsync
+   *
+   * @example
+   * ```typescript
+   * const dir = await fs.mkdirAsync('logs/debug') // => absolute path. Creates parents, no error if it exists.
+   * ```
    */
   async mkdirAsync(path: string, _options: { recursive?: boolean } = {}): Promise<string> {
     return this.ensureFolderAsync(path)
@@ -603,6 +657,11 @@ export class FS extends Feature {
   /**
    * Synchronously ensures a directory exists (fs-extra's name).
    * @alias ensureFolder
+   *
+   * @example
+   * ```typescript
+   * const dir = fs.ensureDir('logs/debug') // => absolute path of the folder
+   * ```
    */
   ensureDir(path: string): string {
     return this.ensureFolder(path)
@@ -611,6 +670,11 @@ export class FS extends Feature {
   /**
    * Asynchronously ensures a directory exists (fs-extra's name).
    * @alias ensureFolderAsync
+   *
+   * @example
+   * ```typescript
+   * const dir = await fs.ensureDirAsync('logs/debug') // => absolute path of the folder
+   * ```
    */
   async ensureDirAsync(path: string): Promise<string> {
     return this.ensureFolderAsync(path)
@@ -686,6 +750,11 @@ export class FS extends Feature {
   /**
    * Asynchronously checks if a path exists (fs-extra's name).
    * @alias existsAsync
+   *
+   * @example
+   * ```typescript
+   * const found = await fs.pathExists('package.json') // => true
+   * ```
    */
   async pathExists(path: string): Promise<boolean> {
     return this.existsAsync(path)
@@ -694,6 +763,11 @@ export class FS extends Feature {
   /**
    * Synchronously checks if a path exists (fs-extra's name).
    * @alias exists
+   *
+   * @example
+   * ```typescript
+   * const found = fs.pathExistsSync('missing.txt') // => false
+   * ```
    */
   pathExistsSync(path: string): boolean {
     return this.exists(path)
@@ -751,6 +825,14 @@ export class FS extends Feature {
    *
    * @param {string} path - The path to check
    * @returns {boolean} True if the path is a symlink
+   *
+   * @example
+   * ```typescript
+   * fs.symlink('README.md', 'readme-link')
+   * fs.isSymlink('readme-link') // => true
+   * fs.isSymlink('README.md')   // => false
+   * fs.isSymlink('missing.txt') // => false (never throws)
+   * ```
    */
   isSymlink(path: string): boolean {
     const filePath = this.container.paths.resolve(path);
@@ -762,6 +844,14 @@ export class FS extends Feature {
    *
    * @param {string} path - The path to resolve
    * @returns {string} The real path after resolving all symlinks
+   *
+   * Synchronous. Throws ENOENT when the path (or a link's target) does not exist.
+   *
+   * @example
+   * ```typescript
+   * fs.symlink('README.md', 'readme-link')
+   * const real = fs.realpath('readme-link') // => absolute path that ends in 'README.md'
+   * ```
    */
   realpath(path: string): string {
     const filePath = this.container.paths.resolve(path);
@@ -845,6 +935,11 @@ export class FS extends Feature {
   /**
    * Synchronously returns the stat object for a file or directory (node's name).
    * @alias stat
+   *
+   * @example
+   * ```typescript
+   * const info = fs.statSync('package.json') // same as fs.stat: info.size, info.mtime, info.isDirectory()
+   * ```
    */
   statSync(path: string): Stats {
     return this.stat(path)
@@ -1105,6 +1200,13 @@ export class FS extends Feature {
    * path is silently ignored (matching {@link unlinkSync}). Pass through
    * `rm(path, { force: false })` for strict ENOENT behavior.
    * @alias rm
+   *
+   * @example
+   * ```typescript
+   * fs.writeFile('old.txt', 'x')
+   * await fs.unlink('old.txt')
+   * await fs.unlink('old.txt') // no error: a missing path is ignored
+   * ```
    */
   async unlink(path: string) {
     return this.rm(path)
@@ -1113,6 +1215,12 @@ export class FS extends Feature {
   /**
    * Synchronously removes a file (node's name).
    * @alias rmSync
+   *
+   * @example
+   * ```typescript
+   * fs.writeFile('old.txt', 'x')
+   * fs.unlinkSync('old.txt') // a missing path is ignored
+   * ```
    */
   unlinkSync(path: string): void {
     this.rmSync(path)
@@ -1121,6 +1229,12 @@ export class FS extends Feature {
   /**
    * Asynchronously removes a file.
    * @alias rm
+   *
+   * @example
+   * ```typescript
+   * fs.ensureFile('temp/cache/a.tmp', '')
+   * await fs.rmAsync('temp/cache', { recursive: true }) // same as fs.rm
+   * ```
    */
   async rmAsync(path: string, options: { recursive?: boolean; force?: boolean } = {}) {
     return this.rm(path, options)
@@ -1129,6 +1243,12 @@ export class FS extends Feature {
   /**
    * Asynchronously removes a directory and all its contents.
    * @alias rmdir
+   *
+   * @example
+   * ```typescript
+   * fs.ensureFile('temp/cache/a.tmp', '')
+   * await fs.rmdirAsync('temp/cache') // removes the folder and everything in it
+   * ```
    */
   async rmdirAsync(dirPath: string) {
     return this.rmdir(dirPath)
@@ -1164,6 +1284,11 @@ export class FS extends Feature {
   /**
    * Synchronously copies a file or directory.
    * @alias copy
+   *
+   * @example
+   * ```typescript
+   * fs.copySync('src', 'backup/src') // same as fs.copy: file or folder, creates parent folders
+   * ```
    */
   copySync(src: string, dest: string, options: { overwrite?: boolean } = {}): void {
     this.copy(src, dest, options)
@@ -1172,6 +1297,11 @@ export class FS extends Feature {
   /**
    * Asynchronously copies a file or directory (node's `fs/promises` name).
    * @alias copyAsync
+   *
+   * @example
+   * ```typescript
+   * await fs.cp('src', 'backup/src') // same as fs.copyAsync. Always recursive, no { recursive: true } needed.
+   * ```
    */
   async cp(src: string, dest: string, options: { overwrite?: boolean } = {}) {
     return this.copyAsync(src, dest, options)
@@ -1180,6 +1310,11 @@ export class FS extends Feature {
   /**
    * Synchronously copies a file or directory (node's name).
    * @alias copy
+   *
+   * @example
+   * ```typescript
+   * fs.cpSync('src/index.ts', 'backup/index.ts') // same as fs.copy. Always recursive for folders.
+   * ```
    */
   cpSync(src: string, dest: string, options: { overwrite?: boolean } = {}): void {
     this.copy(src, dest, options)
@@ -1279,6 +1414,12 @@ export class FS extends Feature {
   /**
    * Synchronously moves a file or directory.
    * @alias move
+   *
+   * @example
+   * ```typescript
+   * fs.writeFile('draft.txt', 'work in progress')
+   * fs.moveSync('draft.txt', 'final/document.txt') // same as fs.move: creates 'final/' if needed
+   * ```
    */
   moveSync(src: string, dest: string): void {
     this.move(src, dest)
@@ -1287,6 +1428,12 @@ export class FS extends Feature {
   /**
    * Asynchronously moves (renames) a file or directory (node's `fs/promises` name).
    * @alias moveAsync
+   *
+   * @example
+   * ```typescript
+   * fs.writeFile('draft.txt', 'work in progress')
+   * await fs.rename('draft.txt', 'final/document.txt') // same as fs.moveAsync: creates 'final/' if needed
+   * ```
    */
   async rename(src: string, dest: string) {
     return this.moveAsync(src, dest)
@@ -1295,6 +1442,12 @@ export class FS extends Feature {
   /**
    * Synchronously moves (renames) a file or directory (node's name).
    * @alias move
+   *
+   * @example
+   * ```typescript
+   * fs.writeFile('draft.txt', 'work in progress')
+   * fs.renameSync('draft.txt', 'final/document.txt') // same as fs.move
+   * ```
    */
   renameSync(src: string, dest: string): void {
     this.move(src, dest)
@@ -1331,7 +1484,9 @@ export class FS extends Feature {
    * const filtered = fs.walk('.', { exclude: ['node_modules', '.git'], include: ['*.ts'] })
    *
    * fs.ensureFile('inbox/contact-1.json', '{}')
-   * const relative = fs.walk('inbox', { relative: true }) // => { files: ['contact-1.json'] }
+   * const relative = fs.walk('inbox', { relative: true })
+   * // => { directories: [], files: ['contact-1.json'] }
+   * // Without relative: true each entry is an absolute path.
    * ```
    */
   walk(basePath: string, options: WalkOptions = {}): { directories: string[], files: string[] } {
@@ -1418,7 +1573,7 @@ export class FS extends Feature {
    *
    * await fs.ensureFileAsync('inbox/contact-1.json', '{}')
    * const files = await fs.walkAsync('inbox', { relative: true })
-   * // files.files => ['contact-1.json']
+   * // files => { directories: [], files: ['contact-1.json'] }
    * ```
    */
   async walkAsync(baseDir: string, options: WalkOptions = {}): Promise<{ directories: string[], files: string[] }> {

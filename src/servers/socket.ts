@@ -133,6 +133,31 @@ export class WebsocketServer<T extends ServerState = ServerState, K extends Sock
      * Feed an HTTP `upgrade` event to this server. Only meaningful in `noServer`
      * mode — wire it from your own http.Server:
      * `httpServer.on('upgrade', (req, socket, head) => wsServer.handleUpgrade(req, socket, head))`.
+     * Use it to put WebSocket connections on the port of an HTTP server you
+     * already run, and to choose per request which upgrades to accept.
+     *
+     * @param request - The http.IncomingMessage of the upgrade request
+     * @param socket - The network socket
+     * @param head - The first packet of the upgraded stream
+     *
+     * @example
+     * ```typescript
+     * const web = container.server('express')
+     * const port = await container.feature('networking').findOpenPort(3000)
+     * await web.start({ port })
+     *
+     * const sockets = container.server('websocket', { noServer: true })
+     * await sockets.start() // binds no port in noServer mode
+     * web.httpServer.on('upgrade', (req, socket, head) => {
+     *   if (req.url === '/live') sockets.handleUpgrade(req, socket, head)
+     *   else socket.destroy()
+     * })
+     * sockets.on('message', (data, ws) => sockets.send(ws, { echo: data }))
+     * // clients connect to ws://localhost:<port>/live
+     *
+     * await sockets.stop()
+     * await web.stop()
+     * ```
      */
     handleUpgrade(request: any, socket: any, head: any): void {
       this.wss.handleUpgrade(request, socket, head, (ws) => {
@@ -148,6 +173,19 @@ export class WebsocketServer<T extends ServerState = ServerState, K extends Sock
      * `Buffer`/`ArrayBuffer`/typed array is broadcast as a raw binary frame and
      * a `string` as a raw text frame (see {@link encodeWireFrame}). The frame is
      * encoded once and reused across all connections.
+     * @param message - An object (sent as JSON), a string or binary data
+     * @returns This server
+     *
+     * @example
+     * ```typescript
+     * const server = container.server('websocket')
+     * const port = await container.feature('networking').findOpenPort(8081)
+     * await server.start({ port })
+     * // every connected client gets one 'message' event with { type: 'sale', percent: 10 }
+     * await server.broadcast({ type: 'sale', percent: 10 })
+     * console.log(server.connections.size) // every socket that has connected; closed ones are not removed
+     * await server.stop()
+     * ```
      */
     async broadcast(message: any): Promise<this> {
       const frame = encodeWireFrame(message)
@@ -162,6 +200,29 @@ export class WebsocketServer<T extends ServerState = ServerState, K extends Sock
      * Send a message to one client. Objects are JSON-encoded; a
      * `Buffer`/`ArrayBuffer`/typed array is sent as a raw binary frame and a
      * `string` as a raw text frame (see {@link encodeWireFrame}).
+     * @param ws - The client socket: the second argument of the `message` event, or the argument of the `connection` event
+     * @param message - An object (sent as JSON), a string or binary data
+     * @returns This server
+     *
+     * @example
+     * ```typescript
+     * const server = container.server('websocket')
+     * const port = await container.feature('networking').findOpenPort(8081)
+     * await server.start({ port })
+     * // The handler signature is (data, ws). Reply to the client that sent the message:
+     * server.on('message', (data, ws) => {
+     *   if (data.type === 'hello') server.send(ws, { type: 'welcome', to: data.name })
+     * })
+     * server.on('connection', (ws) => server.send(ws, { type: 'ready' }))
+     *
+     * const client = container.client('websocket', { baseURL: `ws://localhost:${port}` })
+     * client.on('message', (data) => console.log(data)) // { type: 'ready' } then { type: 'welcome', to: 'Ada' }
+     * await client.connect()
+     * await client.send({ type: 'hello', name: 'Ada' })
+     * await new Promise((resolve) => setTimeout(resolve, 200))
+     * await client.disconnect()
+     * await server.stop()
+     * ```
      */
     async send(ws: any, message: any): Promise<this> {
       await ws.send(encodeWireFrame(message))
@@ -254,6 +315,23 @@ export class WebsocketServer<T extends ServerState = ServerState, K extends Sock
      *
      * @param options - Optional runtime overrides for port and host
      * @throws Error with `code: 'EADDRINUSE'` when an explicitly requested port is busy
+     * @returns This server
+     *
+     * @example
+     * ```typescript
+     * const server = container.server('websocket')
+     * const port = await container.feature('networking').findOpenPort(8081)
+     * await server.start({ port })
+     * console.log(server.isListening, server.port === port) // true true
+     * server.on('message', (data, ws) => console.log('got', data)) // data is already JSON-parsed
+     *
+     * // A busy port that you asked for by number throws:
+     * // try { await other.start({ port }) } catch (err) { err.code === 'EADDRINUSE' }
+     *
+     * // Share the port of an express server instead of binding one:
+     * // container.server('websocket', { server: expressServer, path: '/ws' })
+     * await server.stop()
+     * ```
      */
     override async start(options?: StartOptions): Promise<this> {
       if (this.isListening) {
@@ -348,6 +426,22 @@ export class WebsocketServer<T extends ServerState = ServerState, K extends Sock
       })
     }
 
+    /**
+     * Close every client connection and stop listening. Pending `ask()` calls
+     * reject with 'WebSocket server stopped'. Waits at most 500ms, so it never
+     * hangs a script.
+     *
+     * @returns This server
+     *
+     * @example
+     * ```typescript
+     * const server = container.server('websocket')
+     * const port = await container.feature('networking').findOpenPort(8081)
+     * await server.start({ port })
+     * await server.stop()
+     * console.log(server.isListening, server.isStopped) // false true
+     * ```
+     */
     override async stop(): Promise<this> {
       if (this.isStopped) {
         return this

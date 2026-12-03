@@ -372,8 +372,20 @@ export class SkillsLibrary extends Feature<SkillsLibraryState, SkillsLibraryOpti
 
 	/**
 	 * Start the skills library: read config, scan all locations.
+	 * `list()` and `find()` return nothing before this runs. It reads
+	 * `~/.luca/skills.json` and creates that file when it is missing. Set the
+	 * `configPath` option to keep a script away from the home folder.
 	 *
 	 * @returns This instance for chaining
+	 *
+	 * @example
+	 * ```typescript
+	 * const lib = container.feature('skillsLibrary', { locations: [container.paths.resolve('my-skills')] })
+	 * lib.list()   // [] before start
+	 * await lib.start()
+	 * lib.availableSkills   // ['tire-repair', 'invoicing']
+	 * lib.skillsTable       // { 'tire-repair': 'How to fix a flat tire', invoicing: 'How to write an invoice' }
+	 * ```
 	 */
 	async start(): Promise<SkillsLibrary> {
 		if (this.isStarted) return this
@@ -460,9 +472,16 @@ export class SkillsLibrary extends Feature<SkillsLibraryState, SkillsLibraryOpti
 	}
 
 	/**
-	 * Remove a skill location and its skills from the library.
+	 * Remove a skill location and its skills from the library. This also removes
+	 * the location from `~/.luca/skills.json`, so later processes lose it too.
 	 *
 	 * @param locationPath - The location path to remove
+	 *
+	 * @example
+	 * ```typescript
+	 * await lib.removeLocation(container.paths.resolve('my-skills'))
+	 * lib.list()   // no longer has the skills from that folder
+	 * ```
 	 */
 	async removeLocation(locationPath: string): Promise<void> {
 		const resolved = this.expandHome(locationPath)
@@ -487,8 +506,17 @@ export class SkillsLibrary extends Feature<SkillsLibraryState, SkillsLibraryOpti
 
 	/**
 	 * Scan a location folder for skill subfolders containing SKILL.md.
+	 * `start()` and `addLocation()` call this. On its own it adds the skills but
+	 * does not record the folder in `state.locations` or update `state.skillCount`,
+	 * so prefer `addLocation(path, { persist: false })`.
 	 *
 	 * @param locationPath - Absolute path to scan
+	 *
+	 * @example
+	 * ```typescript
+	 * await lib.scanLocation(container.paths.resolve('my-skills'))   // pick up a skill written after start
+	 * lib.find('tire-repair')?.description   // 'How to fix a flat tire'
+	 * ```
 	 */
 	async scanLocation(locationPath: string): Promise<void> {
 		const { fs, paths } = this.container
@@ -524,12 +552,33 @@ export class SkillsLibrary extends Feature<SkillsLibraryState, SkillsLibraryOpti
 		}
 	}
 
-	/** Return all discovered skills (respects the `only` filter). */
+	/**
+	 * Return all discovered skills (respects the `only` filter). Empty until `start()` has run.
+	 * A skill's `name` is its folder name, not a `name` field in the SKILL.md frontmatter.
+	 *
+	 * @example
+	 * ```typescript
+	 * const lib = await container.feature('skillsLibrary', { locations: [container.paths.resolve('my-skills')] }).start()
+	 * lib.list()
+	 * // => [{ name: 'tire-repair', description: 'How to fix a flat tire',
+	 * //       path: '/project/my-skills/tire-repair', skillFilePath: '/project/my-skills/tire-repair/SKILL.md',
+	 * //       locationPath: '/project/my-skills', meta: { description: 'How to fix a flat tire' } }, ...]
+	 * ```
+	 */
 	list(): SkillInfo[] {
 		return Object.values(this.filteredSkills)
 	}
 
-	/** Find a skill by name. */
+	/**
+	 * Find a skill by name (the folder name). Returns undefined for an unknown name
+	 * and before `start()`. It does not apply the `only` filter.
+	 *
+	 * @example
+	 * ```typescript
+	 * const skill = lib.find('tire-repair')
+	 * if (skill) console.log(container.fs.readFile(skill.skillFilePath))
+	 * ```
+	 */
 	find(skillName: string): SkillInfo | undefined {
 		return this.skills[skillName]
 	}
@@ -539,6 +588,13 @@ export class SkillsLibrary extends Feature<SkillsLibraryState, SkillsLibraryOpti
 	 *
 	 * @param skillName - Name of the skill to create a reader for
 	 * @returns A DocsReader instance rooted at the skill's folder
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) reader.ask needs a model
+	 * const reader = lib.createSkillReader('tire-repair')   // throws for an unknown skill
+	 * const answer = await reader.ask('Which tools do I need?')
+	 * ```
 	 */
 	createSkillReader(skillName: string): DocsReader {
 		const skill = this.find(skillName)
@@ -551,8 +607,18 @@ export class SkillsLibrary extends Feature<SkillsLibraryState, SkillsLibraryOpti
 	 * Create a tmp directory containing symlinked/copied skill folders by name,
 	 * suitable for passing to claude --add-dir.
 	 *
+	 * The folders are copied once. The same list of names returns the same folder
+	 * again without a new copy, so later edits to a skill do not show up there.
+	 *
 	 * @param skillNames - Array of skill names to include
 	 * @returns Absolute path to the created directory
+	 *
+	 * @example
+	 * ```typescript
+	 * const dir = lib.ensureFolderCreatedWithSkillsByName(['tire-repair'])
+	 * // => '<os tmpdir>/luca-skills/i2g24h', which holds a tire-repair/ folder
+	 * // Throws 'Skill "x" not found in the library' for an unknown name.
+	 * ```
 	 */
 	ensureFolderCreatedWithSkillsByName(skillNames: string[]): string {
 		const { fs, paths, os } = this.container
@@ -585,6 +651,14 @@ export class SkillsLibrary extends Feature<SkillsLibraryState, SkillsLibraryOpti
 	 *
 	 * @param spec - Skill names and/or folders containing skill subfolders
 	 * @returns Skill folders keyed by skill name, sorted by name
+	 *
+	 * @example
+	 * ```typescript
+	 * lib.resolveSkillFolders({ skills: ['invoicing'] })
+	 * // => [{ name: 'invoicing', path: '/project/my-skills/invoicing' }]
+	 * lib.resolveSkillFolders({ folders: [container.paths.resolve('my-skills')] }).map(s => s.name)
+	 * // => ['invoicing', 'tire-repair']. Folders work before start(); an unknown name throws.
+	 * ```
 	 */
 	resolveSkillFolders(spec: SkillsPluginSpec): Array<{ name: string; path: string }> {
 		const { fs, paths } = this.container
@@ -705,7 +779,18 @@ export class SkillsLibrary extends Feature<SkillsLibraryState, SkillsLibraryOpti
 
 	// --- Tool handlers for assistant.use(skillsLibrary) ---
 
-	/** Search available skills, optionally filtered by a query string. Respects the `only` filter. */
+	/**
+	 * Search available skills, optionally filtered by a query string. Respects the `only` filter.
+	 * This is the tool handler, so it takes one args object and returns markdown text, not an array.
+	 * For data use `list()`. The query is a substring match on name and description. Starts the library if needed.
+	 *
+	 * @example
+	 * ```typescript
+	 * await lib.searchAvailableSkills({ query: 'tire' })
+	 * // => '- **tire-repair**: How to fix a flat tire\n  Path: /project/my-skills/tire-repair'
+	 * await lib.searchAvailableSkills({ query: 'zzz' })   // 'No skills found.'
+	 * ```
+	 */
 	async searchAvailableSkills({ query }: { query?: string } = {}): Promise<string> {
 		if (!this.isStarted) await this.start()
 
@@ -724,7 +809,17 @@ export class SkillsLibrary extends Feature<SkillsLibraryState, SkillsLibraryOpti
 		return skills.map(s => `- **${s.name}**: ${s.description || '(no description)'}\n  Path: ${s.path}`).join('\n')
 	}
 
-	/** Load a skill's full SKILL.md content and metadata. */
+	/**
+	 * Load a skill's full SKILL.md content and metadata as one string: a short header
+	 * (name, description, path), a `---` line, then the whole file with its frontmatter.
+	 * An unknown name does not throw. It returns the text `Skill "x" not found.`
+	 *
+	 * @example
+	 * ```typescript
+	 * const text = await lib.loadSkill({ skillName: 'tire-repair' })
+	 * // => '# Skill: tire-repair\n\n**Description:** How to fix a flat tire\n**Path:** /project/my-skills/tire-repair\n\n---\n\n...'
+	 * ```
+	 */
 	async loadSkill({ skillName }: { skillName: string }): Promise<string> {
 		if (!this.isStarted) await this.start()
 
@@ -736,7 +831,16 @@ export class SkillsLibrary extends Feature<SkillsLibraryState, SkillsLibraryOpti
 		return `# Skill: ${skill.name}\n\n**Description:** ${skill.description}\n**Path:** ${skill.path}\n\n---\n\n${content}`
 	}
 
-	/** Ask a question about a specific skill using a DocsReader. */
+	/**
+	 * Ask a question about a specific skill using a DocsReader. Returns the answer text.
+	 * Throws for an unknown skill name.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const answer = await lib.askSkillBasedQuestion({ skillName: 'tire-repair', question: 'Which tools do I need?' })
+	 * ```
+	 */
 	async askSkillBasedQuestion({ skillName, question }: { skillName: string; question: string }): Promise<string> {
 		if (!this.isStarted) await this.start()
 

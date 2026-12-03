@@ -28,6 +28,8 @@ const DEFAULT_SKIP = new Set([
 	'conversation', 'conversationHistory', 'conversationv2', 'memory', 'semanticSearch', 'mcpBridge',
 	'mcp', 'containerLink', 'dns', 'skillsLibrary', 'docsReader', 'codingTools', 'fileTools', 'openapi',
 	'browserUse', 'cipherSocial', 'claudeController', 'modelProviders', 'telnyxConnector', 'voiceMode', 'socketRepl',
+	// These change the machine or reach a service when run: login services, installs, deploys, mail, containers.
+	'services', 'hermesAgent', 'voiceProviders', 'needle', 'cloudflare', 'internetMail', 'llmProxy',
 ])
 
 type BlockResult = {

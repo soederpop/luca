@@ -81,7 +81,8 @@ export type LlmProxyState = z.infer<typeof LlmProxyStateSchema>
  *
  * // one OpenAI-compatible endpoint for everything
  * const client = container.client('rest', { baseURL: proxy.baseURL })
- * const models = await client.get('/v1/models', { headers: { Authorization: 'Bearer sk-luca-dev' } })
+ * // headers go in the THIRD argument of get; the second is the query object
+ * const models = await client.get('/v1/models', {}, { headers: { Authorization: 'Bearer sk-luca-dev' } })
  *
  * await proxy.stop()
  * ```
@@ -162,6 +163,19 @@ export class LlmProxyServer extends Server<LlmProxyState, LlmProxyOptions> {
    * Rewrite a localhost/127.0.0.1/0.0.0.0 apiBase to the host gateway, since
    * inside the container localhost refers to the container itself, not the
    * machine running backends like LM Studio.
+   * `writeConfig()` applies it to every model, so you only call it to see what
+   * a backend URL becomes. Any other host, and a string that is not a URL, come
+   * back unchanged.
+   *
+   * @param apiBase - A backend base URL
+   * @returns The URL the proxy container must use
+   *
+   * @example
+   * ```typescript
+   * const proxy = container.server('llmProxy', { port: 4000 })
+   * proxy.rewriteApiBase('http://localhost:1234/v1')    // 'http://host.docker.internal:1234/v1'
+   * proxy.rewriteApiBase('http://192.168.1.50:8000/v1') // 'http://192.168.1.50:8000/v1' (unchanged)
+   * ```
    */
   rewriteApiBase(apiBase: string): string {
     try {
@@ -180,6 +194,31 @@ export class LlmProxyServer extends Server<LlmProxyState, LlmProxyOptions> {
    * so secrets never appear in the YAML.
    *
    * @returns The absolute path of the written config.yaml
+   * `start()` calls it for you. It needs no docker, so it is a way to check the
+   * routing table before a start.
+   *
+   * @example
+   * ```typescript
+   * const proxy = container.server('llmProxy', {
+   *   port: 4000,
+   *   masterKey: 'sk-example',
+   *   configDir: container.paths.resolve('tmp/llm-proxy'),
+   *   models: [
+   *     { modelName: 'local-qwen', provider: 'openai', model: 'qwen2.5-32b', apiBase: 'http://localhost:1234/v1', apiKey: 'lm-studio' },
+   *   ],
+   * })
+   * const configPath = await proxy.writeConfig() // '<cwd>/tmp/llm-proxy/config.yaml'
+   * console.log(container.fs.readFile(configPath))
+   * // model_list:
+   * //   - model_name: local-qwen
+   * //     litellm_params:
+   * //       model: openai/qwen2.5-32b
+   * //       api_base: http://host.docker.internal:1234/v1
+   * //       api_key: os.environ/LUCA_LLM_KEY_0
+   * // general_settings:
+   * //   master_key: os.environ/LITELLM_MASTER_KEY
+   * // The key values are in proxy.envFilePath ('<configDir>/.env', mode 0600)
+   * ```
    */
   async writeConfig(): Promise<string> {
     const models = this.options.models || []
@@ -233,6 +272,13 @@ export class LlmProxyServer extends Server<LlmProxyState, LlmProxyOptions> {
   /**
    * Check the proxy's /health/liveliness endpoint.
    * @returns true when the proxy responds with a 2xx status
+   * It never throws: a proxy that is down gives false.
+   *
+   * @example
+   * ```typescript
+   * const proxy = container.server('llmProxy', { port: 4000 })
+   * console.log(await proxy.checkHealth()) // false until start() has finished
+   * ```
    */
   async checkHealth(): Promise<boolean> {
     try {
@@ -251,6 +297,26 @@ export class LlmProxyServer extends Server<LlmProxyState, LlmProxyOptions> {
    * port published and config mounted, then polls /health/liveliness until
    * healthy or `healthCheckTimeoutMs` elapses (failing with the container's
    * recent log output embedded in the error).
+   * The first start pulls the LiteLLM image, which can take minutes.
+   *
+   * @param options.port - Overrides the `port` option
+   * @returns This server
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires docker
+   * const proxy = container.server('llmProxy', {
+   *   port: 4000,
+   *   models: [{ modelName: 'local-qwen', provider: 'openai', model: 'qwen2.5-32b', apiBase: 'http://localhost:1234/v1', apiKey: 'lm-studio' }],
+   * })
+   * try {
+   *   await proxy.start()
+   *   console.log(proxy.baseURL, proxy.state.get('healthy')) // 'http://localhost:4000' true
+   *   // Point any OpenAI-compatible client at `${proxy.baseURL}/v1` with model 'local-qwen'
+   * } catch (error) {
+   *   console.error(error.message) // 'llmProxy requires docker ...' or 'llmProxy did not become healthy ...' with the container logs
+   * }
+   * ```
    */
   override async start(options?: StartOptions): Promise<this> {
     if (this.isListening) {
@@ -335,6 +401,14 @@ export class LlmProxyServer extends Server<LlmProxyState, LlmProxyOptions> {
   /**
    * Stop and remove the LiteLLM container and delete the env file holding
    * injected secrets. Tolerates the container already being gone.
+   * @returns This server
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires docker
+   * await proxy.stop()
+   * console.log(proxy.isListening, proxy.state.get('healthy')) // false false
+   * ```
    */
   override async stop(): Promise<this> {
     if (this.isStopped) {
@@ -366,6 +440,14 @@ export class LlmProxyServer extends Server<LlmProxyState, LlmProxyOptions> {
    * Fetch logs from the LiteLLM container.
    *
    * @param options - Passed through to docker getLogs (follow, tail, since, timestamps)
+   * @returns The log text as one string
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires docker and a started proxy
+   * const text = await proxy.logs({ tail: 50 })
+   * console.log(text.split('\n').slice(-5).join('\n')) // the last five lines
+   * ```
    */
   async logs(options: { follow?: boolean; tail?: number; since?: string; timestamps?: boolean } = {}): Promise<string> {
     return this.docker.getLogs(this.containerName, options)

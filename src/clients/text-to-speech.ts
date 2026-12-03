@@ -51,7 +51,8 @@ export interface SynthesizeOptions {
  *
  * @example
  * ```typescript
- * const tts = container.client('textToSpeech', { baseURL: 'http://chief:8002' })
+ * // (no-run) needs a running speech server
+ * const tts = container.client('textToSpeech', { baseURL: 'http://localhost:8002' })
  * const wav = await tts.synthesize('Hello there', { voice: 'af_heart' })
  * ```
  *
@@ -99,6 +100,7 @@ export class TextToSpeechClient extends RestClient<TextToSpeechState, TextToSpee
    *
    * @example
    * ```typescript
+   * // (no-run) needs a running speech server
    * const mp3 = await tts.synthesize('Done.', { format: 'mp3' })
    * ```
    */
@@ -131,6 +133,7 @@ export class TextToSpeechClient extends RestClient<TextToSpeechState, TextToSpee
    *
    * @example
    * ```typescript
+   * // (no-run) needs a running speech server
    * const { pcm, sampleRate } = await tts.synthesizePcm('Hello')
    * ```
    */
@@ -168,6 +171,7 @@ export class TextToSpeechClient extends RestClient<TextToSpeechState, TextToSpee
    *
    * @example
    * ```typescript
+   * // (no-run) needs a running speech server
    * await tts.connect()
    * ```
    */

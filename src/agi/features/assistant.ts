@@ -302,6 +302,35 @@ export type ResearchJob = Entity<ResearchJobState, ResearchJobOptions, ResearchJ
  * })
  * const answer = await assistant.ask('What capabilities do you have?')
  * ```
+ *
+ * @example
+ * ```typescript
+ * // (no-run) needs a model
+ * // An assistant folder, relative to the project:
+ * //   assistants/shop-helper/CORE.md    system prompt, with optional YAML frontmatter (model, provider, maxTokens...)
+ * //   assistants/shop-helper/tools.ts   optional: `export const schemas = { name: z.object({...}) }` and one exported function per tool
+ * //   assistants/shop-helper/hooks.ts   optional: exported functions named after events, called with (assistant, ...args)
+ * const assistant = container.feature('assistant', { folder: 'assistants/shop-helper' })
+ *
+ * // use() takes a helper INSTANCE, made with its own options. Its tools become the assistant's tools.
+ * const notes = container.feature('contentDb', { rootPath: container.paths.resolve('notes') })
+ * assistant.use(notes)
+ * Object.keys(assistant.tools)   // ['getOpeningHours', 'getCollectionOverview', 'listDocuments', 'readDocument', ...]
+ *
+ * const answer = await assistant.ask('Which supplier ships fastest?')
+ * // `answer` is the reply text, a string. ask() starts the assistant on first use.
+ * await assistant.stop()
+ * ```
+ *
+ * @example
+ * ```typescript
+ * // (no-run) needs a model
+ * // No folder: give the prompt and add tools in code.
+ * const helper = container.feature('assistant', { systemPrompt: 'You help customers of a bicycle shop.' })
+ * helper.addTool('getPrice', async ({ item }) => ({ item, price: 12 }),
+ *   z.object({ item: z.string().describe('Item name') }).describe('Look up the price of an item'))
+ * const reply = await helper.ask('How much is an inner tube?')
+ * ```
  */
 export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	static override stateSchema = AssistantStateSchema
@@ -347,9 +376,34 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	/**
 	 * Register an interceptor at a given point in the pipeline.
 	 *
+	 * The points are `beforeAsk`, `beforeTurn`, `beforeToolCall`, `afterToolCall` and
+	 * `beforeResponse`. Any other name throws. Each interceptor must call `await next()`
+	 * to let the rest of the chain run, and changes `ctx` to change what happens.
+	 *
 	 * @param point - The interception point
 	 * @param fn - Middleware function receiving (ctx, next)
 	 * @returns this, for chaining
+	 *
+	 * @example
+	 * ```typescript
+	 * // beforeAsk ctx: { question, options, result? }. Set ctx.result to answer without the model.
+	 * assistant.intercept('beforeAsk', async (ctx, next) => {
+	 *   if (typeof ctx.question === 'string' && ctx.question.includes('refund')) {
+	 *     ctx.result = 'Please email hello@example.com about refunds.'
+	 *     return
+	 *   }
+	 *   await next()
+	 * })
+	 *
+	 * // beforeToolCall ctx: { name, args, result?, skip? }. Set skip and result to block a tool.
+	 * assistant.intercept('beforeToolCall', async (ctx, next) => {
+	 *   if (ctx.name === 'deleteOrder') { ctx.skip = true; ctx.result = JSON.stringify({ error: 'Not allowed' }) }
+	 *   await next()
+	 * })
+	 *
+	 * // beforeResponse ctx: { text }. Rewrite the final reply.
+	 * assistant.intercept('beforeResponse', async (ctx, next) => { await next(); ctx.text = ctx.text.trim() })
+	 * ```
 	 */
 	intercept<K extends InterceptorPoint>(point: K, fn: InterceptorFn<InterceptorPoints[K]>): this {
 		if (!(point in this.interceptors)) {
@@ -371,6 +425,14 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * @param hookName - The hook to trigger (matches an export name from hooks.ts)
 	 * @param args - Arguments passed to the hook after the assistant instance
 	 * @returns The hook's return value, or undefined if no hook exists
+	 *
+	 * @example
+	 * ```typescript
+	 * // hooks.ts: export function greet(assistant, name) { return `Hello ${name} from ${assistant.assistantName}` }
+	 * const assistant = container.feature('assistant', { folder: 'assistants/shop-helper' })
+	 * await assistant.triggerHook('greet', 'Sam')   // 'Hello Sam from shop-helper'
+	 * await assistant.triggerHook('noSuchHook')     // undefined, no error
+	 * ```
 	 */
 	async triggerHook(hookName: string, ...args: any[]): Promise<any> {
 		const hooks = (this.state.get('hooks') || {}) as Record<string, (...args: any[]) => any>
@@ -760,7 +822,19 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 		return this._delegationDisabled || !!this.options.delegationDisabled || this.isFork
 	}
 
-	/** Permanently remove delegation capabilities from a child, including after reload. */
+	/**
+	 * Permanently remove delegation capabilities from a child, including after reload.
+	 * It removes the assistantDelegator tools and their prompt text. There is no way to turn them back on.
+	 *
+	 * @example
+	 * ```typescript
+	 * const assistant = container.feature('assistant', { systemPrompt: 'You coordinate.' })
+	 * assistant.use(container.feature('assistantDelegator'))
+	 * assistant.disableDelegation()
+	 * assistant.delegationDisabled                   // true
+	 * assistant.toolFilterDecision('delegateTask')   // { included: false, excludedBy: 'delegationDisabled' }
+	 * ```
+	 */
 	disableDelegation(): this {
 		this._delegationDisabled = true
 		for (const name of delegationToolNames) this.removeTool(name)
@@ -795,6 +869,14 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * @param key - A unique identifier for this extension
 	 * @param value - The text to append
 	 * @returns this, for chaining
+	 *
+	 * @example
+	 * ```typescript
+	 * assistant.addSystemPromptExtension('tone', 'Answer in one sentence.')
+	 * assistant.systemPromptExtensions   // { tone: 'Answer in one sentence.' }
+	 * assistant.effectiveSystemPrompt    // the base prompt, a blank line, then 'Answer in one sentence.'
+	 * // Call it again with the same key to replace the text. It works before and after start().
+	 * ```
 	 */
 	addSystemPromptExtension(key: string, value: string): this {
 		if (this.delegationDisabled && key === delegationPromptKey) return this
@@ -809,6 +891,12 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 *
 	 * @param key - The identifier of the extension to remove
 	 * @returns this, for chaining
+	 *
+	 * @example
+	 * ```typescript
+	 * assistant.removeSystemPromptExtension('tone')
+	 * 'tone' in assistant.systemPromptExtensions   // false
+	 * ```
 	 */
 	removeSystemPromptExtension(key: string): this {
 		const current = { ...this.systemPromptExtensions }
@@ -871,7 +959,17 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 		return [...this._configuredUse]
 	}
 
-	/** Resolve whether one tool survives the assistant's current filters. */
+	/**
+	 * Resolve whether one tool survives the assistant's current filters
+	 * (`toolNames`, `allowTools`, `forbidTools`). It answers for any name, also one that is not registered.
+	 *
+	 * @example
+	 * ```typescript
+	 * const assistant = container.feature('assistant', { systemPrompt: 'You tidy files.', forbidTools: ['delete*'] })
+	 * assistant.toolFilterDecision('deleteFile')   // { included: false, excludedBy: 'forbidTools: delete*' }
+	 * assistant.toolFilterDecision('readFile')     // { included: true, excludedBy: null }
+	 * ```
+	 */
 	toolFilterDecision(name: string): ToolFilterDecision {
 		if (this.delegationDisabled && delegationToolNames.includes(name as any)) return { included: false, excludedBy: 'delegationDisabled' }
 		return resolveToolFilterDecision(name, this.effectiveOptions)
@@ -905,6 +1003,11 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * When passed a Helper instance that exposes tools via toTools(),
 	 * those tools are automatically added to this assistant.
 	 *
+	 * Pass an instance, not an id string. Make it with the options it needs, because
+	 * its tools act on that instance. A helper that fails to register logs an error
+	 * and is skipped: `use()` does not throw. Two helpers with a tool of the same
+	 * name: the last one wins, with a warning.
+	 *
 	 * @param fnOrHelper - Setup function or Helper instance
 	 * @returns this, for chaining
 	 *
@@ -913,6 +1016,24 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * assistant
 	 *   .use(setupLogging)
 	 *   .use(container.feature('git'))
+	 * ```
+	 *
+	 * @example
+	 * ```typescript
+	 * const assistant = container.feature('assistant', { systemPrompt: 'You answer from the notes.' })
+	 *
+	 * // A helper instance with its options: the tools read THIS folder.
+	 * const notes = container.feature('contentDb', { rootPath: container.paths.resolve('notes') })
+	 * assistant.use(notes)
+	 * assistant.toolSources.listDocuments   // 'contentDb'
+	 *
+	 * // Or only some of a helper's tools (use one form or the other for the same helper):
+	 * assistant.use(notes.toTools({ only: ['listDocuments', 'readDocument'] }))
+	 *
+	 * // A function, for setup that is not a tool. It may be async; start() waits for it.
+	 * assistant.use((a) => { a.addSystemPromptExtension('tone', 'Answer in one sentence.') })
+	 *
+	 * // In an assistant folder, tools.ts does the same with: export const use = [container.feature('contentDb', { rootPath })]
 	 * ```
 	 */
 	use(fnOrHelper: ((assistant: this) => void | Promise<void>) | { toTools: () => ToolsBundle } | ToolsBundle): this {
@@ -1017,8 +1138,15 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	}
 
 	/**
-	 * Add a tool to this assistant. The tool name is derived from the
-	 * handler's function name.
+	 * Add a tool to this assistant. Pass a name and a handler, or a named
+	 * function whose name becomes the tool name (an arrow function without a name throws).
+	 *
+	 * The handler gets ONE argument: the object of arguments the model sent. It may be
+	 * async. Its return value goes back to the model, as JSON when it is not a string.
+	 * The schema is a `z.object`. Its `.describe()` text is the tool description the
+	 * model reads, and each field's `.describe()` explains that argument. Do not use
+	 * `z.any()` in a tool schema. For an optional argument use `.default(...)`.
+	 * Adding a tool with a name that exists replaces it.
 	 *
 	 * @param handler - A named function that implements the tool
 	 * @param schema - Optional Zod schema describing the tool's parameters
@@ -1029,6 +1157,23 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * assistant.addTool(function getWeather(args) {
 	 *   return { temp: 72 }
 	 * }, z.object({ city: z.string() }).describe('Get weather for a city'))
+	 * ```
+	 *
+	 * @example
+	 * ```typescript
+	 * // Name first, then the handler, then the zod schema.
+	 * assistant.addTool(
+	 *   'getPrice',
+	 *   async ({ item, currency }) => ({ item, price: 12, currency }),
+	 *   z.object({
+	 *     item: z.string().describe('Item name, for example "inner tube"'),
+	 *     currency: z.string().default('USD').describe('Currency code'),
+	 *   }).describe('Look up the price of an item in the shop'),
+	 * )
+	 * assistant.tools.getPrice
+	 * // => { handler, description: 'Look up the price of an item in the shop',
+	 * //      parameters: { type: 'object', properties: { item: {...}, currency: {...} }, required: ['item', 'currency'] } }
+	 * assistant.toolSources.getPrice   // 'runtime'
 	 * ```
 	 */
 	addTool(name: string, handler: (...args: any[]) => any, schema?: z.ZodType): this
@@ -1094,6 +1239,12 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 *
 	 * @param nameOrHandler - The tool name string, or the handler function to match
 	 * @returns this, for chaining
+	 *
+	 * @example
+	 * ```typescript
+	 * assistant.removeTool('getPrice')
+	 * 'getPrice' in assistant.tools   // false. An unknown name is ignored.
+	 * ```
 	 */
 	removeTool(nameOrHandler: string | ((...args: any[]) => any)): this {
 		const current = { ...this.allTools }
@@ -1138,10 +1289,21 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * messages to the conversation history. Useful for injecting context
 	 * that looks like the assistant performed a tool call.
 	 *
+	 * The tool is not run. Two messages are added: an assistant message with the
+	 * tool call, and a tool message with the result. Call `start()` first, or it throws.
+	 *
 	 * @param toolCallName - The name of the tool
 	 * @param args - The arguments that were "passed" to the tool
 	 * @param result - The result the tool "returned"
 	 * @returns this, for chaining
+	 *
+	 * @example
+	 * ```typescript
+	 * await assistant.start()
+	 * assistant.simulateToolCallWithResult('getOpeningHours', { day: 'Monday' }, { opens: '09:00', closes: '17:00' })
+	 * assistant.messages.slice(-2).map(m => m.role)   // ['assistant', 'tool']
+	 * // The tool message content is the JSON text '{"opens":"09:00","closes":"17:00"}'
+	 * ```
 	 */
 	simulateToolCallWithResult(toolCallName: string, args: Record<string, any>, result: any): this {
 		if (!this.conversation) {
@@ -1198,9 +1360,19 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * Simulate a user question and assistant response by appending both
 	 * messages to the conversation history.
 	 *
+	 * No model call is made. Call `start()` first, or it throws.
+	 *
 	 * @param question - The user's question
 	 * @param response - The assistant's response
 	 * @returns this, for chaining
+	 *
+	 * @example
+	 * ```typescript
+	 * await assistant.start()
+	 * assistant.simulateQuestionAndResponse('Do you sell helmets?', 'Yes, in three sizes.')
+	 * assistant.messages.slice(-2)
+	 * // => [{ role: 'user', content: 'Do you sell helmets?' }, { role: 'assistant', content: 'Yes, in three sizes.' }]
+	 * ```
 	 */
 	simulateQuestionAndResponse(question: string, response: string): this {
 		if (!this.conversation) {
@@ -1374,6 +1546,9 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * YAML frontmatter (between --- fences) is stripped from the prompt and
 	 * stored in `_meta`.
 	 *
+	 * The framework calls this when the assistant is created and on `reload()`.
+	 * Read the result from `assistant.systemPrompt` and the frontmatter from `assistant.meta`.
+	 *
 	 * @returns {string} The assembled system prompt
 	 */
 	loadSystemPrompt(): string {
@@ -1437,7 +1612,27 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * the container and assistant as globals. Merges with any tools
 	 * provided in the constructor options. Runs synchronously via vm.loadModule.
 	 *
+	 * The framework calls this when the assistant is created and on `reload()`.
+	 * Every exported function in tools.ts becomes a tool. Its schema is the entry
+	 * with the same name in `export const schemas`. `export const use = [...]` lists
+	 * helper instances to pass to `use()`. A tools.ts that fails to load logs the
+	 * error and gives no tools: it does not throw.
+	 *
 	 * @returns {Record<string, ConversationTool>} The assembled tool map
+	 *
+	 * @example
+	 * ```typescript
+	 * // assistants/shop-helper/tools.ts
+	 * import { z } from 'zod'
+	 * export const schemas = {
+	 *   getOpeningHours: z.object({ day: z.string().describe('Day of the week') }).describe('Get the opening hours for a day'),
+	 * }
+	 * export function getOpeningHours({ day }: { day: string }) {
+	 *   return { day, opens: '09:00', closes: '17:00' }
+	 * }
+	 * // `container` and `assistant` are globals in this file:
+	 * export const use = [container.feature('contentDb', { rootPath: container.paths.resolve('notes') })]
+	 * ```
 	 */
 	loadTools(): Record<string, ConversationTool> {
 		const tools: Record<string, ConversationTool> = {}
@@ -1568,7 +1763,27 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * match an event the assistant emits. When that event fires, the
 	 * corresponding hook function is called. Runs synchronously via vm.loadModule.
 	 *
+	 * The framework calls this when the assistant is created and on `reload()`.
+	 * A hook gets the assistant first, then the event's arguments, and is awaited.
+	 * Hook names include created, beforeStart, started, beforeAsk, answered,
+	 * beforeToolCall, afterToolCall, toolCall, toolResult, toolError and stopped.
+	 * A `beforeAsk` hook that returns a string replaces the question.
+	 *
 	 * @returns {Record<string, Function>} The hook function map
+	 *
+	 * @example
+	 * ```typescript
+	 * // assistants/shop-helper/hooks.ts
+	 * export async function started(assistant) {
+	 *   assistant.mentalState.set('startedAt', Date.now())
+	 * }
+	 * export function beforeAsk(assistant, question) {
+	 *   if (typeof question === 'string') return question.trim()
+	 * }
+	 * export function toolCall(assistant, name, args) {
+	 *   console.log(`tool ${name}`, args)
+	 * }
+	 * ```
 	 */
 	loadHooks(): Record<string, (...args: any[]) => any> {
 		const hooks: Record<string, (...args: any[]) => any> = {}
@@ -1695,8 +1910,20 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	/**
 	 * Override thread for resume. Call before start().
 	 *
+	 * History is loaded only when `historyMode` is 'daily', 'persistent' or 'session'.
+	 * In the default 'lifecycle' mode this call has no effect.
+	 *
 	 * @param threadId - The thread ID to resume
 	 * @returns this, for chaining
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const assistant = container.feature('assistant', { folder: 'assistants/shop-helper', historyMode: 'session' })
+	 * const [latest] = await assistant.listHistory({ limit: 1 })
+	 * if (latest) assistant.resumeThread(latest.thread)
+	 * await assistant.ask('Where were we?')   // start() loads that thread's messages first
+	 * ```
 	 */
 	resumeThread(threadId: string): this {
 		this.state.set('resumeThreadId', threadId)
@@ -1773,6 +2000,15 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 *
 	 * @param opts - Optional limit
 	 * @returns Conversation metadata records
+	 *
+	 * @example
+	 * ```typescript
+	 * const assistant = container.feature('assistant', { folder: 'assistants/shop-helper', historyMode: 'daily' })
+	 * const sessions = await assistant.listHistory({ limit: 5 })
+	 * // => [{ id, title, model, tags, thread: 'shop-helper:1a2b3c4d:2026-01-05', createdAt, updatedAt, messageCount, metadata }]
+	 * // [] when nothing was saved. In the default 'lifecycle' history mode nothing is saved.
+	 * // No messages here: load them with assistant.conversationHistory.load(sessions[0].id)
+	 * ```
 	 */
 	async listHistory(opts?: { limit?: number }): Promise<ConversationMeta[]> {
 		const metas = await this.conversationHistory.findByThreadPrefix(this.threadPrefix)
@@ -1781,9 +2017,15 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	}
 
 	/**
-	 * Delete all history for this assistant+project.
+	 * Delete all history for this assistant+project. The messages of the running
+	 * conversation stay in memory.
 	 *
 	 * @returns Number of conversations deleted
+	 *
+	 * @example
+	 * ```typescript
+	 * const deleted = await assistant.clearHistory()   // 0 when nothing was saved
+	 * ```
 	 */
 	async clearHistory(): Promise<number> {
 		return this.conversationHistory.deleteByThreadPrefix(this.threadPrefix)
@@ -1860,7 +2102,16 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	/**
 	 * Materialize the `export const use = [...]` entries loaded from tools.ts.
 	 * Safe to call before start(); entries are consumed once while configuredUse
-	 * remains available for runtime introspection.
+	 * remains available for runtime introspection. `start()` calls this, so call
+	 * it yourself only to see those tools before the assistant starts.
+	 *
+	 * @example
+	 * ```typescript
+	 * const assistant = container.feature('assistant', { folder: 'assistants/shop-helper' })
+	 * Object.keys(assistant.tools)   // only the functions from tools.ts
+	 * assistant.resolveConfiguredUse()
+	 * Object.keys(assistant.tools)   // now also the tools of each helper in `export const use = [...]`
+	 * ```
 	 */
 	resolveConfiguredUse(): this {
 		const deferredUse = this.state.get('deferredUse') as any[] | undefined
@@ -1876,7 +2127,16 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * or when tool/hook files have been modified and you want the assistant to
 	 * pick up changes without restarting.
 	 *
+	 * The conversation and its messages are kept. Tools added with `addTool()` are kept too.
+	 *
 	 * @returns this, for chaining
+	 *
+	 * @example
+	 * ```typescript
+	 * await container.fs.writeFileAsync(assistant.corePromptPath, 'You help customers of a bicycle shop. Be brief.')
+	 * assistant.reload()
+	 * assistant.systemPrompt   // 'You help customers of a bicycle shop. Be brief.'
+	 * ```
 	 */
 	reload(): this {
 		// Snapshot the frontmatter before re-reading it, so routing edits
@@ -1964,7 +2224,20 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * The system prompt, tools, and hooks are already loaded synchronously
 	 * during initialization.
 	 *
+	 * `ask()` calls this for you. Call it yourself when you need
+	 * `assistant.conversation` or `assistant.messages` before the first question.
+	 * It makes no model call. A second call does nothing.
+	 *
 	 * @returns {Promise<this>} The initialized assistant
+	 *
+	 * @example
+	 * ```typescript
+	 * const assistant = container.feature('assistant', { systemPrompt: 'You help customers of a bicycle shop.' })
+	 * await assistant.start()
+	 * assistant.isStarted                       // true
+	 * assistant.messages.map(m => m.role)       // ['system']
+	 * assistant.conversation.availableTools     // the tool names the model is offered
+	 * ```
 	 */
 	async start(): Promise<this> {
 		// Prevent duplicate listener registration if already started
@@ -2144,6 +2417,17 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * Safe to call more than once, and a no-op if the assistant never started.
 	 *
 	 * @returns {Promise<this>} The stopped assistant
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const assistant = container.feature('assistant', { folder: 'assistants/shop-helper' })
+	 * try {
+	 *   console.log(await assistant.ask('When do you open?'))
+	 * } finally {
+	 *   await assistant.stop()   // or a script that opened MCP servers or child processes may not exit
+	 * }
+	 * ```
 	 */
 	async stop(): Promise<this> {
 		if (!this.isStarted) return this
@@ -2307,12 +2591,39 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 	 * Ask the assistant a question. It will use its tools to produce
 	 * a streamed response. The assistant auto-starts if needed.
 	 *
+	 * The promise resolves with the final reply text after every tool call is done.
+	 * A second `ask()` made while one runs waits its turn. A model or network
+	 * failure rejects. To see progress, listen to events before you ask.
+	 *
 	 * @param {string | ContentPart[]} question - The question to ask
+	 * @param {AskOptions} [options] - Per-call options: `maxTokens`, `instructions`, `providerOptions`, `schema`
 	 * @returns {Promise<string>} The assistant's response
 	 *
 	 * @example
 	 * ```typescript
 	 * const answer = await assistant.ask('What capabilities do you have?')
+	 * ```
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * assistant.on('chunk', (text) => process.stdout.write(text))            // streamed text
+	 * assistant.on('toolCall', (name, args) => console.log('tool', name, args))
+	 * const answer = await assistant.ask('When do you open on Monday?', { maxTokens: 200 })
+	 * typeof answer                    // 'string'
+	 *
+	 * // With a zod schema the resolved value is the parsed object, not a string.
+	 * // Only OpenAI-compatible providers enforce the schema. See conversation.ask.
+	 * const hours = await assistant.ask('Opening hours on Monday?', {
+	 *   schema: z.object({ opens: z.string(), closes: z.string() }).describe('opening_hours'),
+	 * })
+	 * // => { opens: '09:00', closes: '17:00' }
+	 *
+	 * // An image with the question:
+	 * await assistant.ask([
+	 *   { type: 'text', text: 'What is wrong with this wheel?' },
+	 *   { type: 'image_url', image_url: { url: 'data:image/png;base64,...' } },
+	 * ])
 	 * ```
 	 */
 	async ask(question: string | ContentPart[], options?: AskOptions): Promise<string> {
@@ -2379,9 +2690,20 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 
 	/**
 	 * Save the conversation to disk via conversationHistory.
+	 * With `historyMode` 'daily', 'persistent' or 'session', `ask()` saves after
+	 * every reply. Call this in the default 'lifecycle' mode, or to set a title and tags.
+	 * Give a `title`: without one the first save asks the OpenAI client to write it.
 	 *
 	 * @param opts - Optional overrides for title, tags, thread, or metadata
 	 * @returns The saved conversation record
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a started assistant with messages
+	 * const record = await assistant.save({ title: 'Opening hours', tags: ['support'], thread: 'support:2026-01-05' })
+	 * // => { id, title: 'Opening hours', model, messages: [...], tags: ['support'], thread: 'support:2026-01-05',
+	 * //      createdAt, updatedAt, messageCount, tokenUsage, cost, metadata }
+	 * ```
 	 */
 	async save(opts?: { title?: string; tags?: string[]; thread?: string; metadata?: Record<string, any> }) {
 		if (!this.conversation) {

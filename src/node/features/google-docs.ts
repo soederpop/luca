@@ -39,6 +39,10 @@ export const GoogleDocsEventsSchema = FeatureEventsSchema.extend({
  * ordered and unordered lists with nesting, tables (pipe format), images, and
  * section breaks. Also supports plain text extraction and raw Docs API structure.
  *
+ * READ-ONLY. This feature cannot create a document or insert, replace or delete text
+ * in one. It has no method for any of those, and the default scope is
+ * `documents.readonly`. `saveAsMarkdown()` writes a local file, not the doc.
+ *
  * The document ID is in the doc URL: `https://docs.google.com/document/d/{DOCUMENT_ID}/edit`
  *
  * @example
@@ -180,6 +184,7 @@ export class GoogleDocs extends Feature<GoogleDocsState, GoogleDocsOptions> {
 
   /**
    * Download a Google Doc as Markdown and save to a local file in one step.
+   * It does not create the target folder: call `container.fs.ensureFolder()` first.
    *
    * @param documentId - The Google Docs document ID
    * @param localPath - Local file path (resolved relative to container cwd)
@@ -189,6 +194,7 @@ export class GoogleDocs extends Feature<GoogleDocsState, GoogleDocsOptions> {
    * ```typescript
    * // (no-run) requires Google OAuth credentials
    * const docs = container.feature('googleDocs')
+   * await container.fs.ensureFolder(container.paths.resolve('output'))
    * const path = await docs.saveAsMarkdown('1abc_document_id', './output/doc.md')
    * console.log('Saved to:', path)  // absolute path
    * ```
@@ -239,6 +245,9 @@ export class GoogleDocs extends Feature<GoogleDocsState, GoogleDocsOptions> {
    * const docs = container.feature('googleDocs')
    * const results = await docs.searchDocs('quarterly earnings')
    * results.forEach(d => console.log(d.name, d.id))
+   * // each result => { id, name, mimeType: 'application/vnd.google-apps.document',
+   * //   createdTime, modifiedTime, parents, webViewLink, iconLink, owners }
+   * const markdown = await docs.getAsMarkdown(results[0].id)
    * ```
    */
   async searchDocs(term: string): Promise<DriveFile[]> {

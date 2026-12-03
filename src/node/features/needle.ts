@@ -286,7 +286,19 @@ export class Needle extends Feature<NeedleState, NeedleOptions> {
 
 	/**
 	 * Ensure both the engine binary and weights are installed, downloading
-	 * whatever is missing (~36MB total, one time).
+	 * whatever is missing (~36MB total, one time). `agent()` and `extract()`
+	 * call this for you, so call it yourself only to do the download ahead of time.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) downloads about 36MB from Hugging Face the first time
+	 * const needle = container.feature('needle')
+	 * if (!needle.ready) {
+	 *   const { binaryPath, weightsPath } = await needle.install()
+	 *   // binaryPath: '/Users/you/.luca/needle/main/needle'
+	 *   // weightsPath: '/Users/you/.cache/luca/models/needle3.cact'
+	 * }
+	 * ```
 	 */
 	async install(): Promise<{ binaryPath: string; weightsPath: string }> {
 		return {
@@ -307,11 +319,18 @@ export class Needle extends Feature<NeedleState, NeedleOptions> {
 	 *
 	 * @example
 	 * ```typescript
+	 * // (no-run) starts a local needle server (and downloads the model the first time)
 	 * const agent = await container.feature('needle').agent([
 	 *   { name: 'set_timer', description: 'Set a countdown timer.',
 	 *     parameters: z.object({ minutes: z.number().describe('Timer length in minutes') }) },
 	 * ])
 	 * const { function_calls, confidence } = await agent.complete('set a timer for 12 minutes')
+	 * // function_calls: [{ name: 'set_timer', arguments: { minutes: 12 } }]
+	 * // confidence: a number from 0 to 1
+	 *
+	 * // The server remembers earlier turns. For an unrelated query, start fresh:
+	 * const next = await agent.complete('set a timer for 3 minutes', { fresh: true })
+	 * agent.stop() // the server keeps running after your script ends unless you stop it
 	 * ```
 	 */
 	async agent(tools: NeedleTool[], opts: { system?: string } = {}): Promise<NeedleAgent> {
@@ -393,7 +412,17 @@ export class Needle extends Feature<NeedleState, NeedleOptions> {
 		return true
 	}
 
-	/** Stop every needle server this machine has pid files for. */
+	/**
+	 * Stop every needle server this machine has pid files for. This includes
+	 * servers that other luca processes started.
+	 *
+	 * @returns How many servers were stopped
+	 *
+	 * @example
+	 * ```typescript
+	 * const stopped = container.feature('needle').stopAll() // 0 when none was running
+	 * ```
+	 */
 	stopAll(): number {
 		let stopped = 0
 		const home = lucaHome()
@@ -407,7 +436,16 @@ export class Needle extends Feature<NeedleState, NeedleOptions> {
 
 	/**
 	 * Install/runtime status snapshot — what's downloaded and which servers
-	 * are answering right now.
+	 * are answering right now. Downloads nothing and starts nothing.
+	 *
+	 * @example
+	 * ```typescript
+	 * const status = await container.feature('needle').status()
+	 * // { binaryInstalled: true, binaryPath: '/Users/you/.luca/needle/main/needle',
+	 * //   weightsInstalled: true, weightsPath: '/Users/you/.cache/luca/models/needle3.cact',
+	 * //   servers: [] }
+	 * // A running server shows as { port: 8153, toolsHash: '9f2c...', healthy: true }
+	 * ```
 	 */
 	async status(): Promise<{
 		binaryInstalled: boolean

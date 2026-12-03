@@ -35,6 +35,21 @@ export type DocsReaderOptions = z.infer<typeof DocsReaderOptionsSchema>
  *
  * You can ask it questions about the content, and it will use the ContentDB to find the answers
  * from the documents.
+ *
+ * The `contentDb` option is required: a folder path, or a contentDb instance you
+ * already made. Each different options object gives a separate reader.
+ *
+ * @example
+ * ```typescript
+ * // (no-run) needs a model
+ * const reader = container.feature('docsReader', { contentDb: container.paths.resolve('docs') })
+ * const answer = await reader.ask('How do I return a bicycle?')   // a string
+ *
+ * // Or give an assistant the askDocs tool:
+ * const assistant = container.feature('assistant', { systemPrompt: 'You answer support questions.' })
+ * assistant.use(reader)
+ * await assistant.ask('What is the return policy?')
+ * ```
 */
 export class DocsReader extends Feature<DocsReaderState, DocsReaderOptions> {
 	static override stateSchema = DocsReaderStateSchema
@@ -71,6 +86,10 @@ export class DocsReader extends Feature<DocsReaderState, DocsReaderOptions> {
 		return !!this.state.get('started')
 	}
 
+	/**
+	 * The disk cache key for a question: a hash of the question text and the current git commit.
+	 * A new commit makes every cached answer stale.
+	 */
 	calculateCacheKeyForQuestion(question: string) {
 		return this.container.utils.hashObject({
 			question,
@@ -78,16 +97,34 @@ export class DocsReader extends Feature<DocsReaderState, DocsReaderOptions> {
 		})
 	}
 
+	/** The diskCache feature that `askCached` stores answers in. */
 	get answerCache() {
 		return this.container.feature('diskCache')
 	}
 
+	/** The contentDb this reader searches, made from the `contentDb` option (a path or an instance). */
 	get contentDb() : ContentDb {
 		return typeof this.options.contentDb === 'object' ?
 			this.options.contentDb as ContentDb :
 			this.container.feature('contentDb', { rootPath: this.options.contentDb })
 	}
 
+	/**
+	 * Ask a question about the documents. Starts the reader on first use. Every call
+	 * goes to the model and adds to one shared conversation, so later questions can
+	 * refer to earlier ones.
+	 *
+	 * @param question - A plain-language question
+	 * @returns The answer text
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const reader = container.feature('docsReader', { contentDb: container.paths.resolve('docs') })
+	 * const answer = await reader.ask('Which tutorials cover tire repair?')
+	 * console.log(answer)   // a string that cites document ids
+	 * ```
+	 */
 	async ask(question: string) {
 		if (!this.isStarted) {
 			await this.start()
@@ -100,6 +137,21 @@ export class DocsReader extends Feature<DocsReaderState, DocsReaderOptions> {
 		return this.assistant.ask(question)
 	}
 
+	/**
+	 * Like `ask`, but an answer is stored in the disk cache and returned without a
+	 * model call the next time. The key is the exact question text plus the current
+	 * git commit, so a different wording or a new commit asks the model again.
+	 *
+	 * @param question - A plain-language question
+	 * @returns The answer text
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const first = await reader.askCached('What is the return policy?')    // model call
+	 * const second = await reader.askCached('What is the return policy?')   // from the cache, same text
+	 * ```
+	 */
 	async askCached(question: string) {
 		if (!this.isStarted) {
 			await this.start()
@@ -144,7 +196,20 @@ export class DocsReader extends Feature<DocsReaderState, DocsReaderOptions> {
 		return domainTermSummary
 	}
 
-	/** Start the docs reader by loading the contentDb and wiring its tools into an assistant. */
+	/**
+	 * Start the docs reader by loading the contentDb and wiring its tools into an assistant.
+	 * `ask` and `askCached` call this for you. Call it yourself to reach `reader.assistant`
+	 * before the first question. Makes no model call.
+	 *
+	 * @example
+	 * ```typescript
+	 * const reader = container.feature('docsReader', { contentDb: container.paths.resolve('docs') })
+	 * await reader.start()
+	 * reader.isStarted                        // true
+	 * Object.keys(reader.assistant!.tools)
+	 * // => ['getCollectionOverview', 'listDocuments', 'readDocument', 'queryDocuments', 'searchContent', ...]
+	 * ```
+	 */
 	async start(): Promise<DocsReader> {
 		if (this.isStarted) return this
 

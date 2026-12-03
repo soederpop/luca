@@ -101,6 +101,24 @@ const budgets = new WeakMap<Assistant, Budget>()
  * receive these tools or their prompt extension. Limits belong to the parent instance,
  * so a new conversation or reattachment does not replenish the task budget.
  * This governs framework delegation tools; arbitrary code tools remain trusted code.
+ *
+ * Every method takes an optional `parent` assistant as its last argument. Leave it
+ * out when the delegator is attached to exactly one assistant. Before `assistant.use()`
+ * the methods throw "Attach the delegator to one assistant, or pass an explicit parent".
+ *
+ * @example
+ * ```typescript
+ * // (no-run) needs a model
+ * const assistant = container.feature('assistant', { systemPrompt: 'You coordinate research.' })
+ * const delegator = container.feature('assistantDelegator', { maxConcurrent: 2, maxTasks: 6 })
+ * assistant.use(delegator)
+ * // The model now has delegateTask, researchTasks, startDelegation, waitForDelegation, ...
+ * await assistant.ask('Compare the bicycle suppliers in notes/ and recommend one.')
+ *
+ * // Or drive it from code:
+ * const task = await delegator.delegate({ task: 'List every supplier named in notes/' })
+ * // => { id, parentId, kind: 'delegation', status: 'completed', task, result: '...', assistantId, startedAt, finishedAt }
+ * ```
  */
 export class AssistantDelegator extends Feature<FeatureState, AssistantDelegatorOptions> {
 	static override optionsSchema = AssistantDelegatorOptionsSchema
@@ -138,7 +156,16 @@ export class AssistantDelegator extends Feature<FeatureState, AssistantDelegator
 		return this.activeParents.flatMap(parent => this.listTasks(parent)).sort((a, b) => a.startedAt - b.startedAt)
 	}
 
-	/** Child instances scoped to a particular parent, useful when sharing a feature. */
+	/**
+	 * Child instances scoped to a particular parent, useful when sharing a feature.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) children exist only after a task ran
+	 * const children = delegator.getAssistants()   // Map<assistantId, Assistant>, empty before the first task
+	 * for (const [id, child] of children) console.log(id, child.messages.length)
+	 * ```
+	 */
 	getAssistants(parent?: Assistant): Map<string, Assistant> {
 		return new Map(budgets.get(this.resolveParent(parent))!.assistants)
 	}
@@ -156,7 +183,19 @@ export class AssistantDelegator extends Feature<FeatureState, AssistantDelegator
 		return { ...task, ...(task.sourceTaskIds ? { sourceTaskIds: [...task.sourceTaskIds] } : {}) }
 	}
 
-	/** Read this parent's task snapshots without exposing mutable bookkeeping. */
+	/**
+	 * Read this parent's task snapshots without exposing mutable bookkeeping.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) tasks exist only after a model call
+	 * const tasks = delegator.listTasks()   // [] before the first task
+	 * // => [{ id, parentId, task, kind: 'delegation' | 'followUp' | 'synthesis',
+	 * //       status: 'running' | 'completed' | 'failed' | 'timedOut' | 'cancelled',
+	 * //       startedAt, finishedAt?, assistantId?, agent?, result?, error?, sourceTaskIds? }]
+	 * const failed = tasks.filter(t => t.status === 'failed').map(t => t.error)
+	 * ```
+	 */
 	listTasks(parent?: Assistant): DelegationTask[] {
 		return [...budgets.get(this.resolveParent(parent))!.tasks.values()].map(run => this.snapshot(run.task))
 	}
@@ -167,7 +206,19 @@ export class AssistantDelegator extends Feature<FeatureState, AssistantDelegator
 		return run
 	}
 
-	/** Start an assignment without blocking; returns a stable ID for waiting, cancellation, or synthesis. */
+	/**
+	 * Start an assignment without blocking; returns a stable ID for waiting, cancellation, or synthesis.
+	 * Throws when the task budget or the concurrency limit is used up.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const started = delegator.startTask({ task: 'Count the open orders in notes/orders.md' })
+	 * // => { id: '<uuid>', status: 'running', kind: 'delegation', task, parentId, startedAt }
+	 * const done = await delegator.waitForTask(started.id, 30000)
+	 * if (done.status === 'completed') console.log(done.result)
+	 * ```
+	 */
 	startTask(options: DelegationTaskOptions, parent?: Assistant): DelegationTask {
 		parent = this.resolveParent(parent)
 		const args = delegateSchema.parse(options)
@@ -178,14 +229,40 @@ export class AssistantDelegator extends Feature<FeatureState, AssistantDelegator
 		return this.snapshot(this.launch(parent, budget, args.task, args.history, '', args.agent).task)
 	}
 
-	/** Delegate and wait for a terminal result. Use startTask for background work. */
+	/**
+	 * Delegate and wait for a terminal result. Use startTask for background work.
+	 * A child that fails or times out does not throw: read `status` and `error`.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * // Omit `agent` to fork the parent. Name one to use an assistant from assistants/.
+	 * const task = await delegator.delegate({ task: 'Draft a reply to hello@example.com', agent: 'writer', history: 'none' })
+	 * if (task.status === 'completed') console.log(task.result)
+	 * else console.log(task.status, task.error)   // 'failed' | 'timedOut' | 'cancelled'
+	 * ```
+	 */
 	async delegate(options: DelegationTaskOptions, parent?: Assistant): Promise<DelegationTask> {
 		parent = this.resolveParent(parent)
 		const task = this.startTask(options, parent)
 		return this.snapshot(await this.getRun(task.id, parent).done)
 	}
 
-	/** Run independent questions in parallel and preserve question order, including failures. */
+	/**
+	 * Run independent questions in parallel and preserve question order, including failures.
+	 * Each question uses one concurrency slot, so `questions.length` must not be more than
+	 * `maxConcurrent` (default 3) or the call throws before anything starts.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const results = await delegator.research({
+	 *   questions: ['Which supplier is cheapest?', 'Which supplier ships fastest?'],
+	 *   context: 'Use only the files in notes/suppliers/.',
+	 * })
+	 * // results[i] answers questions[i]: [{ status: 'completed', result: '...' }, { status: 'failed', error: '...' }]
+	 * ```
+	 */
 	async research(options: DelegationResearchOptions, parent?: Assistant): Promise<DelegationTask[]> {
 		parent = this.resolveParent(parent)
 		const args = researchSchema.parse(options)
@@ -196,7 +273,18 @@ export class AssistantDelegator extends Feature<FeatureState, AssistantDelegator
 		return (await Promise.all(runs.map(run => run.done))).map(task => this.snapshot(task))
 	}
 
-	/** Wait up to timeoutMs for a task; zero returns its current snapshot. Does not cancel work. */
+	/**
+	 * Wait up to timeoutMs for a task; zero returns its current snapshot. Does not cancel work.
+	 * The longest wait is 60000 ms. A larger value throws.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running task
+	 * const task = await delegator.waitForTask(started.id, 15000)
+	 * if (task.status === 'running') console.log('still working, wait again')
+	 * const now = await delegator.waitForTask(started.id, 0)   // current snapshot, no wait
+	 * ```
+	 */
 	async waitForTask(taskId: string, timeoutMs = 10000, parent?: Assistant): Promise<DelegationTask> {
 		parent = this.resolveParent(parent)
 		const args = waitSchema.parse({ taskId, timeoutMs })
@@ -209,7 +297,18 @@ export class AssistantDelegator extends Feature<FeatureState, AssistantDelegator
 		} finally { clearTimeout(timer) }
 	}
 
-	/** Continue an existing idle child conversation. Follow-ups consume the same task budget as new assignments. */
+	/**
+	 * Continue an existing idle child conversation. Follow-ups consume the same task budget as new assignments.
+	 * The first argument is the child's `assistantId` from an earlier task. It is not the task id.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const first = await delegator.delegate({ task: 'List the suppliers in notes/' })
+	 * const more = await delegator.followUp(first.assistantId!, 'Add the phone number for each one.')
+	 * // => { kind: 'followUp', status: 'completed', result: '...', assistantId: first.assistantId, ... }
+	 * ```
+	 */
 	async followUp(assistantId: string, task: string, parent?: Assistant): Promise<DelegationTask> {
 		parent = this.resolveParent(parent)
 		const args = followUpSchema.parse({ assistantId, task })
@@ -221,20 +320,54 @@ export class AssistantDelegator extends Feature<FeatureState, AssistantDelegator
 		return this.snapshot(await this.launch(parent, budget, args.task, 'none', '', undefined, child, 'followUp').done)
 	}
 
-	/** Request cancellation; a non-cooperative child retains its slot until the underlying work settles. */
+	/**
+	 * Request cancellation; a non-cooperative child retains its slot until the underlying work settles.
+	 * A task that already finished is returned unchanged.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a running task
+	 * const cancelled = delegator.cancelTask(started.id)
+	 * // => { id, status: 'cancelled', error: 'Cancelled by coordinator', finishedAt, ... }
+	 * ```
+	 */
 	cancelTask(taskId: string, parent?: Assistant): DelegationTask {
 		const run = this.getRun(taskId, this.resolveParent(parent))
 		run.cancel()
 		return this.snapshot(run.task)
 	}
 
-	/** Cancel this parent's outstanding assignments when the coordinator stops or changes direction. */
+	/**
+	 * Cancel this parent's outstanding assignments when the coordinator stops or changes direction.
+	 * Returns only the tasks that were running, so the result is `[]` when nothing was.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs running tasks
+	 * const cancelled = delegator.cancelAll()
+	 * console.log(cancelled.map(t => t.id))
+	 * ```
+	 */
 	cancelAll(parent?: Assistant): DelegationTask[] {
 		parent = this.resolveParent(parent)
 		return this.listTasks(parent).filter(task => task.status === 'running').map(task => this.cancelTask(task.id, parent))
 	}
 
-	/** Combine finished results in a fresh tool-free child using explicit guidance. Returns a tracked synthesis task with source IDs. */
+	/**
+	 * Combine finished results in a fresh tool-free child using explicit guidance. Returns a tracked synthesis task with source IDs.
+	 * Throws when a selected task is still running or when no source task completed.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs a model
+	 * const results = await delegator.research({ questions: ['Which supplier is cheapest?', 'Which ships fastest?'] })
+	 * const summary = await delegator.synthesize({
+	 *   guidance: 'Recommend one supplier in three sentences.',
+	 *   taskIds: results.map(t => t.id),   // omit to use every finished task
+	 * })
+	 * // => { kind: 'synthesis', status: 'completed', result: '...', sourceTaskIds: [...], ... }
+	 * ```
+	 */
 	async synthesize(options: DelegationSynthesisOptions, parent?: Assistant): Promise<DelegationTask> {
 		parent = this.resolveParent(parent)
 		const args = synthesisSchema.parse(options)
@@ -250,7 +383,20 @@ export class AssistantDelegator extends Feature<FeatureState, AssistantDelegator
 		return this.snapshot(await this.launch(parent, budget, args.guidance, 'none', context, undefined, undefined, 'synthesis', sources.map(task => task.id)).done)
 	}
 
-	/** Build a consumer-bound bundle; the same feature can safely serve multiple parents. */
+	/**
+	 * Build a consumer-bound bundle; the same feature can safely serve multiple parents.
+	 * `assistant.use(delegator)` calls this for you. A bundle binds to the first assistant
+	 * that uses it, so make a new bundle for each assistant.
+	 *
+	 * @example
+	 * ```typescript
+	 * const delegator = container.feature('assistantDelegator')
+	 * const assistant = container.feature('assistant', { systemPrompt: 'You coordinate.' })
+	 * // Give the model only the blocking tools:
+	 * assistant.use(delegator.toTools({ only: ['delegateTask', 'researchTasks', 'delegationStatus'] }))
+	 * Object.keys(assistant.tools)   // ['delegateTask', 'researchTasks', 'delegationStatus']
+	 * ```
+	 */
 	override toTools(options?: { only?: string[]; except?: string[] }): ToolsBundle {
 		const bundle = super.toTools(options)
 		let parent: Assistant | undefined

@@ -202,9 +202,13 @@ export function wrapBundledModule(cjs: string): string {
  *
  * @example
  * ```ts
+ * // (no-run) needs CLOUDFLARE_API_TOKEN and puts a Worker on the public internet
  * const cf = container.feature('cloudflare')
+ * if (!cf.hasToken) throw new Error('Set CLOUDFLARE_API_TOKEN first')
  * const result = await cf.deploy()
  * console.log(result.url)   // https://my-project.my-subdomain.workers.dev
+ * // result: { name, accountId, url, assets: { files, uploaded }, modules, endpoints, assistants }
+ * // When the account has no workers.dev subdomain, url is missing and urlHint says why.
  * ```
  */
 export class Cloudflare extends Feature<CloudflareState, CloudflareOptions> {
@@ -292,14 +296,28 @@ export class Cloudflare extends Feature<CloudflareState, CloudflareOptions> {
    *
    * @example
    * ```ts
+   * // (no-run) needs CLOUDFLARE_API_TOKEN
+   * const cf = container.feature('cloudflare')
    * const { status } = await cf.verifyToken()   // 'active'
+   * // A bad token throws CloudflareApiError: error.status is 401 or 403,
+   * // error.errors is [{ code, message }].
    * ```
    */
   async verifyToken(): Promise<{ id: string; status: string }> {
     return this.request('GET', '/user/tokens/verify')
   }
 
-  /** The accounts the token can see. */
+  /**
+   * The accounts the token can see. At most the first 50.
+   *
+   * @example
+   * ```ts
+   * // (no-run) needs CLOUDFLARE_API_TOKEN
+   * const accounts = await container.feature('cloudflare').listAccounts()
+   * // [{ id: '0123456789abcdef0123456789abcdef', name: 'Bicycle Shop' }]
+   * // With more than one, pass { accountId } or set CLOUDFLARE_ACCOUNT_ID before a deploy.
+   * ```
+   */
   async listAccounts(): Promise<Array<{ id: string; name: string }>> {
     const accounts = await this.request('GET', '/accounts', { query: { per_page: 50 } })
     return (accounts || []).map((account: any) => ({ id: account.id, name: account.name }))
@@ -497,7 +515,16 @@ export class Cloudflare extends Feature<CloudflareState, CloudflareOptions> {
     await this.request('DELETE', `/accounts/${accountId}/workers/scripts/${name}`)
   }
 
-  /** Read `luca.deploy.yml` from a project root. Returns `{}` when there is none. */
+  /**
+   * Read `luca.deploy.yml` from a project root. Returns `{}` when there is none.
+   *
+   * @example
+   * ```ts
+   * const config = container.feature('cloudflare').readProjectConfig()
+   * // {} with no file. With one, its keys as written:
+   * // { name: 'bike-shop', staticDir: 'public', ai: true, secrets: ['OPENAI_API_KEY'] }
+   * ```
+   */
   readProjectConfig(cwd: string = this.container.cwd): CloudflareProjectConfig {
     const fs = this.container.feature('fs')
     const path = this.container.paths.resolve(cwd, CONFIG_FILE)
@@ -516,7 +543,14 @@ export class Cloudflare extends Feature<CloudflareState, CloudflareOptions> {
    *
    * @example
    * ```ts
+   * // Needs no token. Run in a folder that holds only public/index.html:
+   * const cf = container.feature('cloudflare')
    * const build = await cf.buildWorker()
+   * // { name: 'site', cwd: '/path/to/site', mainModule: 'main.mjs',
+   * //   modules: [{ name: 'main.mjs', content: '...' }],
+   * //   assetsDirectory: '/path/to/site/public',
+   * //   assetsConfig: { html_handling: 'auto-trailing-slash', not_found_handling: 'single-page-application' },
+   * //   endpoints: [], assistants: [], files: [], usesRuntime: false, config: {}, warnings: [] }
    * console.log(build.endpoints, build.assistants, build.warnings)
    * ```
    */
@@ -758,8 +792,11 @@ export class Cloudflare extends Feature<CloudflareState, CloudflareOptions> {
    *
    * @example
    * ```ts
-   * const result = await container.feature('cloudflare').deploy({ name: 'my-site' })
-   * console.log(result.url)
+   * // (no-run) needs CLOUDFLARE_API_TOKEN and puts a Worker on the public internet
+   * const cf = container.feature('cloudflare')
+   * cf.on('progress', (step) => console.log(step))
+   * const result = await cf.deploy({ name: 'my-site' })
+   * console.log(result.url) // 'https://my-site.my-subdomain.workers.dev'
    * ```
    */
   async deploy(options: CloudflareBuildOptions = {}): Promise<CloudflareDeployResult> {

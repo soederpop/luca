@@ -48,6 +48,25 @@ export class GraphClient<
    * @param query - The GraphQL query string
    * @param variables - Optional variables for the query
    * @param operationName - Optional operation name when the query contains multiple operations
+   * @returns The `data` object of the GraphQL response, already unwrapped. A GraphQL-level error does not throw: it emits `graphqlError` and the data comes back with null fields. An HTTP failure (4xx/5xx, server down) THROWS an Error with `status` and `data`, unlike the plain rest client
+   * @example
+   * ```typescript
+   * // (no-run) needs a GraphQL server. Requests go to baseURL + '/graphql' (the `endpoint` option changes the path)
+   * const gql = container.client('graph', { baseURL: 'https://api.example.com' })
+   * gql.on('graphqlError', (errors) => console.error(errors[0].message))
+   *
+   * const data = await gql.query('{ bikes { id model } }')
+   * console.log(data.bikes) // [{ id: '1', model: 'Roadster' }]  (no `.data` wrapper)
+   *
+   * // Variables are the second argument
+   * const one = await gql.query('query($id: ID!) { bike(id: $id) { model } }', { id: '1' })
+   *
+   * try {
+   *   await gql.query('{ bikes { id } }')
+   * } catch (error) {
+   *   console.error(error.status, error.data) // 500 { error: '...' }
+   * }
+   * ```
    */
   async query<R = any>(query: string, variables?: Record<string, any>, operationName?: string): Promise<R> {
     return this.execute<R>(query, variables, operationName)
@@ -59,6 +78,17 @@ export class GraphClient<
    * @param mutation - The GraphQL mutation string
    * @param variables - Optional variables for the mutation
    * @param operationName - Optional operation name when the mutation contains multiple operations
+   * @returns The `data` object of the GraphQL response, already unwrapped
+   * @example
+   * ```typescript
+   * // (no-run) needs a GraphQL server
+   * const gql = container.client('graph', { baseURL: 'https://api.example.com' })
+   * const data = await gql.mutate(
+   *   'mutation($model: String!) { createBike(model: $model) { id model } }',
+   *   { model: 'Tourer' },
+   * )
+   * console.log(data.createBike) // { id: '7', model: 'Tourer' }
+   * ```
    */
   async mutate<R = any>(mutation: string, variables?: Record<string, any>, operationName?: string): Promise<R> {
     return this.execute<R>(mutation, variables, operationName)

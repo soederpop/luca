@@ -61,7 +61,7 @@ export type Analysis = z.infer<typeof AnalysisSchema>
  * // { intent: "draw", target: "diagram", subject: "auth flow", modifiers: [], raw: "..." }
  *
  * nlp.analyze("meet john at 3pm about the deployment")
- * // { tokens: [{value:"meet",pos:"VERB"}, ...], entities: [{value:"john",type:"PERSON"}, ...] }
+ * // { tokens: [{value:"meet",pos:"VERB"}, ...], entities: [{value:"3pm",type:"TIME"}], raw: "..." }
  *
  * nlp.understand("draw a diagram of the auth flow")
  * // { intent, target, subject, modifiers, tokens, entities, raw }
@@ -166,15 +166,32 @@ export class NLP extends Feature<z.infer<typeof NLPStateSchema>, z.infer<typeof 
   /**
    * Analyze text with high-accuracy POS tagging and named entity recognition using wink-nlp.
    *
+   * The entity types are the ones the wink lite model knows: dates, times,
+   * emails, URLs, money, numbers and the like (`DATE`, `TIME`, `EMAIL`, ...).
+   * It does not recognize people, places or companies: "john" comes back as a
+   * plain NOUN token and is not in `entities`.
+   *
    * @param text - The text to analyze
    * @returns Token-level POS tags (Universal POS tagset) and named entities
    *
    * @example
    * ```typescript
-   * nlp.analyze("meet john at 3pm about the deployment")
-   * // { tokens: [{value:"meet",pos:"VERB"}, {value:"john",pos:"PROPN"}, ...],
-   * //   entities: [{value:"john",type:"PERSON"}, {value:"3pm",type:"TIME"}],
-   * //   raw: "meet john at 3pm about the deployment" }
+   * const nlp = container.feature('nlp')
+   * const result = nlp.analyze("Send the invoice to hello@example.com by Friday")
+   * // {
+   * //   tokens: [
+   * //     { value: "Send", pos: "VERB" }, { value: "the", pos: "DET" },
+   * //     { value: "invoice", pos: "NOUN" }, { value: "to", pos: "PART" },
+   * //     { value: "hello@example.com", pos: "SYM" }, { value: "by", pos: "ADP" },
+   * //     { value: "Friday", pos: "PROPN" }
+   * //   ],
+   * //   entities: [
+   * //     { value: "hello@example.com", type: "EMAIL" },
+   * //     { value: "Friday", type: "DATE" }
+   * //   ],
+   * //   raw: "Send the invoice to hello@example.com by Friday"
+   * // }
+   * const nouns = result.tokens.filter(t => t.pos === 'NOUN').map(t => t.value) // ["invoice"]
    * ```
    */
   analyze(text: string): Analysis {
@@ -215,7 +232,7 @@ export class NLP extends Feature<z.infer<typeof NLPStateSchema>, z.infer<typeof 
    * ```typescript
    * nlp.understand("draw a diagram of the auth flow")
    * // { intent: "draw", target: "diagram", subject: "auth flow", modifiers: [],
-   * //   tokens: [{value:"draw",pos:"VERB"}, ...], entities: [...], raw: "..." }
+   * //   tokens: [{value:"draw",pos:"VERB"}, {value:"a",pos:"DET"}, ...], entities: [], raw: "..." }
    * ```
    */
   understand(text: string): ParsedCommand & Analysis {

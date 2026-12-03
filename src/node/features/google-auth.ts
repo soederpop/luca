@@ -70,9 +70,31 @@ export const GoogleAuthEventsSchema = FeatureEventsSchema.extend({
  * If no scopes are passed, `defaultScopes` is used — read-only access to Drive, Sheets,
  * Calendar, Docs, and Gmail.
  *
- * Other Google features (drive, sheets, calendar, docs) depend on this feature
+ * Other Google features (drive, sheets, calendar, docs, mail) depend on this feature
  * and access it lazily via `container.feature('googleAuth')` — authenticate once
  * and every Google feature picks it up automatically.
+ *
+ * The sign-in flow, step by step:
+ * 1. Create an OAuth client in the Google Cloud console and put its values in the
+ *    project's `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. The client must
+ *    allow the redirect URI `http://localhost:3000/oauth2callback` (change the port with
+ *    `GOOGLE_OAUTH_REDIRECT_PORT` or the `redirectPort` option; the port must be free).
+ * 2. Call `authorize()` ONCE. It opens the browser, a person approves, and it resolves.
+ *    It needs a person at the keyboard and gives up after 5 minutes.
+ * 3. The refresh token is saved in diskCache under the key
+ *    `google-auth:refresh:<clientId>`. The default diskCache folder is
+ *    `~/.cache/luca/disk-cache-<hash of the project folder>`, so the sign-in is per
+ *    project folder: a script run from another folder must authorize again.
+ * 4. Later runs need no browser. `container.feature('googleDrive')` (or sheets, calendar,
+ *    docs, mail) calls `getAuthClient()` on its first request, and that restores the
+ *    saved token. You do not have to create googleAuth yourself in those runs.
+ *
+ * A Google feature that says 'Not authenticated. Call authorize() or
+ * authenticateServiceAccount() first.' means no saved token could be restored. That same
+ * message appears when `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is not set, so check
+ * the env variables first. The saved token only covers the scopes that were approved in
+ * `authorize()`: to add a scope, call `authorize()` again with the full list. All five
+ * default scopes are read-only, and the google features in luca only read.
  *
  * @example
  * ```typescript
@@ -183,9 +205,26 @@ export class GoogleAuth extends Feature<GoogleAuthState, GoogleAuthOptions> {
 
   /**
    * Get the OAuth2Client instance, creating it lazily.
-   * After authentication, this client has valid credentials set.
+   * After authentication, this client has valid credentials set. Before it, the client
+   * exists but holds no token: this method does not sign in and does not restore the
+   * saved token. For normal use call `getAuthClient()` instead. Throws when
+   * `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is missing. Not useful in
+   * service-account mode.
    *
-   * @returns The OAuth2Client instance
+   * @returns The OAuth2Client instance (from `google-auth-library`)
+   *
+   * @example
+   * ```typescript
+   * // (no-run) requires Google OAuth credentials
+   * const auth = container.feature('googleAuth')
+   * await auth.getAuthClient()              // restores the saved token, throws if never authorized
+   * const client = auth.getOAuth2Client()   // sync, same object on every call
+   * // Call a Google REST API that has no luca feature
+   * const { token } = await client.getAccessToken()
+   * const res = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+   *   headers: { Authorization: `Bearer ${token}` },
+   * })
+   * ```
    */
   getOAuth2Client(): OAuth2Client {
     if (this._oauth2Client) return this._oauth2Client
@@ -463,6 +502,8 @@ export class GoogleAuth extends Feature<GoogleAuthState, GoogleAuthOptions> {
    * if (!restored) {
    *   await auth.authorize()  // falls back to the browser flow
    * }
+   * // After a restore, state.email and state.tokenExpiry are set but state.scopes stays [].
+   * // It never throws: false also covers a missing client id, no network, or a revoked token.
    * ```
    */
   async tryRestoreTokens(): Promise<boolean> {

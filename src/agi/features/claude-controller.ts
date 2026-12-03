@@ -100,16 +100,34 @@ export class ClaudeController extends Feature<ClaudeControllerState, ClaudeContr
     return compactClaudeControllerId(id ?? this.activeController ?? 'main')
   }
 
+  /**
+   * Save a named set of Claude Code options (prompt, tools, permission mode, skills)
+   * to reuse across sessions. Pass the name as `persona` to `create()` or `start()`.
+   *
+   * @example
+   * ```ts
+   * const controller = container.feature('claudeController')
+   * controller.definePersona('reviewer', {
+   *   appendSystemPrompt: 'Review code. Do not edit files.',
+   *   permissionMode: 'plan',
+   *   allowedTools: ['Read', 'Grep'],
+   * })
+   * controller.getPersona('reviewer')   // a copy of the object above, or undefined for an unknown name
+   * controller.listPersonas()           // [{ name: 'reviewer', persona: { appendSystemPrompt, permissionMode, allowedTools } }]
+   * ```
+   */
   definePersona(name: string, persona: ClaudeControllerPersona): this {
     this.personas.set(name, persona)
     return this
   }
 
+  /** A copy of one persona, or undefined when the name was never defined. See `definePersona` for an example. */
   getPersona(name: string): ClaudeControllerPersona | undefined {
     const persona = this.personas.get(name)
     return persona ? { ...persona } : undefined
   }
 
+  /** Every defined persona as `{ name, persona }`. See `definePersona` for an example. */
   listPersonas(): Array<{ name: string; persona: ClaudeControllerPersona }> {
     return Array.from(this.personas.entries()).map(([name, persona]) => ({ name, persona: { ...persona } }))
   }
@@ -203,14 +221,39 @@ export class ClaudeController extends Feature<ClaudeControllerState, ClaudeContr
     return snapshot
   }
 
-  /** Create a ClaudeSessionController worker without starting its tmux process. */
+  /**
+   * Create a ClaudeSessionController worker without starting its tmux process.
+   * The id is cleaned for tmux: every run of characters outside `a-z A-Z 0-9 _ -`
+   * becomes one `-`. Skills named by string need `skillsLibrary.start()` first; `start()` does that for you.
+   *
+   * @example
+   * ```ts
+   * const worker = controller.create({ id: 'review 1', persona: 'reviewer' })
+   * worker.id            // 'review-1'
+   * worker.tmuxSession   // 'luca-claude-review-1'
+   * worker.snapshot      // undefined until `await worker.start()`, which needs tmux and the claude CLI
+   * ```
+   */
   create(options: ClaudeControllerStartOptions = {}): ClaudeSessionController {
     const worker = new ClaudeSessionController(this.sessionOptions(options))
     this.sessions.set(worker.id, worker)
     return worker
   }
 
-  /** Start one interactive Claude session and track its worker. */
+  /**
+   * Start one interactive Claude session and track its worker. The returned
+   * snapshot is plain data. Get the worker with `session(id)` to send input.
+   *
+   * @example
+   * ```ts
+   * // (no-run) needs tmux and the claude CLI
+   * const snapshot = await controller.start({ id: 'docs', cwd: container.cwd, permissionMode: 'acceptEdits' })
+   * // => { id: 'docs', tmuxSession: 'luca-claude-docs', cwd, sessionId?, sessionFile?, pane: '<screen text>',
+   * //      currentCommand, awaitingInput, choices: [{ index?, key?, label, selected?, raw }], history: [], updatedAt }
+   * const after = await controller.session('docs')!.ask('List the files in docs/')
+   * console.log(after.pane)
+   * ```
+   */
   async start(options: ClaudeControllerStartOptions = {}): Promise<ClaudeControllerSnapshot> {
     // Resolving skills by name needs the library's scanned locations, and create() is sync.
     const persona = this.resolvePersona(options.persona)
@@ -223,7 +266,19 @@ export class ClaudeController extends Feature<ClaudeControllerState, ClaudeContr
     return this.remember(snapshot)
   }
 
-  /** Start multiple interactive Claude sessions concurrently. */
+  /**
+   * Start multiple interactive Claude sessions concurrently. Snapshots come back in the order given.
+   *
+   * @example
+   * ```ts
+   * // (no-run) needs tmux and the claude CLI
+   * const [docs, tests] = await controller.startMany([
+   *   { id: 'docs', cwd: container.cwd },
+   *   { id: 'tests', cwd: container.cwd, persona: 'reviewer' },
+   * ])
+   * console.log(docs.id, tests.awaitingInput)
+   * ```
+   */
   async startMany(options: ClaudeControllerStartOptions[]): Promise<ClaudeControllerSnapshot[]> {
     return Promise.all(options.map(option => this.start(option)))
   }
@@ -238,22 +293,62 @@ export class ClaudeController extends Feature<ClaudeControllerState, ClaudeContr
     return this.startMany(options)
   }
 
-  /** Return a spawned worker by id. The worker owns ask/respond/choices/etc. */
+  /**
+   * Return a spawned worker by id. The worker owns ask/respond/choices/etc.
+   * With no id it looks up the most recently started session. Returns undefined
+   * for an id that was never created.
+   *
+   * @example
+   * ```ts
+   * // (no-run) needs a started session
+   * const worker = controller.session('docs')
+   * if (worker) {
+   *   const snapshot = await worker.ask('Summarize docs/README.md', { timeoutMs: 120000 })
+   *   if (snapshot.choices.length) await worker.chooseOption(1)   // answer a numbered menu
+   *   await worker.respond('yes')                                  // or type free text
+   * }
+   * ```
+   */
   session(id?: string): ClaudeSessionController | undefined {
     return this.sessions.get(this.controllerId(id))
   }
 
-  /** List spawned worker objects. */
+  /**
+   * List spawned worker objects. A worker from `create()` is in the list before it starts.
+   *
+   * @example
+   * ```ts
+   * controller.listSessions().map(worker => worker.id)   // ['docs', 'tests']
+   * ```
+   */
   listSessions(): ClaudeSessionController[] {
     return [...this.sessions.values()]
   }
 
-  /** Return latest tracked snapshots without touching tmux. */
+  /**
+   * Return latest tracked snapshots without touching tmux. Only started sessions
+   * have a snapshot, and it is as old as the last `start()` or `refresh()`.
+   *
+   * @example
+   * ```ts
+   * const waiting = controller.snapshots().filter(s => s.awaitingInput).map(s => s.id)
+   * ```
+   */
   snapshots(): ClaudeControllerSnapshot[] {
     return Object.values(this.state.current.controllers as Record<string, ClaudeControllerSnapshot>)
   }
 
-  /** Refresh one spawned worker's tracked snapshot. */
+  /**
+   * Refresh one spawned worker's tracked snapshot. Throws
+   * "Claude session <id> has not been spawned" for an unknown id.
+   *
+   * @example
+   * ```ts
+   * // (no-run) needs a started session
+   * const snapshot = await controller.refresh('docs')
+   * if (snapshot.awaitingInput) console.log(snapshot.choices.map(c => c.label))
+   * ```
+   */
   async refresh(id?: string): Promise<ClaudeControllerSnapshot> {
     const key = this.controllerId(id)
     const worker = this.sessions.get(key)
@@ -261,12 +356,30 @@ export class ClaudeController extends Feature<ClaudeControllerState, ClaudeContr
     return this.remember(await worker.refresh())
   }
 
-  /** Refresh all spawned workers concurrently. */
+  /**
+   * Refresh all spawned workers concurrently.
+   *
+   * @example
+   * ```ts
+   * // (no-run) needs started sessions
+   * const snapshots = await controller.refreshAll()
+   * const waiting = snapshots.filter(s => s.awaitingInput)
+   * ```
+   */
   async refreshAll(): Promise<ClaudeControllerSnapshot[]> {
     return Promise.all([...this.sessions.values()].map(async worker => this.remember(await worker.refresh())))
   }
 
-  /** Stop and forget one spawned Claude session. */
+  /**
+   * Stop and forget one spawned Claude session. Throws for an unknown id.
+   *
+   * @example
+   * ```ts
+   * // (no-run) needs a started session
+   * await controller.stop('docs')
+   * controller.session('docs')   // undefined
+   * ```
+   */
   async stop(id?: string): Promise<void> {
     const key = this.controllerId(id)
     const worker = this.sessions.get(key)
@@ -279,7 +392,16 @@ export class ClaudeController extends Feature<ClaudeControllerState, ClaudeContr
     this.emit('controller:stop', { id: key })
   }
 
-  /** Stop and forget every spawned Claude session. */
+  /**
+   * Stop and forget every spawned Claude session. Call it before the script ends,
+   * or the tmux sessions keep running.
+   *
+   * @example
+   * ```ts
+   * // (no-run) needs started sessions
+   * await controller.stopAll()
+   * ```
+   */
   async stopAll(): Promise<void> {
     await Promise.all([...this.sessions.keys()].map(id => this.stop(id)))
   }

@@ -624,7 +624,9 @@ export class Git extends Feature {
      *
      * @example
      * ```typescript
+     * await git.execAsync(['init']) // only so the example also runs in a folder that is not a repository yet
      * const status = await git.execAsync(['status', '--porcelain'])
+     * console.log(status)
      * ```
      */
     async execAsync(args: string[], options: { cwd?: string } = {}): Promise<string> {
@@ -650,8 +652,10 @@ export class Git extends Feature {
      *
      * @example
      * ```typescript
+     * await git.execAsync(['init']) // only so the example also runs in a folder that is not a repository yet
      * const modified = await git.lsFilesAsync({ modified: true })
      * const untracked = await git.lsFilesAsync({ others: true, exclude: ['tmp'] })
+     * console.log(modified, untracked)
      * ```
      */
     async lsFilesAsync(options: LsFilesOptions = {}): Promise<string[]> {

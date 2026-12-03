@@ -133,6 +133,37 @@ export interface OpenAPISpecOptions {
  * console.log(seen)                     // ['/ping']
  * await server.stop()
  * ```
+ *
+ * @example
+ * ```typescript
+ * // Serve a project's endpoints/ folder. One file is one route.
+ * const fs = container.feature('fs')
+ * await fs.ensureFolder('endpoints')
+ * await fs.writeFileAsync('endpoints/bikes.ts', `
+ * // \`path\` is required. A handler is an exported function named after its
+ * // HTTP method: get, post, put, patch. \`params\` merges the route params (:id),
+ * // the query string and the JSON body. The return value is sent as JSON.
+ * export const path = '/bikes/:id'
+ * export async function get(params) { return { id: params.id, color: params.color ?? null } }
+ * export async function put(params) { return { replaced: params.id, model: params.model } }
+ *
+ * // DELETE: \`delete\` is a reserved word, so name the function \`del\` and
+ * // export it as \`delete\`. An export named \`destroy\` is NOT mounted (404).
+ * async function del(params) { return { deleted: params.id } }
+ * export { del as delete }
+ * `)
+ *
+ * const server = container.server('express')
+ * await server.useEndpoints(container.paths.resolve('endpoints'))
+ * const port = await container.feature('networking').findOpenPort(3000)
+ * await server.start({ port })
+ *
+ * const api = container.client('rest', { baseURL: `http://localhost:${port}`, json: true })
+ * console.log(await api.get('/bikes/7', { color: 'red' }))   // { id: '7', color: 'red' }
+ * console.log(await api.put('/bikes/7', { model: 'Racer' })) // { replaced: '7', model: 'Racer' }
+ * console.log(await api.delete('/bikes/7'))                  // { deleted: '7' }
+ * await server.stop()
+ * ```
  */
 export class ExpressServer<T extends ServerState = ServerState, K extends ExpressServerOptions = ExpressServerOptions> extends Server<T,K> {
     static override shortcut = 'servers.express' as const
@@ -339,6 +370,23 @@ export class ExpressServer<T extends ServerState = ServerState, K extends Expres
       return this
     }
     
+    /**
+     * Mark the server as configured. For express this only sets
+     * `state.configured` to true: it does not pick a port and it does not
+     * build the app. You do not need to call it. Pass the port to
+     * `start({ port })`; for a free port use
+     * `container.feature('networking').findOpenPort(3000)`.
+     *
+     * @returns This server
+     *
+     * @example
+     * ```typescript
+     * const server = container.server('express')
+     * await server.configure()
+     * console.log(server.state.get('configured')) // true
+     * console.log(server.port)                    // 3000 (the default; nothing was probed)
+     * ```
+     */
     override async configure(): Promise<this> {
       this.state.set('configured', true)
       return this

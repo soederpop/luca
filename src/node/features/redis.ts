@@ -212,6 +212,15 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
    * @param key - The key name
    * @param value - The string value to store
    * @param ttl - Optional time-to-live in seconds
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * const redis = container.feature('redis', { url: 'redis://localhost:6379', prefix: 'shop' })
+   * await redis.set('order:1:status', 'paid')         // stored as 'shop:order:1:status'
+   * await redis.set('session:abc', 'user-7', 3600)    // expires after 1 hour
+   * // Values are strings only. For objects use setJSON().
+   * ```
    */
   async set(key: string, value: string, ttl?: number): Promise<void> {
     if (ttl) {
@@ -226,6 +235,13 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
    *
    * @param key - The key name
    * @returns The stored value, or null
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * await redis.get('order:1:status')   // 'paid'
+   * await redis.get('no-such-key')      // null
+   * ```
    */
   async get(key: string): Promise<string | null> {
     return this._client.get(this._key(key))
@@ -236,6 +252,13 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
    *
    * @param keys - One or more key names to delete
    * @returns Number of keys that were deleted
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * const removed = await redis.del('order:1:status', 'no-such-key')
+   * console.log(removed) // 1 (keys that did not exist are not counted)
+   * ```
    */
   async del(...keys: string[]): Promise<number> {
     return this._client.del(...keys.map(k => this._key(k)))
@@ -245,6 +268,14 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
    * Check if a key exists.
    *
    * @param key - The key name
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * if (!(await redis.exists('session:abc'))) {
+   *   console.log('session expired')
+   * }
+   * ```
    */
   async exists(key: string): Promise<boolean> {
     return (await this._client.exists(this._key(key))) === 1
@@ -255,6 +286,14 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
    *
    * @param key - The key name
    * @param seconds - TTL in seconds
+   * @returns true when the TTL was set, false when the key does not exist
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * await redis.expire('session:abc', 600)    // true: gone in 10 minutes
+   * await redis.expire('no-such-key', 600)    // false
+   * ```
    */
   async expire(key: string, seconds: number): Promise<boolean> {
     return (await this._client.expire(this._key(key), seconds)) === 1
@@ -265,6 +304,14 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
    *
    * @param pattern - Glob pattern, e.g. "worker:*"
    * @returns Array of matching key names (with prefix stripped)
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * const names = await redis.keys('order:*')
+   * // ['order:1:status', 'order:2:status']  (no 'shop:' prefix, ready for get())
+   * const all = await redis.keys()            // every key under the prefix
+   * ```
    */
   async keys(pattern: string = '*'): Promise<string[]> {
     const results = await this._client.keys(this._key(pattern))
@@ -281,6 +328,13 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
    * @param key - The key name
    * @param value - Any JSON-serializable value
    * @param ttl - Optional TTL in seconds
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * await redis.setJSON('bike:12', { model: 'Roadster', price: 899, inStock: true })
+   * await redis.setJSON('cart:abc', { items: [12, 15] }, 1800) // expires after 30 minutes
+   * ```
    */
   async setJSON(key: string, value: unknown, ttl?: number): Promise<void> {
     await this.set(key, JSON.stringify(value), ttl)
@@ -291,6 +345,15 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
    *
    * @param key - The key name
    * @returns The parsed value, or null if the key doesn't exist
+   * @throws {SyntaxError} When the stored string is not JSON (for example a value written with plain `set()`)
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * const bike = await redis.getJSON<{ model: string; price: number }>('bike:12')
+   * // { model: 'Roadster', price: 899, inStock: true }
+   * await redis.getJSON('no-such-key') // null
+   * ```
    */
   async getJSON<T = unknown>(key: string): Promise<T | null> {
     const raw = await this.get(key)
@@ -305,6 +368,13 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
    *
    * @param key - The hash key
    * @param fields - Object of field/value pairs
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * // One object for all fields, not (key, field, value). Values must be strings.
+   * await redis.hset('worker:1', { status: 'busy', job: 'tune-up', started: '2025-01-15T09:00:00Z' })
+   * ```
    */
   async hset(key: string, fields: Record<string, string>): Promise<void> {
     await this._client.hset(this._key(key), fields)
@@ -314,7 +384,15 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
    * Get all fields from a hash.
    *
    * @param key - The hash key
-   * @returns Object of field/value pairs
+   * @returns Object of field/value pairs. An empty object when the key does not exist, never null.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * await redis.hgetall('worker:1')
+   * // { status: 'busy', job: 'tune-up', started: '2025-01-15T09:00:00Z' }
+   * await redis.hgetall('no-such-key') // {}
+   * ```
    */
   async hgetall(key: string): Promise<Record<string, string>> {
     return this._client.hgetall(this._key(key))
@@ -325,6 +403,14 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
    *
    * @param key - The hash key
    * @param field - The field name
+   * @returns The field value, or null when the key or the field does not exist
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * await redis.hget('worker:1', 'status')   // 'busy'
+   * await redis.hget('worker:1', 'missing')  // null
+   * ```
    */
   async hget(key: string, field: string): Promise<string | null> {
     return this._client.hget(this._key(key), field)
@@ -412,7 +498,19 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
   /**
    * Unsubscribe from one or more channels.
    *
+   * With no arguments it unsubscribes from every channel. Handlers passed to
+   * `subscribe()` for those channels are removed.
+   *
    * @param channels - Channel name(s) to unsubscribe from
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * await redis.subscribe(['tasks', 'alerts'])
+   * await redis.unsubscribe('tasks')            // spread arguments, not an array
+   * console.log(redis.state.get('subscribedChannels')) // ['alerts']
+   * await redis.unsubscribe()                   // all remaining channels
+   * ```
    */
   async unsubscribe(...channels: string[]): Promise<void> {
     if (!this._subscriber) return
@@ -436,7 +534,19 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
    *
    * @param channel - The channel to publish to
    * @param message - The message string (use JSON.stringify for objects)
+   * The `prefix` option is NOT applied to channel names, only to keys.
+   *
    * @returns Number of subscribers that received the message
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * const receivers = await redis.publish('tasks', JSON.stringify({ type: 'tune-up', bike: 12 }))
+   * console.log(receivers) // 1 (0 means nobody is subscribed and the message is lost)
+   *
+   * // The receiving side gets the string and parses it:
+   * await redis.subscribe('tasks', (channel, msg) => console.log(JSON.parse(msg).type))
+   * ```
    */
   async publish(channel: string, message: string): Promise<number> {
     return this._client.publish(channel, message)
@@ -485,7 +595,15 @@ export class RedisFeature extends Feature<RedisState, RedisOptions> {
   // ── Lifecycle ─────────────────────────────────────────────────────
 
   /**
-   * Close all redis connections (main client + subscriber).
+   * Close all redis connections (main client + subscriber). Call it at the end
+   * of a script: an open connection keeps the process alive. Emits `closed`.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a redis server
+   * await redis.close()
+   * console.log(redis.state.get('connected')) // false
+   * ```
    */
   async close(): Promise<this> {
     if (this._subscriber) {

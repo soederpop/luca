@@ -241,6 +241,16 @@ export class OpenAICodex extends Feature<OpenAICodexState, OpenAICodexOptions> {
    * Check if the Codex CLI is available and capture its version.
    *
    * @returns {Promise<boolean>} True if the codex binary was found and responded to --version
+   *
+   * @example
+   * ```typescript
+   * const codex = container.feature('openaiCodex')
+   * if (await codex.checkAvailability()) {
+   *   console.log(codex.state.get('codexVersion'))   // 'codex-cli 0.154.0'
+   * } else {
+   *   console.log('Install the codex CLI and put it on the PATH')   // it returns false, it does not throw
+   * }
+   * ```
    */
   async checkAvailability(): Promise<boolean> {
     try {
@@ -669,6 +679,15 @@ export class OpenAICodex extends Feature<OpenAICodexState, OpenAICodexOptions> {
    *
    * @param {string} sessionId - The session ID to abort
    * @returns {void}
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs the codex CLI and a login
+   * const sessionId = codex.start('Do something long')   // start is synchronous here: no await
+   * codex.abort(sessionId)
+   * codex.getSession(sessionId)?.status   // 'error', with error 'Aborted by user'
+   * codex.abort('unknown-id')             // does nothing
+   * ```
    */
   abort(sessionId: string): void {
     const session = this.state.current.sessions[sessionId]
@@ -686,6 +705,17 @@ export class OpenAICodex extends Feature<OpenAICodexState, OpenAICodexOptions> {
    *
    * @param {string} sessionId - The session ID to look up
    * @returns {CodexSession | undefined} The session object, or undefined if not found
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a session from run() or start()
+   * const session = codex.getSession(sessionId)
+   * // => { id, status: 'running' | 'completed' | 'error', prompt, result?, error?, turns,
+   * //      messages: [{ type: 'message', role, content: [{ type: 'text', text }] }],
+   * //      executions: [{ type: 'exec', command, exit_code, stdout, stderr }], items: [...],
+   * //      threadId?, usage?: { input_tokens, output_tokens } }
+   * codex.getSession('unknown-id')   // undefined
+   * ```
    */
   getSession(sessionId: string): CodexSession | undefined {
     return this.state.current.sessions[sessionId]
@@ -698,6 +728,15 @@ export class OpenAICodex extends Feature<OpenAICodexState, OpenAICodexOptions> {
    * @param {string} sessionId - The session ID to wait for
    * @returns {Promise<CodexSession>} The completed or errored session
    * @throws {Error} If the session ID is not found
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs the codex CLI and a login
+   * const sessionId = codex.start('Add a README to this folder', { fullAuto: true })
+   * const session = await codex.waitForSession(sessionId)
+   * if (session.status === 'completed') console.log(session.result)
+   * else console.error(session.error)   // a failed session resolves, it does not reject
+   * ```
    */
   async waitForSession(sessionId: string): Promise<CodexSession> {
     const session = this.state.current.sessions[sessionId]
