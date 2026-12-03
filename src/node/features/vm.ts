@@ -982,7 +982,7 @@ export class VM<
   /**
    * @internal Bundle a file with `bun build`, keeping virtual modules external, then execute it.
    *
-   * When bundling fails, the file is loaded unbundled instead: each file is
+   * When bundling fails, or `bun` is not installed, the file is loaded unbundled instead: each file is
    * transpiled on its own, and every relative source import is routed back
    * through {@link loadModule} on a shared chain (cached, cycle-checked). That
    * keeps `import 'luca'` anywhere in the dependency graph pointed at the virtual
@@ -1008,7 +1008,8 @@ export class VM<
       }
     }
 
-    let result: ReturnType<typeof Bun.spawnSync>
+    let result: ReturnType<typeof Bun.spawnSync> | null = null
+    let bunMissing = false
     try {
       result = Bun.spawnSync({
         cmd: [
@@ -1020,30 +1021,38 @@ export class VM<
         stderr: 'pipe',
       })
     } catch (err: any) {
-      if (err?.code === 'ENOENT' || /ENOENT/.test(String(err?.message))) {
-        throw new Error(
-          `vm.loadModule: cannot bundle ${filePath}: \`bun\` is not on PATH. ` +
-          `Project files that import 'luca' are bundled with \`bun build\`, so bun must be installed ` +
-          `alongside the luca binary (https://bun.sh).`,
-          { cause: err },
-        )
-      }
-      throw err
+      if (!(err?.code === 'ENOENT' || /ENOENT/.test(String(err?.message)))) throw err
+      // The compiled binary on a machine without bun (a container, a fresh
+      // install). The unbundled loader needs no bun and handles 'luca' and
+      // relative imports, so try it before giving up.
+      bunMissing = true
     }
 
-    if (result.exitCode !== 0) {
+    if (bunMissing || result!.exitCode !== 0) {
       if (metafile) try { this.container.fs.rmSync(metafile, { force: true }) } catch {}
-      const stderr = (result.stderr?.toString() ?? "").trim()
+      const stderr = bunMissing ? '' : (result!.stderr?.toString() ?? "").trim()
       const chain: VMLoadChain = { ctx, cache: new Map(), loading: new Set() }
       try {
         const exports = this._loadModuleUnbundled(filePath, ctx, chain)
-        console.warn(
-          `vm.loadModule: \`bun build\` failed for ${filePath}; loaded it unbundled instead ` +
-          `(one VM module per file, relative imports resolved through the VM).\n` +
-          `bun build said:\n${stderr}`,
-        )
+        // No bun is a normal setup for the standalone binary, so it loads quietly.
+        if (!bunMissing) {
+          console.warn(
+            `vm.loadModule: \`bun build\` failed for ${filePath}; loaded it unbundled instead ` +
+            `(one VM module per file, relative imports resolved through the VM).\n` +
+            `bun build said:\n${stderr}`,
+          )
+        }
         return exports
       } catch (err: any) {
+        if (bunMissing) {
+          throw new Error(
+            `vm.loadModule: failed to load ${filePath} without bundling, and \`bun\` is not on PATH ` +
+            `to bundle it. Files that import npm packages are bundled with \`bun build\`, so install ` +
+            `bun alongside the luca binary (https://bun.sh).\n\n` +
+            `Unbundled load said:\n${err?.message ?? err}`,
+            { cause: err },
+          )
+        }
         throw new Error(
           `vm.loadModule: failed to load ${filePath}.\n\n` +
           `bun build said:\n${stderr}\n\n` +
@@ -1053,7 +1062,7 @@ export class VM<
       }
     }
 
-    const code = result.stdout?.toString() ?? ""
+    const code = result!.stdout?.toString() ?? ""
     if (metafile) this._writeBundleCache(filePath, external, code, metafile)
 
     return this._execModule(this._stripCjsWrapper(code), filePath, ctx)
