@@ -4,6 +4,7 @@ import { Feature } from '../../node/feature.js'
 import type { SpeechAudioChunk, SpeechSynthesisTransport } from './speech-turn.js'
 import { wavToPcm16, isWav, pcm16ToWav } from '../../voice/audio.js'
 import { lucaHome } from '../../setup/paths.js'
+import { envNameFor, saveProjectKey } from '../lib/env-file.js'
 
 declare module 'luca/feature' {
 	interface AvailableFeatures {
@@ -551,25 +552,30 @@ export class VoiceProviders extends Feature<z.infer<typeof VoiceProvidersStateSc
 	}
 
 	/**
-	 * Save an API key for ElevenLabs or Telnyx in the machine's
-	 * model-providers.yml (its own entry, `apiKey`), so every project's
-	 * voice can use it. The file is made readable by you only.
+	 * Save an API key for ElevenLabs, Telnyx or a speech server. The value
+	 * goes in the project's `.env` (readable by you only) and in this
+	 * process's environment. The machine's model-providers.yml gets only the
+	 * variable's name (`apiKeyEnv`), never the value, and a value an older
+	 * version wrote there is taken out.
 	 *
 	 * @example
 	 * ```typescript
-	 * await voices.saveKey('elevenlabs', 'sk_...')
+	 * const saved = await voices.saveKey('elevenlabs', 'sk_...')
+	 * saved.env // 'ELEVENLABS_API_KEY'
 	 * ```
 	 */
-	async saveKey(engine: string, apiKey: string): Promise<{ file: string; id: string }> {
+	async saveKey(engine: string, apiKey: string): Promise<{ file: string; id: string; env: string; envFile: string }> {
 		const existing = this.configEntry(engine)
-		const spec = KEY_ENGINES[engine] ?? (['stt', 'tts'].includes(existing.kind) ? { kind: existing.kind, apiMode: existing.apiMode || 'openai-audio', label: existing.label || engine } : undefined)
+		const spec = KEY_ENGINES[engine] ?? (['stt', 'tts'].includes(existing.kind) ? { kind: existing.kind, apiMode: existing.apiMode || 'openai-audio', label: existing.label || engine, env: '' } : undefined)
 		if (!spec) throw new Error(`Voice setup saves keys for ${Object.keys(KEY_ENGINES).join(', ')} and the speech servers in ${this.configFile}. OpenAI's key is in the AI setup`)
 		const key = String(apiKey ?? '').trim()
 		if (!key || /\s/.test(key)) throw new Error('The key must be one word with no spaces')
-		const entry = { ...existing, kind: existing.kind || spec.kind, apiMode: spec.apiMode, label: existing.label || spec.label, apiKey: key }
-		delete (entry as any).apiKeyEnv
-		await this.writeEntry(engine, entry, true)
-		return { file: this.configFile, id: engine }
+		const env = String(existing.apiKeyEnv || spec.env || envNameFor(engine))
+		const envFile = await saveProjectKey(this.container, env, key)
+		const entry = { ...existing, kind: existing.kind || spec.kind, apiMode: spec.apiMode, label: existing.label || spec.label, apiKeyEnv: env }
+		delete (entry as any).apiKey
+		await this.writeEntry(engine, entry)
+		return { file: this.configFile, id: engine, env, envFile }
 	}
 
 	/**
@@ -600,8 +606,12 @@ export class VoiceProviders extends Feature<z.infer<typeof VoiceProvidersStateSc
 		if (server.label?.trim()) entry.label = server.label.trim()
 		if (server.model?.trim()) entry.defaultModel = server.model.trim()
 		if (server.voice?.trim()) entry.voice = server.voice.trim()
-		if (server.apiKey?.trim()) entry.apiKey = server.apiKey.trim()
-		await this.writeEntry(id, entry, !!entry.apiKey)
+		// The key's value goes in the project's .env; the entry names the variable.
+		if (server.apiKey?.trim()) {
+			entry.apiKeyEnv = envNameFor(id)
+			await saveProjectKey(this.container, entry.apiKeyEnv, server.apiKey)
+		}
+		await this.writeEntry(id, entry)
 		return { file: this.configFile, id }
 	}
 
@@ -719,7 +729,7 @@ export class VoiceProviders extends Feature<z.infer<typeof VoiceProvidersStateSc
 	}
 
 	/** Write one entry, keeping the rest of the file as it is, then load it. */
-	private async writeEntry(id: string, entry: Record<string, any>, secret: boolean) {
+	private async writeEntry(id: string, entry: Record<string, any>) {
 		const fs = this.container.feature('fs')
 		const path = this.configFile
 		const text = fs.exists(path) ? String(fs.readFile(path, 'utf8')) : '# Machine-wide model providers, available to every luca project on this Mac.\n# Shape: luca describe modelProviders\n'
@@ -730,9 +740,7 @@ export class VoiceProviders extends Feature<z.infer<typeof VoiceProvidersStateSc
 		if (doc?.providers && typeof doc.providers === 'object') throw new Error(`${path} nests providers under providers:. Add ${id} there by hand`)
 		const block = this.container.feature('yaml').stringify({ [id]: entry })
 		fs.ensureFolder(this.container.paths.dirname(path))
-		fs.writeFileSync(path, setConfigEntry(text, id, block), secret ? { mode: 0o600 } : undefined)
-		// writeFileSync's mode only applies to a new file.
-		if (secret) await this.container.feature('proc').spawnAndCapture('chmod', ['600', path])
+		fs.writeFileSync(path, setConfigEntry(text, id, block))
 		this.reloadProviders()
 	}
 

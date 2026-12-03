@@ -17,6 +17,7 @@ import { resolveModelPath, DEFAULT_LOCAL_MODEL } from '../node/features/semantic
 import { installedBinaryPath, chatModelPath, resolvedChatModel, CHAT_MODEL_SOURCES } from '../node/features/llama-server.js'
 import { hasDescribeEmbeddings } from '../describe-search.js'
 import { ComputerUse, type ComputerUseView } from './computer-use.js'
+import { envNames, setEnvValue } from '../agi/lib/env-file.js'
 
 export type AiProvider = {
 	id: string
@@ -111,29 +112,8 @@ function serverKeys(s: { baseURL: string; port: number; hostname?: string }): st
 	return [...new Set(keys)]
 }
 
-/** The names set in a `.env` text. Values are not kept. Pure. */
-export function envNames(text: string | null): string[] {
-	if (!text) return []
-	const out: string[] = []
-	for (const line of text.split('\n')) {
-		const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line)
-		if (m && m[2]!.trim().replace(/^(['"])\1$/, '') !== '') out.push(m[1]!)
-	}
-	return out
-}
-
-/** A `.env` text with `name` set to `value`: its line replaced, or a new line at the end. Pure. */
-export function setEnvValue(text: string | null, name: string, value: string): string {
-	const line = `${name}=${/[\s#"'$`\\]/.test(value) ? JSON.stringify(value) : value}`
-	const lines = (text ?? '').split('\n')
-	const at = lines.findIndex((l) => new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`).test(l))
-	if (at >= 0) {
-		lines[at] = line
-		return lines.join('\n')
-	}
-	const body = (text ?? '').replace(/\n+$/, '')
-	return (body ? body + '\n' : '') + line + '\n'
-}
+// The `.env` helpers live with the other key code; kept as exports here for the readers of this module.
+export { envNames, setEnvValue }
 
 export class AiEnvironment {
 	private agentCache: AiAgent[] | undefined

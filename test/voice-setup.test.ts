@@ -40,7 +40,8 @@ function setup(text = MACHINE_FILE) {
   dirs.push(dir)
   const configFile = join(dir, 'model-providers.yml')
   writeFileSync(configFile, text)
-  const c = new AGIContainer()
+  // The project folder is the scratch folder: a saved key goes in its .env.
+  const c = new AGIContainer({ cwd: dir } as any)
   const mp: any = c.feature('modelProviders', { useConfigFiles: false } as any)
   mp.loadConfigFiles([{ path: configFile }])
   const vp: any = c.feature('voiceProviders' as any, { configFile } as any)
@@ -48,7 +49,7 @@ function setup(text = MACHINE_FILE) {
   const store = c.store(`voice-test-${c.utils.uuid()}`, { scope: 'tmp', initial: {} })
   Object.defineProperty(vp, 'preferencesStore', { get: () => store })
   dirs.push(store.path)
-  return { vp, mp, configFile, read: () => readFileSync(configFile, 'utf8') }
+  return { vp, mp, configFile, dir, read: () => readFileSync(configFile, 'utf8'), env: () => readFileSync(join(dir, '.env'), 'utf8') }
 }
 
 describe('model-providers.yml edits', () => {
@@ -116,40 +117,55 @@ describe('voiceProviders setup', () => {
     await expect(vp.choose({ stt: 'kokoro' })).rejects.toThrow(/speech-to-text/)
   })
 
-  it('saves an ElevenLabs key in its own entry, file readable by you only', async () => {
-    const { vp, read, configFile } = setup()
+  it('saves an ElevenLabs key in the project .env, and only the variable name in the machine file', async () => {
+    const { vp, read, env, dir } = setup()
     const prev = process.env.ELEVENLABS_API_KEY
     delete process.env.ELEVENLABS_API_KEY
     try {
       expect(vp.list().find((e: any) => e.id === 'elevenlabs').problem).toMatch(/not set/)
-      await vp.saveKey('elevenlabs', '  sk_test_123  ')
-      expect(read()).toContain('elevenlabs:\n  kind: tts\n  apiMode: elevenlabs\n  label: ElevenLabs\n  apiKey: sk_test_123\n')
+      const saved = await vp.saveKey('elevenlabs', '  sk_test_123  ')
+      expect(saved.env).toBe('ELEVENLABS_API_KEY')
+      expect(read()).toContain('elevenlabs:\n  kind: tts\n  apiMode: elevenlabs\n  label: ElevenLabs\n  apiKeyEnv: ELEVENLABS_API_KEY\n')
       expect(read()).toContain('# Voice servers')
-      expect(statSync(configFile).mode & 0o777).toBe(0o600)
+      // The value is nowhere in the machine file.
+      expect(read()).not.toContain('sk_test_123')
+      expect(env()).toContain('ELEVENLABS_API_KEY=sk_test_123\n')
+      expect(statSync(join(dir, '.env')).mode & 0o777).toBe(0o600)
+      expect(process.env.ELEVENLABS_API_KEY).toBe('sk_test_123')
       const row = vp.list().find((e: any) => e.id === 'elevenlabs')
       expect(row.problem).toBeNull()
       expect(row.label).toBe('ElevenLabs')
     } finally {
       if (prev !== undefined) process.env.ELEVENLABS_API_KEY = prev
+      else delete process.env.ELEVENLABS_API_KEY
     }
   })
 
   it('sets a key on a speech server of the machine file, and refuses others', async () => {
-    const { vp, read } = setup()
+    const { vp, read, env } = setup()
+    // The server's entry already names a variable: the key goes under that name.
     await vp.saveKey('whisper', 'abc')
-    expect(read()).toContain('whisper:\n  kind: stt\n  baseURL: http://chief:8001\n  apiMode: openai-audio\n  label: whisper\n  apiKey: abc\n')
-    expect(read()).not.toContain('WHISPER_TEST_KEY_UNSET')
+    expect(read()).toContain('apiKeyEnv: WHISPER_TEST_KEY_UNSET')
+    expect(read()).not.toContain('apiKey: abc')
+    expect(env()).toContain('WHISPER_TEST_KEY_UNSET=abc\n')
+    delete process.env.WHISPER_TEST_KEY_UNSET
     await expect(vp.saveKey('deepseek', 'x')).rejects.toThrow(/saves keys for/)
     await expect(vp.saveKey('telnyx', 'two words')).rejects.toThrow(/one word/)
   })
 
   it('adds and removes an OpenAI-compatible server, and clears a choice of it', async () => {
-    const { vp, read } = setup()
+    const { vp, read, dir } = setup()
     await expect(vp.addServer({ id: 'Bad Id', kind: 'tts', baseURL: 'http://x' })).rejects.toThrow(/lowercase/)
     await expect(vp.addServer({ id: 'k2', kind: 'tts', baseURL: 'not a url' })).rejects.toThrow(/not a URL/)
     await expect(vp.addServer({ id: 'deepseek', kind: 'tts', baseURL: 'http://x:1' })).rejects.toThrow(/already/)
     await vp.addServer({ id: 'k2', kind: 'tts', baseURL: 'http://box:8880/v1/', model: 'kokoro', voice: 'af_bella' })
     expect(read()).toContain('k2:\n  kind: tts\n  baseURL: http://box:8880/v1\n  defaultModel: kokoro\n  voice: af_bella\n')
+    // A server with a key: the entry names a variable made from its id, the value goes in .env.
+    await vp.addServer({ id: 'my-box', kind: 'stt', baseURL: 'http://box:9000', apiKey: ' sek ' })
+    expect(read()).toContain('apiKeyEnv: MY_BOX_API_KEY')
+    expect(read()).not.toContain('sek')
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toContain('MY_BOX_API_KEY=sek\n')
+    delete process.env.MY_BOX_API_KEY
     expect(vp.list().some((e: any) => e.id === 'k2' && e.kind === 'tts')).toBe(true)
     await vp.choose({ tts: 'k2' })
     await vp.removeProvider('k2')

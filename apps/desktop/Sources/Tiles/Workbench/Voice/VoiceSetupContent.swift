@@ -255,9 +255,9 @@ final class VoiceSetupContent: WorkbenchContent {
 
     /// The key is typed into a hidden field and goes to the host once.
     func askKey(_ id: String, label: String) {
-        let file = view?.configFile ?? "~/.luca/model-providers.yml"
-        PaletteController.shared.ask("\(label) API key · saved to \(file)", secret: true) { [weak self] value in
-            self?.change("\(label) key saved to \(file)") { try await $0.voiceSetKey(engine: id, value: value) }
+        // The host writes the value to the project's .env; the providers file gets only the variable's name.
+        PaletteController.shared.ask("\(label) API key · saved to this project's .env", secret: true) { [weak self] value in
+            self?.change("\(label) key saved to this project's .env") { try await $0.voiceSetKey(engine: id, value: value) }
         }
     }
 

@@ -394,8 +394,10 @@ describe('guide helpers', () => {
 	it('builds a provider entry for a hosted endpoint', () => {
 		expect(ENDPOINT_PRESETS[0]!.id).toBe('cloudflare')
 		const cf = endpointEntry({ id: 'cloudflare', baseURL: ENDPOINT_PRESETS[0]!.baseURL!, account: 'abc123', model: '@cf/zai-org/glm-4.7-flash', apiKey: ' tok ' })
-		expect(cf).toEqual({ id: 'cloudflare', entry: { baseURL: 'https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1', defaultModel: '@cf/zai-org/glm-4.7-flash', apiKey: 'tok' } })
+		// The entry names the variable; the value comes back apart from it and never goes in the config file.
+		expect(cf).toEqual({ id: 'cloudflare', entry: { baseURL: 'https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1', defaultModel: '@cf/zai-org/glm-4.7-flash', apiKeyEnv: 'CLOUDFLARE_API_KEY' }, secret: { env: 'CLOUDFLARE_API_KEY', value: 'tok' } })
 		expect(endpointEntry({ id: 'box', baseURL: 'http://box:8000/v1/', model: 'm' }).entry).toEqual({ baseURL: 'http://box:8000/v1', defaultModel: 'm' })
+		expect(endpointEntry({ id: 'box', baseURL: 'http://box:8000/v1/', model: 'm' }).secret).toBeUndefined()
 		expect(() => endpointEntry({ id: 'cloudflare', baseURL: ENDPOINT_PRESETS[0]!.baseURL!, account: '', model: 'm' })).toThrow('account id')
 		expect(() => endpointEntry({ id: 'x', baseURL: 'not a url', model: 'm' })).toThrow('is not a URL')
 		expect(() => endpointEntry({ id: 'x', baseURL: 'https://a/v1', model: '' })).toThrow('model name')

@@ -10,6 +10,7 @@ import { resolveModelPath, DEFAULT_LOCAL_MODEL } from '../node/features/semantic
 import { installedBinaryPath, chatModelPath, DEFAULT_CHAT_MODEL, CHAT_MODEL_SOURCES, resolvedReleaseTag, resolvedChatModel, saveChatModel } from '../node/features/llama-server.js'
 import { hasDescribeEmbeddings, buildDescribeEmbeddings } from '../describe-search.js'
 import { installBundledAssistants, describeInstall } from '../bootstrap/install-assistants.js'
+import { envNameFor, saveProjectKey } from '../agi/lib/env-file.js'
 
 declare module '../command.js' {
 	interface AvailableCommands {
@@ -501,7 +502,7 @@ export const ENDPOINT_PRESETS: EndpointPreset[] = [
  * The provider entry for `~/.luca/model-providers.yml` from the wizard's
  * answers. Throws with one line when an answer is missing or not a URL. Pure.
  */
-export function endpointEntry(answers: { id: string; baseURL: string; account?: string; model: string; apiKey?: string }): { id: string; entry: Record<string, string> } {
+export function endpointEntry(answers: { id: string; baseURL: string; account?: string; model: string; apiKey?: string }): { id: string; entry: Record<string, string>; secret?: { env: string; value: string } } {
 	const id = String(answers.id || '').trim()
 	if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(id)) throw new Error('A provider id is lowercase letters, digits and dashes')
 	let baseURL = String(answers.baseURL || '').trim().replace(/\/+$/, '')
@@ -518,16 +519,18 @@ export function endpointEntry(answers: { id: string; baseURL: string; account?: 
 	}
 	const model = String(answers.model || '').trim()
 	if (!model) throw new Error('A model name is needed')
+	// The entry names the variable that holds the key. The value never goes in a config file.
 	const apiKey = String(answers.apiKey || '').trim()
-	return { id, entry: { baseURL, defaultModel: model, ...(apiKey ? { apiKey } : {}) } }
+	const env = envNameFor(id)
+	return { id, entry: { baseURL, defaultModel: model, ...(apiKey ? { apiKeyEnv: env } : {}) }, ...(apiKey ? { secret: { env, value: apiKey } } : {}) }
 }
 
 /** One tiny chat completion, so a wrong key or model shows now and not in the first chat. */
-async function tryEndpoint(entry: Record<string, string>): Promise<string | null> {
+async function tryEndpoint(entry: Record<string, string>, apiKey?: string): Promise<string | null> {
 	try {
 		const res = await fetch(`${entry.baseURL}/chat/completions`, {
 			method: 'POST',
-			headers: { 'content-type': 'application/json', ...(entry.apiKey ? { authorization: `Bearer ${entry.apiKey}` } : {}) },
+			headers: { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
 			body: JSON.stringify({ model: entry.defaultModel, messages: [{ role: 'user', content: 'Say ok.' }], max_tokens: 8 }),
 			signal: AbortSignal.timeout(30_000),
 		})
@@ -571,7 +574,7 @@ async function setupEndpoint(container: NodeContainer, ui: any): Promise<void> {
 		return
 	}
 	ui.print.dim('\n  Asking the model for one word ...')
-	const problem = await tryEndpoint(made.entry)
+	const problem = await tryEndpoint(made.entry, made.secret?.value)
 	if (problem) {
 		ui.print.yellow(`  The endpoint did not answer: ${problem}`)
 		if (!(await confirm(ui, 'Save it anyway?', false))) { ui.print.dim('  Nothing written.\n'); return }
@@ -588,9 +591,12 @@ async function setupEndpoint(container: NodeContainer, ui: any): Promise<void> {
 	section[made.id] = made.entry
 	fs.ensureFolder(lucaHome())
 	fs.writeFileSync(dest.path, yaml.stringify(doc))
-	// The file now holds a key: only this user reads it.
-	try { (await import('node:fs')).chmodSync(dest.path, 0o600) } catch {}
 	ui.print.green(`  ✓ Provider ${made.id} saved in ${dest.path}`)
+	if (made.secret) {
+		const envFile = await saveProjectKey(container, made.secret.env, made.secret.value)
+		ui.print.green(`  ✓ Its key is ${made.secret.env} in ${envFile}`)
+		ui.print.dim(`  Another project needs ${made.secret.env} in its own .env, or in your shell's environment.`)
+	}
 	if (await confirm(ui, `Use ${made.id} for Luca assistants by default?`, true)) {
 		writeDefaultProvider(container, made.id)
 		ui.print.green(`  ✓ Assistants use ${made.id} unless they name a provider\n`)
