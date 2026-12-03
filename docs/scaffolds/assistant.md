@@ -81,7 +81,9 @@ export async function listTodos(options: z.infer<typeof schemas.listTodos>) {
 	return matches.map((m) => `${m.file}:${m.line} ${m.content.trim()}`).join('\n')
 }
 
-// Features whose tools this assistant also gets.
+// Features whose tools this assistant also gets. Each entry is an instance,
+// so a feature that takes options gets them here, even when the same options
+// are set somewhere else: container.feature('contentDb', { rootPath: container.paths.resolve('docs') })
 export const use = [
 	container.feature('skillsLibrary', { useAgentsFolders: true, only: ['luca-framework'] }),
 	container.feature('fileTools').toTools({ only: ['readFile', 'searchFiles'] }),
@@ -189,6 +191,20 @@ Object.keys(a.tools)                                           // the tools it w
 await manager.testAssistant({ name: 'todoScout', message: 'What is left to do?' })  // one real turn
 manager.rollbackDefinitionFile({ name: 'todoScout', file: 'tools.ts' })
 ```
+
+## Running an Assistant from a Command
+
+A command or a script asks an assistant the same way: find the assistants, make one, ask it.
+
+```ts
+const manager = container.feature('assistantsManager')
+await manager.discover()
+const scout = await manager.create('todoScout')
+const answer = await scout.ask('What is left to do?')   // the answer text
+console.log(answer)
+```
+
+`manager.testAssistant()` reports the tool calls of a turn only when Luca runs the tool loop. With an agent provider (`claude-code`, `codex`) the provider runs its own loop, so the recorded list is empty even when the tools ran. Check the tool's effect then: the file it wrote, the row it stored.
 
 ## Conventions
 

@@ -3,7 +3,7 @@ import { commands } from '../command.js'
 import { CommandOptionsSchema } from '../schemas/base.js'
 import type { ContainerContext } from '../container.js'
 import type { HelperIntrospection, IntrospectionSection } from '../introspection/index.js'
-import { __INTROSPECTION__, __BROWSER_INTROSPECTION__ } from '../introspection/index.js'
+import { __INTROSPECTION__, __BROWSER_INTROSPECTION__, setBuildTimeData } from '../introspection/index.js'
 import { features } from '../feature.js'
 import { ContainerDescriber, DescribeError } from '../container-describer.js'
 import type { BrowserFeatureData } from '../container-describer.js'
@@ -150,6 +150,42 @@ function isCommandTarget(container: any, target: string): boolean {
 	return resolveCommandName(container, target) !== undefined
 }
 
+/**
+ * A project's own helpers get their descriptions and examples from
+ * `features/introspection.generated.ts`, which `luca introspect` writes. A
+ * person or an agent who just wrote a helper runs `describe` first, and
+ * without that file sees "No description provided" and no methods.
+ *
+ * So when the file is missing, or a helper source is newer than it, scan the
+ * sources now and use the result for this run. Nothing is written.
+ */
+async function refreshProjectIntrospection(container: any): Promise<void> {
+	const { fs, paths } = container
+	try {
+		// The framework repo builds its own data another way.
+		if (fs.exists(paths.resolve('src/introspection/scan.ts'))) return
+		const dirs = ['features', 'clients', 'servers'].filter((dir) => fs.exists(paths.resolve(dir)))
+		if (dirs.length === 0) return
+
+		const generated = paths.resolve('features/introspection.generated.ts')
+		const builtAt = fs.exists(generated) ? Number(fs.statSync(generated).mtimeMs) : 0
+		let newest = 0
+		for (const dir of dirs) {
+			for (const name of fs.readdirSync(paths.resolve(dir)) as string[]) {
+				if (!name.endsWith('.ts') || name.endsWith('.generated.ts') || name.endsWith('.d.ts')) continue
+				newest = Math.max(newest, Number(fs.statSync(paths.resolve(dir, name)).mtimeMs))
+			}
+		}
+		if (newest === 0 || newest <= builtAt) return
+
+		await import('../introspection/scan.js')
+		const scanner = container.feature('introspectionScanner', { src: dirs, importSource: 'luca/introspection' })
+		for (const result of await scanner.scan()) setBuildTimeData(result.id, result)
+	} catch {
+		// Describe still works from the runtime schemas; the descriptions are only missing.
+	}
+}
+
 // --- Command handler ---
 
 export default async function describe(options: z.infer<typeof argsSchema>, context: ContainerContext) {
@@ -170,6 +206,8 @@ export default async function describe(options: z.infer<typeof argsSchema>, cont
 		await runQuery(container, options)
 		return
 	}
+
+	await refreshProjectIntrospection(container)
 
 	// Steer users away from describing CLI commands. `describe` documents a
 	// helper's programmatic API (methods, getters, events) — for a command that's

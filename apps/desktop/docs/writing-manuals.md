@@ -88,7 +88,13 @@ earlier steps and the "done when" line added. Write what a careful builder
 needs and nothing else.
 
 - Name files, paths and exports exactly. The reader sees the result, not
-  the prompt.
+  the prompt. A scaffolded file has a kebab-case name: `luca scaffold
+  feature filingClerk` writes `features/filing-clerk.ts`. A prompt that
+  names `features/filingClerk.ts` gets a second file.
+- A step must stand alone. Do not write "the two questions from step 3":
+  say what they are, or say how to pick them again.
+- A step that asks the reader to approve something (`### You decide`) says
+  the exact word to answer with, and the prompt names that word.
 - One step, one change. A step that adds no piece is a sign that it belongs
   in the step before it.
 - Say how to check the step. The architect ends its report with
@@ -99,6 +105,13 @@ needs and nothing else.
 
 ## Trying it
 
-`:chat manual:<id>` in Luca Desktop opens the chat with the booklet beside
-it. `GET /manuals` on the workbench host lists what loaded and what did not.
-An edit to the file shows the next time the list is read or a step builds.
+The Recipes tile (`Space k`) in Luca Desktop lists the manual; `Enter`
+opens the chat with the booklet beside it. `GET /recipes` on the workbench
+host lists what loaded and what did not. An edit to the file shows the next
+time the list is read or a step builds.
+
+`bun run src/cli/cli.ts try-manual <id>` in the luca repo runs every step
+through a coding agent in a fresh project and writes what it struggled
+with to `attempts/manual-<id>-attempt-N-logs/`. Ship a manual when every
+step ends `RESULT: built`. A step that needs the person's own sign-in or
+token cannot pass there: test that one by hand.

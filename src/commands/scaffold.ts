@@ -197,7 +197,8 @@ export default async function scaffoldCommand(options: z.infer<typeof argsSchema
 	await fs.ensureFolder(dir)
 	await fs.writeFileAsync(resolvedPath, code)
 	ui.print.green(`  ✓ Wrote ${type} scaffold to ${outputPath}`)
-	ui.print.dim(`  Next: edit the file, then run \`luca about\` to verify discovery\n`)
+	// The file name is kebab-case whatever case the name was given in. Say the path again where the next step is, so nobody edits a second file.
+	ui.print.dim(`  Next: edit ${outputPath}, then run \`luca describe ${name}\` to see it\n`)
 }
 
 commands.registerHandler('scaffold', {

@@ -154,6 +154,7 @@ export const argsSchema = z.object({
   // target: z.string().optional().describe('The target to operate on'),
 })
 
+// The words after the command name. Name them here and each one is a field of `options`:
 // export const positionals = ['target']  // luca {{kebabName}} ./src => options.target === './src'
 
 export const examples = [
