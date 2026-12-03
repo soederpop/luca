@@ -289,6 +289,14 @@ function chunkByDocument(doc: DocumentInput): Chunk[] {
 // ── Feature class ───────────────────────────────────────────────────
 
 /**
+ * A plain sentence as an FTS5 query: each word quoted, any word may match.
+ * Empty when the text holds no letter or digit.
+ */
+export function plainWordsQuery(text: string): string {
+	return String(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((word) => `"${word}"`).join(' OR ')
+}
+
+/**
  * Semantic search feature providing BM25 keyword search, vector similarity search,
  * and hybrid search with Reciprocal Rank Fusion over a SQLite-backed index.
  *
@@ -305,15 +313,29 @@ function chunkByDocument(doc: DocumentInput): Chunk[] {
  *
  * @example
  * ```typescript
+ * // (no-run) downloads the local embedding stack the first time
  * // Offline/local embeddings — one-time setup, then fully local
  * const search = container.feature('semanticSearch', {
  *   dbPath: '.contentbase/search.sqlite',
  *   embeddingProvider: 'local',
  * })
- * await search.installLocalEmbeddings(process.cwd()) // installs addon + downloads weights
+ * await search.installLocalEmbeddings() // one time: downloads llama-server and the weights
  * await search.initDb()
- * await search.indexDocuments(docs)
- * const results = await search.hybridSearch('how does authentication work')
+ * await search.indexDocuments([
+ *   { pathId: 'guides/repairs', title: 'Repairs', content: '# Repairs\n\nHow we fix a bicycle.' },
+ * ])
+ * const results = await search.hybridSearch('how do I fix my bike')
+ * // [{ pathId, model, title, meta, score, snippet, matchedSection?, headingPath? }]
+ * ```
+ *
+ * @example
+ * ```typescript
+ * // Keyword search only: no embeddings, no API key, no download
+ * const search = container.feature('semanticSearch', { dbPath: 'tmp/search.sqlite' })
+ * await search.initDb()
+ * search.insertDocument({ pathId: 'guides/repairs', title: 'Repairs', content: 'How we fix a bicycle.' })
+ * const results = await search.search('bicycle')
+ * console.log(results[0].pathId, results[0].snippet) // guides/repairs How we fix a >>>bicycle<<<.
  * ```
  */
 export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchOptions> {
@@ -390,6 +412,23 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 
 	// ── 2.2 Database Layer ──────────────────────────────────────────
 
+	/**
+	 * Open (or create) the SQLite index file. Call this before every other method:
+	 * they throw 'Database not initialized. Call initDb() first.' until it has run.
+	 *
+	 * The real file name carries the provider and model, so `dbPath: 'tmp/search.sqlite'`
+	 * opens `tmp/search.openai-text-embedding-3-small.sqlite`. Opening a file that
+	 * was built with another provider or model throws. No embedding call is made
+	 * here for the known models, so this works with no API key.
+	 *
+	 * @example
+	 * ```typescript
+	 * // The default provider is 'openai'. Pass embeddingProvider: 'local' for local embeddings.
+	 * const search = container.feature('semanticSearch', { dbPath: 'tmp/search.sqlite' })
+	 * await search.initDb()
+	 * console.log(search.state.get('dbReady')) // true
+	 * ```
+	 */
 	async initDb(): Promise<void> {
 		const dbPath = this.resolvedDbPath
 		const dir = dirname(dbPath)
@@ -505,6 +544,28 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 		}
 	}
 
+	/**
+	 * Store one document and make it findable by the keyword `search()`. No
+	 * embedding is made, so it needs no provider. A document with the same
+	 * `pathId` is replaced. Use `indexDocuments()` to also chunk and embed.
+	 *
+	 * @param doc - `{ pathId, content }` are required. `model`, `title`, `slug`, `meta` and `sections` are optional
+	 *
+	 * @example
+	 * ```typescript
+	 * const search = container.feature('semanticSearch', { dbPath: 'tmp/search.sqlite' })
+	 * await search.initDb()
+	 * search.insertDocument({
+	 *   pathId: 'guides/repairs',
+	 *   model: 'Guide',
+	 *   title: 'Repairs',
+	 *   meta: { status: 'published' },
+	 *   content: '# Repairs\n\nHow we fix a bicycle.\n\n## Brakes\n\nAdjust the brake cable.',
+	 *   sections: [{ heading: 'Brakes', headingPath: 'Brakes', content: 'Adjust the brake cable.', level: 2 }],
+	 * })
+	 * const results = await search.search('bicycle') // one result, pathId 'guides/repairs'
+	 * ```
+	 */
 	insertDocument(doc: DocumentInput): void {
 		const sectionsText = doc.sections?.map(s => `${s.heading}\n${s.content}`).join('\n\n') ?? ''
 
@@ -533,6 +594,25 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 		).run(doc.pathId, doc.title ?? '', doc.content, sectionsText)
 	}
 
+	/**
+	 * Store one chunk with its embedding vector. `indexDocuments()` does this for
+	 * you; call it directly only when you make the embeddings yourself. Throws
+	 * when the vector length is not the index dimension, or the vector is all
+	 * zeros or NaN.
+	 *
+	 * @param chunk - A chunk from `chunkDocument()`. Its document must already be stored with `insertDocument()`
+	 * @param embedding - The vector, as a Float32Array of `getDimensions()` numbers
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) embed() needs an embedding provider
+	 * const doc = { pathId: 'guides/repairs', title: 'Repairs', content: 'How we fix a bicycle.' }
+	 * search.insertDocument(doc)
+	 * const chunks = search.chunkDocument(doc)
+	 * const vectors = await search.embed(chunks.map(c => c.content))
+	 * chunks.forEach((chunk, i) => search.insertChunk(chunk, new Float32Array(vectors[i])))
+	 * ```
+	 */
 	insertChunk(chunk: Chunk, embedding: Float32Array): void {
 		// A broken embedding endpoint fails loudly here instead of silently
 		// rotting the index — a zero/NaN vector scores NaN against everything,
@@ -565,12 +645,49 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 		)
 	}
 
+	/**
+	 * Delete one document, its keyword entry and its chunks. An unknown id is not an error.
+	 *
+	 * @param pathId - The document id used when it was indexed
+	 *
+	 * @example
+	 * ```typescript
+	 * const search = container.feature('semanticSearch', { dbPath: 'tmp/search.sqlite' })
+	 * await search.initDb()
+	 * search.insertDocument({ pathId: 'guides/repairs', content: 'How we fix a bicycle.' })
+	 * search.removeDocument('guides/repairs')
+	 * console.log(search.getStats().documentCount) // 0
+	 * ```
+	 */
 	removeDocument(pathId: string): void {
 		this.db.prepare('DELETE FROM documents_fts WHERE path_id = ?').run(pathId)
 		this.db.prepare('DELETE FROM chunks WHERE path_id = ?').run(pathId)
 		this.db.prepare('DELETE FROM documents WHERE path_id = ?').run(pathId)
 	}
 
+	/**
+	 * Count what is in the index.
+	 *
+	 * @returns `{ documentCount, chunkCount, embeddingCount, lastIndexedAt, provider, model, dimensions, dbSizeBytes }`
+	 *
+	 * @example
+	 * ```typescript
+	 * const search = container.feature('semanticSearch', { dbPath: 'tmp/search.sqlite' })
+	 * await search.initDb()
+	 * search.insertDocument({ pathId: 'guides/repairs', content: 'How we fix a bicycle.' })
+	 * console.log(search.getStats())
+	 * // {
+	 * //   documentCount: 1,
+	 * //   chunkCount: 0,       // insertDocument makes no chunks; indexDocuments does
+	 * //   embeddingCount: 0,
+	 * //   lastIndexedAt: '2026-01-15T10:00:00.000Z',
+	 * //   provider: 'openai',
+	 * //   model: 'text-embedding-3-small',
+	 * //   dimensions: 1536,
+	 * //   dbSizeBytes: 4096,
+	 * // }
+	 * ```
+	 */
 	getStats(): IndexStatus {
 		const docCount = (this.db.query('SELECT COUNT(*) as c FROM documents').get() as any).c
 		const chunkCount = (this.db.query('SELECT COUNT(*) as c FROM chunks').get() as any).c
@@ -594,6 +711,21 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 
 	// ── 2.3 Embedding Engine ────────────────────────────────────────
 
+	/**
+	 * Turn texts into embedding vectors with the configured provider. It does not
+	 * need `initDb()`.
+	 *
+	 * @param texts - The strings to embed. Always an array, also for one text
+	 * @returns One vector (an array of numbers) per text, in the same order
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs OPENAI_API_KEY, or embeddingProvider: 'local' after installLocalEmbeddings()
+	 * const search = container.feature('semanticSearch', { embeddingProvider: 'local' })
+	 * const [vector] = await search.embed(['How we fix a bicycle.'])
+	 * console.log(vector.length) // 768 for the local model, 1536 for text-embedding-3-small
+	 * ```
+	 */
 	async embed(texts: string[]): Promise<number[][]> {
 		if (this.options.embeddingProvider === 'openai') {
 			return this._embedOpenAI(texts)
@@ -640,6 +772,18 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 		return results
 	}
 
+	/**
+	 * Start the local embedding server now, so that the first `embed()` is fast.
+	 * It does nothing for the `openai` provider. With the `local` provider it
+	 * throws when the weights are not installed.
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs the local embedding stack: run installLocalEmbeddings() once
+	 * const search = container.feature('semanticSearch', { embeddingProvider: 'local' })
+	 * await search.ensureModel() // emits 'modelLoaded' the first time
+	 * ```
+	 */
 	async ensureModel(): Promise<void> {
 		if (this.options.embeddingProvider === 'local') {
 			await this._ensureLocalModel()
@@ -675,6 +819,16 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 		return modelPath
 	}
 
+	/**
+	 * Drop this process's connection to the local embedding server. The server is
+	 * shared by the whole machine and stops by itself when idle. Emits `modelDisposed`.
+	 *
+	 * @example
+	 * ```typescript
+	 * const search = container.feature('semanticSearch', { embeddingProvider: 'local' })
+	 * await search.disposeModel()
+	 * ```
+	 */
 	async disposeModel(): Promise<void> {
 		// The resident daemon is shared machine-wide and idles out on its own;
 		// here we only drop this process's cached connection to it.
@@ -683,12 +837,51 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 		this.emit('modelDisposed')
 	}
 
+	/**
+	 * The length of one embedding vector for the configured model: 1536 for
+	 * text-embedding-3-small, 3072 for text-embedding-3-large, 768 for the local
+	 * model. It is 0 for an unknown model until `initDb()` has asked the endpoint.
+	 * Same value as the `dimensions` getter.
+	 *
+	 * @example
+	 * ```typescript
+	 * const search = container.feature('semanticSearch', { dbPath: 'tmp/search.sqlite' })
+	 * console.log(search.getDimensions()) // 1536
+	 * ```
+	 */
 	getDimensions(): number {
 		return this._dimensions ?? 0
 	}
 
 	// ── 2.4 Document Chunking ───────────────────────────────────────
 
+	/**
+	 * Split a document into the chunks that get embedded. It is pure: it does not
+	 * need `initDb()` and stores nothing.
+	 *
+	 * @param doc - The document. The `section` strategy uses `doc.sections` and falls back to `fixed` when there are none
+	 * @param strategy - `'section'` (one chunk per section), `'fixed'` (word windows of `chunkSize` with overlap) or `'document'` (one chunk). Default: the `chunkStrategy` option
+	 * @returns An array of `{ pathId, section, headingPath, seq, content, contentHash }`. `section` and `headingPath` are set only by the section strategy
+	 *
+	 * @example
+	 * ```typescript
+	 * const search = container.feature('semanticSearch', { dbPath: 'tmp/search.sqlite' })
+	 * const chunks = search.chunkDocument({
+	 *   pathId: 'guides/repairs',
+	 *   title: 'Repairs',
+	 *   content: '# Repairs\n\n## Brakes\n\nAdjust the brake cable.',
+	 *   sections: [{ heading: 'Brakes', headingPath: 'Brakes', content: 'Adjust the brake cable.', level: 2 }],
+	 * })
+	 * // [{
+	 * //   pathId: 'guides/repairs',
+	 * //   section: 'Brakes',
+	 * //   headingPath: 'Brakes',
+	 * //   seq: 0,
+	 * //   content: 'Repairs > Brakes\n\nAdjust the brake cable.', // title and heading are put in front
+	 * //   contentHash: 'fba1608ebb085d47',
+	 * // }]
+	 * ```
+	 */
 	chunkDocument(doc: DocumentInput, strategy?: 'section' | 'fixed' | 'document'): Chunk[] {
 		const strat = strategy ?? this.options.chunkStrategy
 
@@ -706,6 +899,39 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 
 	// ── 2.5 Search Engine ───────────────────────────────────────────
 
+	/**
+	 * BM25 keyword search. It uses no embeddings, so it works with no provider.
+	 *
+	 * The query is SQLite FTS5 syntax, not free text: words are ANDed, `OR`
+	 * works, words are stemmed ('bicycles' finds 'bicycle'), and punctuation
+	 * such as `?` or `-` throws a syntax error. Strip punctuation from a
+	 * user's question first.
+	 *
+	 * @param query - Keywords, for example `'bicycle'` or `'brake OR tube'`
+	 * @param options.limit - Maximum results (default: 10)
+	 * @param options.model - Only documents stored with this `model`
+	 * @param options.where - Exact match on top-level `meta` fields, for example `{ status: 'published' }`
+	 * @returns An array of `{ pathId, model, title, meta, score, snippet }`, best match first. `score` is higher for a better match. `snippet` marks each matched word as `>>>word<<<`. `matchedSection` and `headingPath` are always undefined here
+	 *
+	 * @example
+	 * ```typescript
+	 * const search = container.feature('semanticSearch', { dbPath: 'tmp/search.sqlite' })
+	 * await search.initDb()
+	 * search.insertDocument({
+	 *   pathId: 'guides/repairs', model: 'Guide', title: 'Repairs', meta: { status: 'published' },
+	 *   content: '# Repairs\n\nHow we fix a bicycle.',
+	 * })
+	 * const results = await search.search('bicycle', { model: 'Guide', where: { status: 'published' } })
+	 * // [{
+	 * //   pathId: 'guides/repairs',
+	 * //   model: 'Guide',
+	 * //   title: 'Repairs',
+	 * //   meta: { status: 'published' },
+	 * //   score: 0.000001375,
+	 * //   snippet: '# Repairs\n\nHow we fix a >>>bicycle<<<.',
+	 * // }]
+	 * ```
+	 */
 	async search(query: string, options: SemanticSearchQueryOptions = {}): Promise<SearchResult[]> {
 		const limit = options.limit ?? 10
 		const whereClause = this._buildWhereClause(options)
@@ -723,7 +949,19 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 			LIMIT ?
 		`)
 
-		const rows = stmt.all(query, ...whereClause.params, limit) as any[]
+		let rows: any[]
+		try {
+			rows = stmt.all(query, ...whereClause.params, limit) as any[]
+		} catch (err: any) {
+			// The query is FTS5 syntax, and a plain question is not: `?`, a quote or
+			// a hyphen is a syntax error ("flat-tire" reads as column `tire`). Keep
+			// FTS5 syntax for those who write it, and when it does not parse, search
+			// for the words instead: any of them, best match first.
+			if (!/fts5|syntax error|no such column|unterminated|malformed MATCH/i.test(String(err?.message ?? err))) throw err
+			const words = plainWordsQuery(query)
+			// No letter or digit in it: nothing to look for.
+			rows = words ? stmt.all(words, ...whereClause.params, limit) as any[] : []
+		}
 
 		return rows.map(r => ({
 			pathId: r.path_id,
@@ -737,6 +975,32 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 		}))
 	}
 
+	/**
+	 * Search by meaning: embed the query and rank the stored chunks by cosine
+	 * similarity. Only documents added with `indexDocuments()` have chunks to find.
+	 *
+	 * @param query - Free text. Punctuation is fine
+	 * @param options.limit - Maximum results (default: 10)
+	 * @param options.model - Only documents stored with this `model`
+	 * @param options.where - Exact match on top-level `meta` fields
+	 * @returns An array of `{ pathId, model, title, meta, score, snippet, matchedSection, headingPath }`, one entry per document. `score` is the cosine similarity. `snippet` is the first 200 characters of the best chunk, with no `>>>` markers
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs an embedding provider
+	 * const results = await search.vectorSearch('fixing a puncture', { limit: 2 })
+	 * // [{
+	 * //   pathId: 'guides/repairs',
+	 * //   model: '',
+	 * //   title: 'Repairs',
+	 * //   meta: { title: 'Repairs' },
+	 * //   score: 0.5441439086770495,
+	 * //   snippet: 'Repairs > Flat Tires\n\nPatch the tube or replace it.',
+	 * //   matchedSection: 'Flat Tires',
+	 * //   headingPath: 'Flat Tires',
+	 * // }]
+	 * ```
+	 */
 	async vectorSearch(query: string, options: SemanticSearchQueryOptions = {}): Promise<SearchResult[]> {
 		const limit = options.limit ?? 10
 		const embeddings = await this.embed([query])
@@ -784,6 +1048,27 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 			}))
 	}
 
+	/**
+	 * Run the keyword search and the vector search together and merge the two
+	 * rankings (Reciprocal Rank Fusion). A query the keyword side cannot parse is
+	 * not an error: the vector side still answers. The vector side needs an
+	 * embedding provider.
+	 *
+	 * @param query - Free text or a question
+	 * @param options.limit - Maximum results (default: 10)
+	 * @param options.model - Only documents stored with this `model`
+	 * @param options.where - Exact match on top-level `meta` fields
+	 * @param options.ftsQuery - A cleaned-up query for the keyword side only
+	 * @returns An array of `{ pathId, model, title, meta, score, snippet }`, plus `matchedSection` and `headingPath` when the vector side matched a section. `score` is the fused rank score (about 0.03 at most), not a similarity. `ftsWeight` and `vecWeight` are accepted but not used yet
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs an embedding provider
+	 * const results = await search.hybridSearch('when does the shop close?', { limit: 3 })
+	 * for (const r of results) console.log(r.pathId, r.title, r.score)
+	 * // articles/winter-hours Winter Hours 0.01639344262295082
+	 * ```
+	 */
 	async hybridSearch(query: string, options: HybridSearchOptions = {}): Promise<SearchResult[]> {
 		const limit = options.limit ?? 10
 		const fetchLimit = Math.max(limit * 2, 20)
@@ -796,6 +1081,9 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 		return this._fuseRRF(bm25Results, vecResults, limit)
 	}
 
+	/**
+	 * Not implemented. It always throws. Use `hybridSearch()`.
+	 */
 	async deepSearch(_query: string, _options: SemanticSearchQueryOptions = {}): Promise<SearchResult[]> {
 		throw new Error('deepSearch is not yet implemented (planned for v2). Use hybridSearch() instead.')
 	}
@@ -866,6 +1154,25 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 
 	// ── 2.6 Index Management ────────────────────────────────────────
 
+	/**
+	 * Store documents, split them into chunks, embed every chunk and store the
+	 * vectors. This is the one call that makes documents findable by all three
+	 * searches. It needs an embedding provider. Emits `indexed`.
+	 *
+	 * @param docs - An array of `{ pathId, content, model?, title?, slug?, meta?, sections? }`
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) needs an embedding provider
+	 * const search = container.feature('semanticSearch', { dbPath: 'tmp/search.sqlite', embeddingProvider: 'local' })
+	 * await search.initDb()
+	 * await search.indexDocuments([
+	 *   { pathId: 'guides/repairs', title: 'Repairs', content: '# Repairs\n\nHow we fix a bicycle.' },
+	 *   { pathId: 'articles/spring-sale', title: 'Spring Sale', meta: { status: 'published' }, content: 'Ten percent off in April.' },
+	 * ])
+	 * console.log(search.getStats().documentCount) // 2
+	 * ```
+	 */
 	async indexDocuments(docs: DocumentInput[]): Promise<void> {
 		const tx = this.db.transaction(() => {
 			for (const doc of docs) {
@@ -908,6 +1215,23 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 		this.emit('indexed', { documents: docs.length, chunks: allChunks.length })
 	}
 
+	/**
+	 * Remove documents from the index so that they can be indexed again. The name
+	 * misleads: this only DELETES. It does not embed or re-add anything. Call
+	 * `indexDocuments()` afterwards.
+	 *
+	 * @param pathIds - The ids to remove. Leave it out to empty the whole index
+	 *
+	 * @example
+	 * ```typescript
+	 * const search = container.feature('semanticSearch', { dbPath: 'tmp/search.sqlite' })
+	 * await search.initDb()
+	 * search.insertDocument({ pathId: 'guides/repairs', content: 'How we fix a bicycle.' })
+	 * await search.reindex(['guides/repairs']) // removes that one document
+	 * await search.reindex()                   // removes every document
+	 * console.log(search.getStats().documentCount) // 0
+	 * ```
+	 */
 	async reindex(pathIds?: string[]): Promise<void> {
 		if (pathIds) {
 			for (const pathId of pathIds) {
@@ -920,6 +1244,21 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 		}
 	}
 
+	/**
+	 * Delete every indexed document whose id is NOT in the list. Pass the ids that
+	 * still exist; an empty array empties the index.
+	 *
+	 * @param currentPathIds - The ids to keep
+	 *
+	 * @example
+	 * ```typescript
+	 * const search = container.feature('semanticSearch', { dbPath: 'tmp/search.sqlite' })
+	 * await search.initDb()
+	 * search.insertDocument({ pathId: 'guides/repairs', content: 'How we fix a bicycle.' })
+	 * search.removeStale(['articles/spring-sale']) // 'guides/repairs' is not in the list, so it goes
+	 * console.log(search.getStats().documentCount) // 0
+	 * ```
+	 */
 	removeStale(currentPathIds: string[]): void {
 		const existing = (this.db.query('SELECT path_id FROM documents').all() as any[])
 			.map(r => r.path_id)
@@ -932,12 +1271,32 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 		}
 	}
 
+	/**
+	 * Check whether a document is new or its content changed since it was stored.
+	 * Only `content` is compared: a change to `meta` or `title` alone returns false.
+	 *
+	 * @param doc - The document, with at least `pathId` and `content`
+	 * @returns true when the document is not in the index or its content differs
+	 *
+	 * @example
+	 * ```typescript
+	 * const search = container.feature('semanticSearch', { dbPath: 'tmp/search.sqlite' })
+	 * await search.initDb()
+	 * const doc = { pathId: 'guides/repairs', content: 'How we fix a bicycle.' }
+	 * console.log(search.needsReindex(doc)) // true (not stored yet)
+	 * search.insertDocument(doc)
+	 * console.log(search.needsReindex(doc)) // false
+	 * ```
+	 */
 	needsReindex(doc: DocumentInput): boolean {
 		const row = this.db.query('SELECT content_hash FROM documents WHERE path_id = ?').get(doc.pathId) as any
 		if (!row) return true
 		return row.content_hash !== contentHash(doc.content)
 	}
 
+	/**
+	 * Same as `getStats()`.
+	 */
 	status(): IndexStatus {
 		return this.getStats()
 	}
@@ -997,6 +1356,15 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 	 * machine, never touches the project. Same as `luca setup --local-embeddings`.
 	 *
 	 * @param _cwd - unused, accepted for backward compatibility (older versions installed into the project's node_modules)
+	 *
+	 * @example
+	 * ```typescript
+	 * // (no-run) downloads the llama-server binary and the model weights
+	 * const search = container.feature('semanticSearch', { embeddingProvider: 'local' })
+	 * await search.installLocalEmbeddings()
+	 * const [vector] = await search.embed(['hello'])
+	 * console.log(vector.length) // 768
+	 * ```
 	 */
 	async installLocalEmbeddings(_cwd?: string): Promise<void> {
 		// llama-server is the local inference substrate — the binary plus the
@@ -1012,6 +1380,18 @@ export class SemanticSearch extends Feature<SemanticSearchState, SemanticSearchO
 
 	// ── Lifecycle ───────────────────────────────────────────────────
 
+	/**
+	 * Close the database file and drop the embedding connection. After this the
+	 * other methods throw until `initDb()` runs again.
+	 *
+	 * @example
+	 * ```typescript
+	 * const search = container.feature('semanticSearch', { dbPath: 'tmp/search.sqlite' })
+	 * await search.initDb()
+	 * await search.close()
+	 * console.log(search.state.get('dbReady')) // false
+	 * ```
+	 */
 	async close(): Promise<void> {
 		await this.disposeModel()
 		if (this._db) {

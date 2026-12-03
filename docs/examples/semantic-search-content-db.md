@@ -188,17 +188,15 @@ console.log('metadata filter verified:', filtered[0].pathId)
 
 ## What happens without an embedding index
 
-contentDb has search built in too — `cdb.search()`, `cdb.vectorSearch()`, `cdb.hybridSearch()`, plus a `semanticSearch` tool method it exposes to assistants (contentDb is itself a tool provider — see the [tool provider example](./feature-as-tool-provider.md)). These expect an embedding index under `~/.luca/contentbase/` for the collection. When there is none, the tool method degrades gracefully to grep and says so:
+contentDb has search built in too — `cdb.search()`, `cdb.vectorSearch()`, `cdb.hybridSearch()`, plus a `semanticSearch` tool method it exposes to assistants (contentDb is itself a tool provider — see the [tool provider example](./feature-as-tool-provider.md)). Keyword search (`cdb.search()`) needs no embeddings: it builds its own keyword index on first use. `vectorSearch` and `hybridSearch` need an embedding provider and throw a clear setup message without one. The `semanticSearch` tool method never throws for that reason: with no provider it runs a keyword search on the words of the query and says so:
 
 ```ts
-if (cdb.searchIndexStatus.exists) throw new Error('fresh corpus should have no embedding index yet')
-
-const fallback = await cdb.semanticSearch({ query: 'rollback' })
+const fallback = await cdb.semanticSearch({ query: "how do I do a rollback?" })
 console.log(fallback.note)
-if (!fallback.note || !fallback.note.includes('fell back to text search')) {
-  throw new Error('expected the graceful grep fallback with an explanatory note')
+if (!fallback.note || !fallback.note.includes("keyword search")) {
+  throw new Error("expected the keyword fallback with an explanatory note")
 }
-if (!fallback.results.some(h => h.file.endsWith('deployments.md'))) throw new Error('fallback grep should still find the answer')
+if (!fallback.results.some(h => h.pathId.endsWith("deployments"))) throw new Error("the keyword fallback should still find the answer")
 ```
 
 ## Tier 3: real embeddings — the honest requirements
@@ -241,4 +239,4 @@ console.log('index closed, corpus removed')
 
 ## Summary
 
-`contentDb` turns a folder of markdown into queryable documents; `semanticSearch` turns those documents into a search index. Grep and BM25 keyword search work immediately and offline — compose them by piping `cdb.document(id)` into `ss.insertDocument()`. Semantic (vector/hybrid) search is a deliberate upgrade with real prerequisites: an OpenAI key, or a one-time `installLocalEmbeddings()` that installs a native addon and downloads model weights. When no embedding index exists, contentDb's assistant-facing `semanticSearch` tool falls back to grep and tells you so.
+`contentDb` turns a folder of markdown into queryable documents; `semanticSearch` turns those documents into a search index. Grep and BM25 keyword search work immediately and offline — compose them by piping `cdb.document(id)` into `ss.insertDocument()`. Semantic (vector/hybrid) search is a deliberate upgrade with real prerequisites: an OpenAI key, or a one-time `installLocalEmbeddings()` that installs a native addon and downloads model weights. When no embedding index exists, contentDb's assistant-facing `semanticSearch` tool falls back to keyword search and tells you so.

@@ -93,12 +93,29 @@ class FileDocument extends Document {
  * This feature is a thin wrapper that manages the collection lifecycle and provides
  * convenience accessors for models and documents.
  *
+ * Call `await load()` before you read anything: until then `available` is `[]`
+ * and `models` is empty. A document id is the file path under `rootPath`
+ * without `.md`. Every markdown file is a document, so `docs/README.md` loads
+ * too, with the id `'README'`.
+ *
  * @extends Feature
  * @example
  * ```typescript
  * const contentDb = container.feature('contentDb', { rootPath: './docs' })
  * await contentDb.load()
- * console.log(contentDb.modelNames) // ['Article', 'Page', ...]
+ * console.log(contentDb.modelNames) // ['Article', 'Base']
+ *
+ * // Every document id, README included
+ * console.log(contentDb.available)
+ * // ['README', 'articles/spring-sale', 'articles/winter-hours', 'guides/repairs']
+ *
+ * // One document: title, frontmatter and body
+ * const doc = contentDb.collection.document('guides/repairs')
+ * doc.id      // 'guides/repairs'
+ * doc.title   // 'Repairs' (the H1)
+ * doc.meta    // { title: 'Repairs', tags: ['workshop'] } (the YAML frontmatter)
+ * doc.content // the markdown body, without the frontmatter
+ * doc.path    // absolute path of the file
  * ```
  */
 export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
@@ -271,7 +288,26 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
     return contentbaseExports
   }
   
-  /** Define a model in the collection at runtime.  Usually models are defined in the docs/models.ts file but this allows you to do it at runtime for dynamic model definitions. */
+  /**
+   * Define a model in the collection at runtime. Usually models are defined in the docs/models.ts file but this allows you to do it at runtime for dynamic model definitions.
+   *
+   * @param name - The model name, for example `'Guide'`
+   * @param config - The same config contentbase's `defineModel` takes: `prefix` (the folder under rootPath), `meta` (a zod object for the frontmatter), `description`, `sections`, `relationships`
+   * @returns The model definition. It is also on `contentDb.models[name]` from now on
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * await contentDb.load()
+   * // `z` is zod. In a script it is a global; in a module, import it from 'zod'.
+   * const Guide = contentDb.defineModel('Guide', {
+   *   prefix: 'guides',
+   *   meta: z.object({ title: z.string().optional() }),
+   * })
+   * console.log(contentDb.modelNames) // ['Article', 'Base', 'Guide']
+   * const guides = await contentDb.query(Guide).fetchAll()
+   * console.log(guides.map(g => g.id)) // ['guides/repairs']
+   * ```
+   */
   defineModel(name: string, config: any): ModelDefinition {
     const { collection } = this
     const def = defineModel(name, config)
@@ -341,7 +377,20 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
   }
 
   /**
-   * Returns the available document ids in the collection
+   * Returns the available document ids in the collection. Empty until `load()` has run.
+   *
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * console.log(contentDb.available) // [] (not loaded yet)
+   * await contentDb.load()
+   * console.log(contentDb.available)
+   * // ['README', 'articles/spring-sale', 'articles/winter-hours', 'guides/repairs']
+   * for (const id of contentDb.available) {
+   *   const doc = contentDb.collection.document(id)
+   *   console.log(id, doc.title, doc.meta)
+   * }
+   * ```
   */
   get available() : string[] {
 	  return this.collection.available
@@ -350,6 +399,26 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
   /**
    * Render a tree view of the collection directory structure.
    * Built with container.fs so it works without the `tree` binary.
+   * It reads the folder directly, so it works before `load()` and lists
+   * every file, not only markdown. Names that start with a dot are left out.
+   *
+   * @param options.depth - How many folder levels to show (default: all)
+   * @param options.dirsOnly - Show folders only (default: false)
+   * @returns The tree as one string
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * console.log(contentDb.renderTree())
+   * // docs
+   * // ├── README.md
+   * // ├── articles
+   * // │   ├── spring-sale.md
+   * // │   └── winter-hours.md
+   * // ├── guides
+   * // │   └── repairs.md
+   * // └── models.ts
+   * console.log(contentDb.renderTree({ depth: 1, dirsOnly: true }))
+   * ```
    */
   renderTree(options?: { depth?: number; dirsOnly?: boolean }): string {
     const maxDepth = options?.depth ?? Infinity
@@ -383,6 +452,26 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
     return lines.join('\n')
   }
 
+  /**
+   * Regex text search across the markdown files of the collection. It reads
+   * the files on disk through the `grep` feature, so it needs no `load()`, no
+   * search index and no embeddings.
+   *
+   * The search is case sensitive unless you pass `ignoreCase: true`.
+   *
+   * @param options - A regex pattern string, or grep options such as `{ pattern, ignoreCase, maxResults }`
+   * @returns One match object per matching line: `{ file, line, column, content }`. `file` is relative to the project folder, not to rootPath
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * const matches = await contentDb.grep('bicycle')
+   * // [
+   * //   { file: 'docs/guides/repairs.md', line: 8, column: 14, content: 'How we fix a bicycle.' },
+   * //   { file: 'docs/articles/spring-sale.md', line: 8, column: 7, content: 'Every bicycle is ten percent off in April.' },
+   * // ]
+   * await contentDb.grep({ pattern: 'todo|fixme', ignoreCase: true, maxResults: 20 })
+   * ```
+   */
   async grep(options: string | GrepOptions) {
     if (typeof options === 'string') {
       options = { pattern: options }
@@ -418,8 +507,16 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    * const contentDb = container.feature('contentDb', { rootPath: './docs' })
    * await contentDb.load()
    * const articles = await contentDb.query(contentDb.models.Article).fetchAll()
-   * // Each result has an id (derived from the file path) and parsed frontmatter meta
-   * articles.forEach(doc => console.log(doc.id, doc.meta?.title))
+   * // Each result is a model instance: id (from the file path), title, slug,
+   * // meta (the parsed frontmatter). The markdown body is on `.document.content`.
+   * articles.forEach(doc => console.log(doc.id, doc.meta?.title, doc.document.content))
+   *
+   * // Filter, sort, count. Paths use dot notation into the instance.
+   * const published = await contentDb.query(contentDb.models.Article)
+   *   .where('meta.status', 'published')
+   *   .sort('meta.title', 'asc')
+   *   .fetchAll()
+   * const total = await contentDb.query(contentDb.models.Article).count() // a number
    * ```
    */
   query<T extends ModelDefinition>(model: T) {
@@ -618,7 +715,8 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
   /**
    * Hook the workspace model files (`docs/models.md`, `docs/models/*.md|ts`)
    * into the collection, so they register on every load and reload. Runs
-   * once per collection; `load()` and `reload()` call it.
+   * once per collection; `load()` and `reload()` call it, so you do not
+   * need to call it yourself.
    */
   async installWorkspaceModels(): Promise<void> {
     try {
@@ -628,12 +726,28 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
     }
   }
 
-  /** Force-reload the collection from disk, picking up new/changed/deleted documents. */
+  /**
+   * Force-reload the collection from disk, picking up new/changed/deleted documents.
+   * A loaded collection does not see a file you write later until you call this.
+   * Emits `reloaded`.
+   *
+   * @returns This ContentDb instance for chaining
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * await contentDb.load()
+   * await container.fs.writeFileAsync('docs/guides/wheels.md', '# Wheels\n\nTrue the wheel.\n')
+   * console.log(contentDb.available.includes('guides/wheels')) // false
+   * await contentDb.reload()
+   * console.log(contentDb.available.includes('guides/wheels')) // true
+   * ```
+   */
   async reload(): Promise<ContentDb> {
     await this.installWorkspaceModels()
     await this.collection.load({ refresh: true })
     // New/changed documents may need (re-)embedding on the next search
     this._indexEnsured = false
+    this._keywordIndexEnsured = false
     this.emit('reloaded')
     return this
   }
@@ -775,11 +889,56 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
     return doc.stringify({ type: 'root', children: betweenNodes } as any).trim()
   }
 
+  /**
+   * Build a markdown table of contents: one `## <Model plural>` heading per
+   * model with a link list of its documents. Loads the collection if needed.
+   * It returns the string and writes no file; `summarize()` writes the files.
+   *
+   * @returns The table of contents as a markdown string
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * const toc = await contentDb.generateTableOfContents()
+   * // ## Articles
+   * //
+   * // - [Spring Sale](./articles/spring-sale.md)
+   * // - [Winter Hours](./articles/winter-hours.md)
+   * //
+   * // ## Bases
+   * //
+   * // - [Bicycle Shop Docs](./README.md)
+   * //
+   * // ## Other
+   * //
+   * // - [Repairs](./guides/repairs.md)
+   * ```
+   */
   async generateTableOfContents() {
 	  if (!this.isLoaded) await this.load()
 	  return this.collection.tableOfContents()
   }
 
+  /**
+   * Build a plain-text summary of every model: description, path prefix,
+   * meta fields, sections and relationships. Loads the collection if needed.
+   * It returns the string and writes no file.
+   *
+   * @param options - Pass `{}` for the default, or `{ includeIds: true }` to list each model's document ids. The argument is required
+   * @returns The summary text
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * const summary = await contentDb.generateModelSummary({})
+   * // Collection: ./docs
+   * // Root: /path/to/project/docs
+   * // Items: 4
+   * //
+   * //   Model: Article
+   * //     Description: A shop announcement
+   * //     Path prefix: docs/articles/*.md
+   * //     Meta: title(string), status(enum(`draft`, `published`))
+   * ```
+   */
   async generateModelSummary(options: any) {
 	  if (!this.isLoaded) await this.load()
 	  return this.collection.generateModelSummary(options)
@@ -860,6 +1019,7 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
 
   private _semanticSearch: any = null
   private _indexEnsured = false
+  private _keywordIndexEnsured = false
 
   /**
    * Resolve which embedding provider to use when none was explicitly configured.
@@ -969,6 +1129,30 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
    * staleness scan). If no embedding provider is available but an index
    * already exists on disk, the existing (possibly stale) index is used.
    * With no provider and no index, this throws with setup instructions.
+   *
+   * The keyword `search()` does not call this when there is no provider: it
+   * stores the text alone and works with no model. Only `vectorSearch` and
+   * `hybridSearch` need embeddings. A provider is one of: the local stack
+   * (`luca setup --local-embeddings`), or `OPENAI_API_KEY` /
+   * `LUCA_EMBEDDING_API_KEY` / `LUCA_EMBEDDING_BASE_URL`. The index file lives in `~/.luca/contentbase/<hash>/`, not
+   * in the project.
+   *
+   * @param options.embeddingProvider - `'local'` or `'openai'`. Default: `LUCA_EMBEDDING_PROVIDER`, then the provider of an existing index, then local when it is installed, then openai
+   * @param options.embeddingModel - Embedding model name (default: the provider's default)
+   * @param options.onProgress - Called after each batch of 5 documents with `(indexed, total)`
+   * @returns `{ indexed, total }`: documents embedded by this call, and documents in the collection. `{ indexed: 0, total: 0 }` when this instance already ran the check
+   * @example
+   * ```typescript
+   * // (no-run) needs an embedding provider: local embeddings or an OpenAI-compatible key
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * try {
+   *   const { indexed, total } = await contentDb.ensureSearchIndex()
+   *   console.log(indexed, total) // 4 4 on the first run
+   * } catch (error) {
+   *   // 'No search index exists and no embedding provider is available to build one. ...'
+   *   const matches = await contentDb.grep('bicycle') // works with no index
+   * }
+   * ```
    */
   async ensureSearchIndex(options?: { embeddingProvider?: string; embeddingModel?: string; onProgress?: (indexed: number, total: number) => void }): Promise<{ indexed: number; total: number }> {
     if (this._indexEnsured) return { indexed: 0, total: 0 }
@@ -995,20 +1179,128 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
 
   /**
    * BM25 keyword search across indexed documents.
-   * Builds the search index automatically if it doesn't exist yet.
+   * Builds the search index automatically if it doesn't exist yet. It needs no
+   * embedding provider: with none, the index holds the text only, and the
+   * embeddings are added the first time a provider is there.
+   *
+   * The query is tried as SQLite FTS5 syntax first: words are ANDed and `OR`
+   * works. Text that is not valid FTS5, such as a question with a `?` or a
+   * word with a hyphen, is searched as plain words instead, any of them, best
+   * match first. So a person's question can go in as it is.
+   *
+   * @param query - Keywords (`'bicycle'`, `'brake OR tube'`) or a plain question
+   * @param options.limit - Maximum results (default: 10)
+   * @param options.model - Only documents of this model name, for example `'Article'`
+   * @param options.where - Exact match on top-level frontmatter fields, for example `{ status: 'draft' }`
+   * @returns An array of `{ pathId, model, title, meta, score, snippet }`, best match first. `pathId` is the document id. `snippet` marks each matched word as `>>>word<<<`. `model` is `''` for a document that matches no model
+   * @example
+   * ```typescript
+   * // (no-run) reads a docs folder
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * const results = await contentDb.search('bicycle', { limit: 5 })
+   * // [
+   * //   {
+   * //     pathId: 'articles/spring-sale',
+   * //     model: 'Article',
+   * //     title: 'Spring Sale',
+   * //     meta: { title: 'Spring Sale', status: 'published' },
+   * //     score: 0.0000014660320207702294, // higher is better
+   * //     snippet: '\n# Spring Sale\n\nEvery >>>bicycle<<< is ten percent off in April.\n',
+   * //   },
+   * //   ...
+   * // ]
+   * const body = await contentDb.read(results[0].pathId)
+   * const drafts = await contentDb.search('shop', { model: 'Article', where: { status: 'draft' } })
+   * ```
    */
   async search(query: string, options?: { limit?: number; model?: string; where?: Record<string, any> }) {
-    await this.ensureSearchIndex()
+    await this._ensureKeywordIndex()
     const ss = await this._getSemanticSearch()
     return ss.search(query, options)
   }
 
   /**
+   * Make the index good enough for a keyword search. With an embedding
+   * provider this is the full `ensureSearchIndex()`. With none, it stores the
+   * text of each new or changed document and no embeddings: matching words
+   * needs only the text, so a keyword search must not fail for want of a model.
+   */
+  private async _ensureKeywordIndex(): Promise<void> {
+    const provider = await this._resolveEmbeddingProvider()
+    if (await this._embeddingProviderReady(provider)) {
+      await this.ensureSearchIndex({ embeddingProvider: provider })
+      return
+    }
+    if (this._keywordIndexEnsured) return
+    if (!this.isLoaded) await this.load()
+
+    const ss = await this._getSemanticSearch()
+    const docs = this._collectDocumentInputs()
+    ss.removeStale(docs.map((d: any) => d.pathId))
+    for (const doc of docs) {
+      if (!ss.needsReindex(doc)) continue
+      // Drop the old row with its chunks: they hold embeddings of the old text.
+      // `_needsEmbedding` then sees no chunks and embeds the document once a provider is there.
+      ss.removeDocument(doc.pathId)
+      ss.insertDocument(doc)
+    }
+    this._keywordIndexEnsured = true
+  }
+
+  /**
+   * A search by meaning embeds the query, so it cannot run with no provider
+   * even when an index is on disk. Say that, and what does work, before the
+   * embedding call fails with an error about a missing client.
+   */
+  private async _requireEmbeddings(method: string): Promise<void> {
+    if (await this._embeddingProviderReady(await this._resolveEmbeddingProvider())) return
+    throw new Error(
+      `${method} needs an embedding provider and none is available. search() matches words and works without one.\n` +
+      'To fix, either:\n' +
+      '  1. Run: luca setup --local-embeddings — installs the local embedding stack (llama-server + weights)\n' +
+      '  2. Set OPENAI_API_KEY (or LUCA_EMBEDDING_API_KEY / LUCA_EMBEDDING_BASE_URL) to use an OpenAI-compatible endpoint'
+    )
+  }
+
+  /** True when a document's text is stored but it has no embedded chunk: a keyword-only build put it there. */
+  private _needsEmbedding(ss: any, doc: { pathId: string; content?: string }): boolean {
+    if (!String(doc.content ?? '').trim()) return false
+    return !ss.db.query('SELECT 1 FROM chunks WHERE path_id = ? AND embedding IS NOT NULL LIMIT 1').get(doc.pathId)
+  }
+
+  /**
    * Vector similarity search using embeddings.
    * Finds conceptually related documents even without keyword matches.
-   * Builds the search index automatically if it doesn't exist yet.
+   * Builds the search index automatically if it doesn't exist yet. Every call
+   * embeds the query, so it always needs a working embedding provider.
+   *
+   * @param query - Free text. Punctuation is fine here
+   * @param options.limit - Maximum results (default: 10)
+   * @param options.model - Only documents of this model name
+   * @param options.where - Exact match on top-level frontmatter fields
+   * @returns An array of `{ pathId, model, title, meta, score, snippet, matchedSection, headingPath }`, one entry per document. `score` is the cosine similarity. `snippet` is the first 200 characters of the best chunk, with no `>>>` markers
+   * @example
+   * ```typescript
+   * // (no-run) needs an embedding provider
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * const results = await contentDb.vectorSearch('fixing a puncture', { limit: 2 })
+   * // [
+   * //   {
+   * //     pathId: 'guides/repairs',
+   * //     model: '',
+   * //     title: 'Repairs',
+   * //     meta: { title: 'Repairs', tags: ['workshop'] },
+   * //     score: 0.5441439086770495,
+   * //     snippet: 'Repairs > Flat Tires\n\nPatch the tube or replace it.',
+   * //     matchedSection: 'Flat Tires',
+   * //     headingPath: 'Flat Tires',
+   * //   },
+   * //   ...
+   * // ]
+   * ```
    */
   async vectorSearch(query: string, options?: { limit?: number; model?: string; where?: Record<string, any> }) {
+    await this._requireEmbeddings('vectorSearch')
     await this.ensureSearchIndex()
     const ss = await this._getSemanticSearch()
     return ss.vectorSearch(query, options)
@@ -1017,9 +1309,28 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
   /**
    * Combined keyword + semantic search with Reciprocal Rank Fusion.
    * Best for general questions about the collection.
-   * Builds the search index automatically if it doesn't exist yet.
+   * Builds the search index automatically if it doesn't exist yet. It needs a
+   * working embedding provider. A query the keyword side cannot parse (a
+   * question mark, a hyphen) is not an error here: the vector side still answers.
+   *
+   * @param query - Free text or a question
+   * @param options.limit - Maximum results (default: 10)
+   * @param options.model - Only documents of this model name
+   * @param options.where - Exact match on top-level frontmatter fields
+   * @returns An array with the same fields as `search`: `{ pathId, model, title, meta, score, snippet }`, plus `matchedSection` and `headingPath` when the vector side matched a section. `score` is the fused rank score (about 0.03 at most), not a similarity. A snippet has `>>>word<<<` markers only when the keyword side found the document
+   * @example
+   * ```typescript
+   * // (no-run) needs an embedding provider
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * const results = await contentDb.hybridSearch('when does the shop close?', { limit: 3 })
+   * for (const r of results) console.log(r.pathId, r.title, r.score)
+   * // articles/winter-hours Winter Hours 0.01639344262295082
+   * // README Bicycle Shop Docs 0.016129032258064516
+   * // articles/spring-sale Spring Sale 0.015873015873015872
+   * ```
    */
   async hybridSearch(query: string, options?: { limit?: number; model?: string; where?: Record<string, any>; ftsWeight?: number; vecWeight?: number }) {
+    await this._requireEmbeddings('hybridSearch')
     await this.ensureSearchIndex()
     const ss = await this._getSemanticSearch()
     return ss.hybridSearch(query, options)
@@ -1027,7 +1338,26 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
 
   /**
    * Build the search index from all documents in the collection.
-   * Chunks documents and generates embeddings.
+   * Chunks documents and generates embeddings. Only new and changed documents
+   * are embedded unless `force` is set. Unlike `ensureSearchIndex`, it does not
+   * check for a provider first: with none, the embedding call itself fails.
+   *
+   * @param options.force - Embed every document again, changed or not
+   * @param options.embeddingProvider - `'local'` or `'openai'`
+   * @param options.embeddingModel - Embedding model name
+   * @param options.onProgress - Called after each batch of 5 documents with `(indexed, total)`
+   * @returns `{ indexed, total }`: documents embedded by this call, and documents in the collection
+   * @example
+   * ```typescript
+   * // (no-run) needs an embedding provider
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * const first = await contentDb.buildSearchIndex({
+   *   onProgress: (indexed, total) => console.log(`${indexed}/${total}`),
+   * })
+   * console.log(first)  // { indexed: 4, total: 4 }
+   * const second = await contentDb.buildSearchIndex()
+   * console.log(second) // { indexed: 0, total: 4 } (nothing changed)
+   * ```
    */
   async buildSearchIndex(options?: { force?: boolean; embeddingProvider?: string; embeddingModel?: string; onProgress?: (indexed: number, total: number) => void }) {
     if (!this.isLoaded) await this.load()
@@ -1038,7 +1368,7 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
     })
 
     const docs = this._collectDocumentInputs()
-    const toIndex = options?.force ? docs : docs.filter((doc: any) => ss.needsReindex(doc))
+    const toIndex = options?.force ? docs : docs.filter((doc: any) => ss.needsReindex(doc) || this._needsEmbedding(ss, doc))
 
     if (toIndex.length === 0) {
       this._indexEnsured = true
@@ -1063,7 +1393,17 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
   }
 
   /**
-   * Rebuild the entire search index from scratch.
+   * Rebuild the entire search index from scratch: empty it, then embed every document again.
+   *
+   * @param options - Same as `buildSearchIndex`, without `force`
+   * @returns `{ indexed, total }`
+   * @example
+   * ```typescript
+   * // (no-run) needs an embedding provider
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * const result = await contentDb.rebuildSearchIndex()
+   * console.log(result) // { indexed: 4, total: 4 }
+   * ```
    */
   async rebuildSearchIndex(options?: { embeddingProvider?: string; embeddingModel?: string; onProgress?: (indexed: number, total: number) => void }) {
     const ss = await this._getSemanticSearch({
@@ -1075,7 +1415,19 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
   }
 
   /**
-   * Get the current search index status.
+   * Get the current search index status. It reads only; it never builds.
+   * Before the first search in this process, an index that exists on disk
+   * reports `-1` for the three counts.
+   *
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * console.log(contentDb.searchIndexStatus.exists) // false until an index is built
+   * // After a search or a build:
+   * // { exists: true, documentCount: 4, chunkCount: 5, embeddingCount: 5,
+   * //   lastIndexedAt: '2026-01-15T10:00:00.000Z', provider: 'local',
+   * //   model: 'embedding-gemma-300M-Q8_0', dimensions: 768, dbSizeBytes: 4096 }
+   * ```
    */
   get searchIndexStatus(): { exists: boolean; documentCount: number; chunkCount: number; embeddingCount: number; lastIndexedAt: any; provider: any; model: any; dimensions: number; dbSizeBytes: number } {
     if (!this._semanticSearch?.state?.get('dbReady')) {
@@ -1193,7 +1545,25 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
   // These methods are auto-bound as tool handlers by toTools() because
   // their names match the keys in static tools above.
 
-  /** Returns a high-level overview of the collection. */
+  /**
+   * Returns a high-level overview of the collection. Loads it if needed.
+   * `models` counts documents per model; a document in a subfolder that
+   * matches no model is in `totalDocuments` but in no model count.
+   *
+   * @returns `{ rootPath, totalDocuments, models, tree, hasSearchIndex }`
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * const overview = await contentDb.getCollectionOverview()
+   * // {
+   * //   rootPath: '/path/to/project/docs',
+   * //   totalDocuments: 4,
+   * //   models: { Article: 2, Base: 1 },
+   * //   tree: 'docs\n├── README.md\n├── articles\n│   ├── spring-sale.md\n...',
+   * //   hasSearchIndex: false,
+   * // }
+   * ```
+   */
   async getCollectionOverview() {
     if (!this.isLoaded) await this.load()
 
@@ -1212,7 +1582,26 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
     }
   }
 
-  /** List document IDs, optionally filtered by model or glob. */
+  /**
+   * List document IDs, optionally filtered by model or glob. Loads the
+   * collection if needed. The argument object is required: pass `{}` for all.
+   *
+   * @param args.model - Only documents of this model name
+   * @param args.glob - Only ids that match this glob, relative to rootPath
+   * @returns An array of document ids. An unknown model does not throw: it returns `{ error }`
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * await contentDb.listDocuments({})
+   * // ['README', 'articles/spring-sale', 'articles/winter-hours', 'guides/repairs']
+   * await contentDb.listDocuments({ model: 'Article' })
+   * // ['articles/spring-sale', 'articles/winter-hours']
+   * await contentDb.listDocuments({ glob: 'guides/*' })
+   * // ['guides/repairs']
+   * await contentDb.listDocuments({ model: 'Nope' })
+   * // { error: 'Unknown model "Nope". Available: Article, Base' }
+   * ```
+   */
   async listDocuments(args: { model?: string; glob?: string }) {
     if (!this.isLoaded) await this.load()
 
@@ -1233,17 +1622,77 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
     return ids
   }
 
-  /** Read a single document with optional section filtering. */
+  /**
+   * Read a single document with optional section filtering. This is the tool
+   * form of `read()`: one args object in, the markdown string out.
+   *
+   * @param args.id - The document id, for example `'guides/repairs'`
+   * @param args.include - Only these section headings
+   * @param args.exclude - Leave out these section headings
+   * @param args.meta - Include the YAML frontmatter (default: false)
+   * @returns The document as a markdown string
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * const text = await contentDb.readDocument({ id: 'guides/repairs', include: ['Brakes'] })
+   * // '# Repairs\n\nHow we fix a bicycle.\n\n# Brakes\n\nAdjust the brake cable tension.\n'
+   * // Note: an included section comes back one heading level up (## becomes #).
+   * ```
+   */
   async readDocument(args: { id: string; include?: string[]; exclude?: string[]; meta?: boolean }) {
     return this.read(args.id, args)
   }
 
-  /** Read multiple documents with optional section filtering. */
+  /**
+   * Read multiple documents with optional section filtering. This is the tool
+   * form of `readMultiple()`.
+   *
+   * @param args.ids - The document ids to read
+   * @param args.include - Only these section headings, from each document
+   * @param args.exclude - Leave out these section headings
+   * @param args.meta - Include the YAML frontmatter
+   * @returns One string: each document between `<!-- BEGIN: id -->` and `<!-- END: id -->` lines
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * const text = await contentDb.readMultipleDocuments({
+   *   ids: ['articles/spring-sale', 'articles/winter-hours'],
+   * })
+   * // <!-- BEGIN: articles/spring-sale -->
+   * //
+   * // # Spring Sale
+   * // ...
+   * // <!-- END: articles/spring-sale -->
+   * ```
+   */
   async readMultipleDocuments(args: { ids: string[]; include?: string[]; exclude?: string[]; meta?: boolean }) {
     return this.readMultiple(args.ids, args)
   }
 
-  /** Describe one content model's shape (or every model when none is given). */
+  /**
+   * Describe one content model's shape (or every model when none is given).
+   *
+   * @param args.model - The model name. Leave it out to get an array with every model
+   * @returns One description object, or an array of them. An unknown model returns `{ error }`
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * const shape = await contentDb.describeContentModel({ model: 'Article' })
+   * // {
+   * //   name: 'Article',
+   * //   description: 'A shop announcement',
+   * //   pathPrefix: 'articles',
+   * //   documentCount: 2,
+   * //   metaFields: [
+   * //     { name: 'title', type: 'string', required: false },
+   * //     { name: 'status', type: 'enum(`draft`, `published`)', required: false, defaultValue: 'draft' },
+   * //   ],
+   * //   sections: [],
+   * //   relationships: [],
+   * // }
+   * const all = await contentDb.describeContentModel() // an array, one entry per model
+   * ```
+   */
   async describeContentModel(args: { model?: string } = {}) {
     if (!this.isLoaded) await this.load()
 
@@ -1266,7 +1715,40 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
     return Promise.all(this.collection.modelDefinitions.map(describe))
   }
 
-  /** Query documents by model with filters, sort, limit. */
+  /**
+   * Query documents by model with filters, sort, limit. This is the tool form
+   * of `query()`: the model is a NAME, and `where` and `sort` are JSON strings
+   * (plain objects also work). It returns plain objects, not model instances,
+   * and they do not carry the body: read that with `read(id)`.
+   *
+   * @param args.model - The model name, for example `'Article'`
+   * @param args.where - Filter. Dot paths to values; a bare value means equals. Operators: $eq, $neq, $in, $notIn, $gt, $lt, $gte, $lte, $contains, $startsWith, $endsWith, $regex, $exists
+   * @param args.sort - Sort, for example `'{"meta.title": "desc"}'`
+   * @param args.limit - Maximum results
+   * @param args.offset - Skip this many results
+   * @param args.select - Only these fields; each key in the result is the path as you wrote it
+   * @returns An array of `{ id, title, meta, createdAt, updatedAt, size }`. An unknown model returns `{ error }`
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * await contentDb.queryDocuments({ model: 'Article', where: '{"meta.status": "published"}' })
+   * // [{
+   * //   id: 'articles/spring-sale',
+   * //   title: 'Spring Sale',
+   * //   meta: { title: 'Spring Sale', status: 'published' },
+   * //   createdAt: '2026-01-15T10:00:00.000Z',
+   * //   updatedAt: '2026-01-15T10:00:00.000Z',
+   * //   size: 104,
+   * // }]
+   * await contentDb.queryDocuments({
+   *   model: 'Article',
+   *   sort: '{"meta.title": "desc"}',
+   *   select: ['id', 'title', 'meta.status'],
+   * })
+   * // [{ id: 'articles/winter-hours', title: 'Winter Hours', 'meta.status': 'draft' },
+   * //  { id: 'articles/spring-sale', title: 'Spring Sale', 'meta.status': 'published' }]
+   * ```
+   */
   async queryDocuments(args: { model: string; where?: string; sort?: string; limit?: number; offset?: number; select?: string[] }) {
     if (!this.isLoaded) await this.load()
 
@@ -1307,7 +1789,20 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
     })
   }
 
-  /** Grep/text search across the collection. */
+  /**
+   * Grep/text search across the collection. This is the tool form of `grep()`.
+   * It needs no search index and no embeddings.
+   *
+   * @param args.pattern - A regex pattern
+   * @param args.caseSensitive - Has no effect today: the search is always case sensitive. Call `grep({ pattern, ignoreCase: true })` for a case-insensitive search
+   * @returns One `{ file, line, column, content }` object per matching line
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * await contentDb.searchContent({ pattern: 'brake' })
+   * // [{ file: 'docs/guides/repairs.md', line: 16, column: 12, content: 'Adjust the brake cable tension.' }]
+   * ```
+   */
   async searchContent(args: { pattern: string; caseSensitive?: boolean }) {
     return this.grep({
       pattern: args.pattern,
@@ -1315,15 +1810,35 @@ export class ContentDb extends Feature<ContentDbState, ContentDbOptions> {
     } as GrepOptions)
   }
 
-  /** Hybrid semantic search with graceful fallback to grep. */
+  /**
+   * Hybrid semantic search that falls back to keyword search when there is
+   * no embedding provider. The return shape depends on which one ran, so
+   * check for `note` before you read the results.
+   *
+   * @param args.query - A question or topic in plain language
+   * @param args.limit - Maximum results (default: 10)
+   * @returns With an embedding provider: the `hybridSearch` array of `{ pathId, title, meta, score, snippet, ... }`. With none: `{ results, note }`, where `results` are keyword matches of the same shape (the words of the query, any of them, best match first)
+   * @example
+   * ```typescript
+   * const contentDb = container.feature('contentDb', { rootPath: './docs' })
+   * const found = await contentDb.semanticSearch({ query: 'when does the shop close', limit: 3 })
+   * if (Array.isArray(found)) {
+   *   for (const r of found) console.log(r.pathId, r.title) // articles/winter-hours Winter Hours
+   * } else {
+   *   console.log(found.note)    // 'Semantic search unavailable (no embedding provider) ...'
+   *   console.log(found.results) // keyword matches: [{ pathId, title, meta, score, snippet }, ...]
+   * }
+   * ```
+   */
   async semanticSearch(args: { query: string; limit?: number }) {
     try {
       return await this.hybridSearch(args.query, { limit: args.limit ?? 10 })
     } catch {
-      const grepResults = await this.grep({ pattern: args.query })
+      // A whole sentence as a grep pattern matches almost nothing. Match its words instead.
+      const results = await this.search(args.query, { limit: args.limit ?? 10 })
       return {
-        results: grepResults,
-        note: 'Semantic search unavailable (no embedding provider) — fell back to text search. Run `luca setup --local-embeddings` or set OPENAI_API_KEY to enable it.',
+        results,
+        note: 'Semantic search unavailable (no embedding provider), so this is a keyword search on the words of the query. Run `luca setup --local-embeddings` or set OPENAI_API_KEY to search by meaning.',
       }
     }
   }
