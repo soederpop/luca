@@ -45,7 +45,9 @@ These save the most turns:
 - `luca scaffold <type> <name>` writes a kebab-case file whatever case the name has: `luca scaffold feature filingClerk` writes `features/filing-clerk.ts`, registered as `filingClerk`. It prints the path. Edit that file; do not make a second one.
 - `luca describe <yourHelper>` reads the JSDoc of this project's own helpers from their source. Run it after you write a helper to see what another agent will see. `luca introspect` writes the same data to `features/introspection.generated.ts` for commit.
 - For a check longer than one line, write a script and run it with `luca run check.ts`. Print results with `JSON.stringify`, so you see the data and not the methods of an object.
-- In the shell, run one command per call. Chains with `&&` or `;`, shell variables and heredocs are often refused. Write files with your file tool, not with the shell.
+- In the shell, run one command per call. Chains with `&&` or `;`, shell variables and heredocs are often refused.
+- Change files with your edit and write tools only. Never patch a file with a `python3`, `sed` or heredoc script: when the shell refuses that call, the edit is lost and no error tells you so.
+- To read JSON output or list a folder, use `luca eval` with `container.feature('fs')` (`readJsonAsync`, `walkAsync`), not Python.
 - A server you start for a check must stop before the step ends. Start it in the background with your own tool for that, and stop it the same way.
 
 ## Learn only what the task needs
