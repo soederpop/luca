@@ -1,10 +1,10 @@
 ---
-title: Send your mail a little at a time
+title: Send a spaced out email campaign
 description: Write your e-mails when you have time. They go out one by one from your own account, at random times in the hours and on the days you choose. Each mail starts as a file in a folder, so you can try everything with no mail account. Real e-mail is the last step.
 recipe: docs/examples/sqlite-job-queue.md
 ---
 
-# Send your mail a little at a time
+# Send a spaced out email campaign
 
 This manual builds a mail queue. You write each e-mail as a small file. The queue gives each one a time: a random minute, on the days and in the hours you choose, with a gap between two mails and a limit for one day. Then a sender puts them out one by one.
 
