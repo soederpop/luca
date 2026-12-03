@@ -447,7 +447,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	imageDelegate: ((parts: ContentPart[]) => Promise<ContentPart[]>) | null = null
 
 	/** Image parts returned by tools this turn, waiting to be injected as a user message. */
-	private _pendingToolImages: { tool: string; parts: ContentPart[] }[] = []
+	private _pendingToolImages: { tool: string; parts: ContentPart[]; callId?: string }[] = []
 
 	/** The active structured output schema for the serialized ask() currently running. */
 	private _activeSchema: z.ZodType | null = null
@@ -2215,6 +2215,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	 *
 	 * @param toolName - The tool whose output is being serialized
 	 * @param output - The raw return value from the tool handler
+	 * @param callId - The call's id. Lets takeToolImages() collect this one call's images
 	 * @returns The string to place in the tool-role message
 	 *
 	 * @example
@@ -2223,7 +2224,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	 * conversation.serializeToolResult('getPrice', 'twelve dollars')              // 'twelve dollars', a string is kept as it is
 	 * ```
 	 */
-	serializeToolResult(toolName: string, output: any): string {
+	serializeToolResult(toolName: string, output: any, callId?: string): string {
 		if (typeof output === 'string') return this.capToolResult(toolName, output)
 		if (!output || typeof output !== 'object' || Array.isArray(output) || !Array.isArray(output.images)) {
 			return this.capToolResult(toolName, JSON.stringify(output))
@@ -2243,13 +2244,13 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 		}
 
 		if (parts.length) {
-			this._pendingToolImages.push({ tool: toolName, parts })
+			this._pendingToolImages.push({ tool: toolName, parts, callId })
 			this.emit('toolImages', toolName, parts.length)
 		}
 
 		return this.capToolResult(toolName, JSON.stringify({
 			...rest,
-			...(parts.length ? { images: `[${parts.length} image(s) attached — they follow in the next user message]` } : {}),
+			...(parts.length ? { images: `[${parts.length} image(s) attached — shown after this tool result]` } : {}),
 			...(failures.length ? { imageErrors: failures } : {}),
 		}))
 	}
@@ -2276,7 +2277,11 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 		if (!this._pendingToolImages.length) return null
 		const pending = this._pendingToolImages
 		this._pendingToolImages = []
+		return this.toolImageParts(pending)
+	}
 
+	/** Queued tool images as labeled content parts, described by imageDelegate when set. */
+	private async toolImageParts(pending: { tool: string; parts: ContentPart[] }[]): Promise<ContentPart[]> {
 		const tools = [...new Set(pending.map(p => p.tool))].join(', ')
 		let parts: ContentPart[] = [
 			{ type: 'text', text: `[Image(s) returned by tool call(s): ${tools}]` },
@@ -2284,6 +2289,30 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 		]
 		if (this.imageDelegate) parts = await this.imageDelegate(parts)
 		return parts
+	}
+
+	/**
+	 * Take the images one tool call queued, out of the mid-turn queue. For a host
+	 * that runs tools outside this conversation's turn loop (`luca mcp` serving a
+	 * claude-code or codex session): no turn will flush the queue there, so the
+	 * host must deliver the images with the tool result itself.
+	 *
+	 * Images pass through `imageDelegate` when it is set, so the parts may be text.
+	 *
+	 * @param {string} callId - The id given to the tool executor for that call
+	 * @returns {Promise<ContentPart[] | null>} The content parts, or null when the call returned no images
+	 *
+	 * @example
+	 * ```typescript
+	 * const parts = await conversation.takeToolImages('call-1')
+	 * // => null when that call queued no images
+	 * ```
+	 */
+	async takeToolImages(callId: string): Promise<ContentPart[] | null> {
+		const mine = this._pendingToolImages.filter(p => p.callId === callId)
+		if (!mine.length) return null
+		this._pendingToolImages = this._pendingToolImages.filter(p => p.callId !== callId)
+		return this.toolImageParts(mine)
 	}
 
 	/**
@@ -2319,7 +2348,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 		try {
 			this.emit('toolCall', toolName, args, callId)
 			const output = await this.abortable(Promise.resolve(tool.handler(args)), this.state.get('lastResponse') || '')
-			const result = this.serializeToolResult(toolName, output)
+			const result = this.serializeToolResult(toolName, output, callId)
 			this.emit('toolResult', toolName, result, callId)
 			return result
 		} catch (err: any) {

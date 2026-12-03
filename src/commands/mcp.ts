@@ -31,6 +31,45 @@ export const argsSchema = CommandOptionsSchema.extend({
 	toolName: z.union([z.string(), z.array(z.string())]).optional().describe('Exact assistant tool name to expose; repeat the flag for multiple names'),
 })
 
+/** One content part of a tool's images, as MCP content. */
+async function toMcpPart(part: any): Promise<any> {
+	if (part.type === 'text') return { type: 'text', text: part.text }
+	const url = String(part.image_url?.url ?? '')
+	const inline = /^data:([^;,]+);base64,(.*)$/s.exec(url)
+	if (inline) return { type: 'image', mimeType: inline[1], data: inline[2] }
+	// MCP images are bytes, so a web URL is downloaded. An image that cannot be
+	// delivered says so: the tool result already told the model it is attached.
+	const shown = url.length > 200 ? `${url.slice(0, 200)}...` : url
+	try {
+		const response = await fetch(url, { signal: AbortSignal.timeout(15_000) })
+		const mimeType = (response.headers.get('content-type') || '').split(';')[0]!.trim()
+		if (!response.ok) throw new Error(`HTTP ${response.status}`)
+		if (!mimeType.startsWith('image/')) throw new Error(`not an image: ${mimeType || 'no content type'}`)
+		return { type: 'image', mimeType, data: Buffer.from(await response.arrayBuffer()).toString('base64') }
+	} catch (err: any) {
+		return { type: 'text', text: `[Image not delivered: ${shown} (${err?.message || err})]` }
+	}
+}
+
+/**
+ * Run an assistant's tool for an MCP client. The client's model never sees this
+ * assistant's conversation, so images the tool returned go back as MCP image
+ * content in the result. Left on the conversation's queue they would be lost.
+ */
+export async function executeAssistantTool(container: any, asst: any, toolName: string, tool: any, args: any): Promise<any> {
+	const conversation = asst.conversation
+	if (!conversation?.toolExecutor) {
+		const result = await tool.handler(args)
+		return typeof result === 'string' ? result : JSON.stringify(result, null, 2)
+	}
+	// A client can run calls in parallel. The id keeps each call's images its own.
+	const callId = container.utils.uuid()
+	const text: string = await conversation.toolExecutor(toolName, args, tool.handler, callId)
+	const parts = await conversation.takeToolImages(callId)
+	if (!parts) return text
+	return { content: [{ type: 'text', text }, ...await Promise.all(parts.map(toMcpPart))] }
+}
+
 export default async function mcp(options: z.infer<typeof argsSchema>, context: ContainerContext) {
 	const container = context.container as any
 	// In stdio mode stdout IS the protocol. Helpers log with console.log
@@ -101,13 +140,6 @@ export default async function mcp(options: z.infer<typeof argsSchema>, context: 
 			return content
 		}
 
-		async function executeAssistantTool(asst: any, toolName: string, tool: any, args: any): Promise<string> {
-			const executor = asst.conversation?.toolExecutor
-			if (executor) return executor(toolName, args, tool.handler)
-			const result = await tool.handler(args)
-			return typeof result === 'string' ? result : JSON.stringify(result, null, 2)
-		}
-
 		if (options.askOnly) {
 			// Spin up one instance just to resolve the README (system prompt + any README tool output)
 			const probe = manager.create(options.assistant, assistantOptions)
@@ -161,7 +193,7 @@ export default async function mcp(options: z.infer<typeof argsSchema>, context: 
 						schema: bridgeSchema((tool as any).parameters),
 						description: (tool as any).description,
 						handler: async (args: any) => {
-							return executeAssistantTool(asst, toolName, tool, args)
+							return executeAssistantTool(container, asst, toolName, tool, args)
 						},
 					})
 				}

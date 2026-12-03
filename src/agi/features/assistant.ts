@@ -2365,7 +2365,7 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 				const output = await handler(ctx.args)
 				// Route through the conversation's serializer so tool results that
 				// carry an `images` array get queued for injection as image input.
-				ctx.result = conversation.serializeToolResult(ctx.name, output)
+				ctx.result = conversation.serializeToolResult(ctx.name, output, callId)
 			} catch (err: any) {
 				ctx.error = err
 				ctx.result = JSON.stringify({ error: err.message || String(err) })
