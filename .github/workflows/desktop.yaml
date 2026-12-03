@@ -35,6 +35,10 @@ jobs:
   build:
     # macOS 15.4 SDK or newer: Package.swift targets macOS 15.4.
     runs-on: macos-15
+    # A normal run takes about 10 minutes. codesign --timestamp waits on
+    # Apple's timestamp server with no limit of its own, and once hung for
+    # 96 minutes; without this the job would run to GitHub's 6-hour cap.
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
