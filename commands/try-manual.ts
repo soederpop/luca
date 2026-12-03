@@ -18,6 +18,8 @@ const MANUALS_DIR = 'apps/desktop/assistants/lucaArchitect/manuals'
 
 export const argsSchema = CommandOptionsSchema.extend({
   model: z.string().default('sonnet').describe('Model the coding agent uses for every step'),
+  'base-url': z.string().optional().describe('Anthropic-compatible server the coding agent talks to instead of Anthropic, with no /v1 (for a local model)'),
+  'auth-token': z.string().default('local').describe('Token sent to --base-url'),
   'time-limit': z.number().default(15).describe('Minutes one step may take before it counts as blocked'),
   answers: z.string().optional().describe('JSON file: an array with the person\'s answer for each step that asks first (null for the others)'),
   list: z.boolean().default(false).describe('List the manuals that can be tried'),
@@ -112,6 +114,12 @@ export async function tryManual(options: z.infer<typeof argsSchema>, context: Co
 
   await container.proc.spawnAndCapture('luca', ['bootstrap', '.'], { cwd: project })
 
+  // Claude Code also calls small and sub-agent models by alias. On another server each alias must mean the same model.
+  const server = options['base-url'] ? ['--base-url', options['base-url'], '--auth-token', options['auth-token']] : []
+  if (options['base-url']) {
+    for (const alias of ['HAIKU', 'SONNET', 'OPUS']) process.env[`ANTHROPIC_DEFAULT_${alias}_MODEL`] = options.model
+  }
+
   const results: StepStats[] = []
   for (let number = 1; number <= manual.steps.length; number++) {
     const step = manual.steps[number - 1]
@@ -135,6 +143,7 @@ export async function tryManual(options: z.infer<typeof argsSchema>, context: Co
       '--events-file', eventsFile,
       '--out-file', `${logs}/step-${number}-session.md`,
       '--dont-touch-file',
+      ...server,
     ], {})
     let timer: any
     const limit = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), options['time-limit'] * 60_000) })
@@ -164,7 +173,7 @@ export async function tryManual(options: z.infer<typeof argsSchema>, context: Co
     }
     results.push(stats)
     await fs.writeFileAsync(`${logs}/step-${number}-report.md`, text)
-    await fs.writeJsonAsync(`${logs}/summary.json`, { manual: id, model: options.model, project, steps: results })
+    await fs.writeJsonAsync(`${logs}/summary.json`, { manual: id, model: options.model, baseUrl: options['base-url'] ?? null, project, steps: results })
     print(`  ${stats.built ? 'built' : `blocked: ${stats.reason}`} · ${stats.minutes} min · ${stats.toolCalls} tool calls · ${stats.errors.length} errors${stats.costUsd != null ? ` · $${stats.costUsd.toFixed(2)}` : ''}`)
     if (!stats.built) break
   }
