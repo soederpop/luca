@@ -306,6 +306,9 @@ export const InternetMailStateSchema = FeatureStateSchema.extend({
 })
 export type InternetMailState = z.infer<typeof InternetMailStateSchema>
 
+/** The `approvedRecipients` entry that allows every recipient. */
+const ANY_RECIPIENT = '*'
+
 export const InternetMailOptionsSchema = FeatureOptionsSchema.extend({
   provider: z.string().optional().describe(`Provider preset id: ${Object.keys(MAIL_PROVIDER_PRESETS).join(', ')}. Any other value needs explicit imap/smtp overrides`),
   address: z.string().optional().describe('The mailbox address; always used as the SMTP From'),
@@ -320,7 +323,7 @@ export const InternetMailOptionsSchema = FeatureOptionsSchema.extend({
   markAsRead: z.boolean().optional().describe('Add \\Seen after successful dispatch (default false)'),
   outboundEnabled: z.boolean().optional().describe('Master switch for all sends and replies (default false)'),
   trustedSenders: z.array(z.string()).optional().describe('Exact addresses whose inbound mail is emitted by poll()'),
-  approvedRecipients: z.array(z.string()).optional().describe('Addresses outbound mail may be sent to'),
+  approvedRecipients: z.array(z.string()).optional().describe('Addresses outbound mail may be sent to. Include "*" to allow any recipient'),
   cursorStore: z.string().optional().describe('Store name holding the poll cursor (default "internet-mail")'),
   cursorScope: z.enum(['project', 'machine', 'tmp']).optional().describe("Store scope for the cursor (default 'project')"),
   imap: TransportOverrideSchema.optional().describe('Explicit IMAP transport override'),
@@ -371,7 +374,9 @@ export const InternetMailEventsSchema = FeatureEventsSchema.extend({
  *
  * **It fails closed on purpose.** Inbound needs a non-empty `trustedSenders`
  * list, outbound needs `outboundEnabled` plus an allowlisted recipient, and
- * the From is always the configured address. Mail is untrusted input: every
+ * the From is always the configured address. Put `"*"` in
+ * `approvedRecipients` to send to anyone; that is an explicit opt-in, and it
+ * has no effect in `trustedSenders`. Mail is untrusted input: every
  * message carries a `validation` block scoring SPF/DKIM/DMARC and flagging
  * display-name spoofing and Reply-To mismatches.
  *
@@ -1053,8 +1058,27 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
     return [...new Set([...config.approvedRecipients, ...config.trustedSenders])]
   }
 
+  /**
+   * True when `approvedRecipients` holds the "*" wildcard. Only that list
+   * counts: a "*" in `trustedSenders` must never open outbound, and it never
+   * matches an inbound sender either.
+   */
+  private allowsAnyRecipient(config: ResolvedMailConfig): boolean {
+    return config.approvedRecipients.includes(ANY_RECIPIENT)
+  }
+
+  private recipientApproved(config: ResolvedMailConfig, address: string): boolean {
+    if (this.allowsAnyRecipient(config)) return true
+    return this.approvedAddresses(config).includes(String(address).toLowerCase().trim())
+  }
+
+  /**
+   * Whether outbound mail may go to this address: it is on
+   * `approvedRecipients` or `trustedSenders`, or `approvedRecipients`
+   * contains "*".
+   */
   isApprovedRecipient(address: string): boolean {
-    return this.approvedAddresses(this.requireConfig()).includes(String(address).toLowerCase().trim())
+    return this.recipientApproved(this.requireConfig(), address)
   }
 
   private assertApprovedRecipients(config: ResolvedMailConfig, addresses: string[]) {
@@ -1064,7 +1088,7 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
     }
     for (const address of addresses) {
       const normalized = String(address).toLowerCase().trim()
-      if (!approved.includes(normalized)) {
+      if (!this.recipientApproved(config, normalized)) {
         throw new Error(`internetMail: recipient "${normalized}" is not on approvedRecipients or trustedSenders.`)
       }
     }
@@ -1148,8 +1172,8 @@ export class InternetMail extends Feature<InternetMailState, InternetMailOptions
     const self = config.address.toLowerCase()
     const participants = [...new Set([original.from, ...original.to, ...original.cc])]
       .filter(addr => addr && addr !== self)
-    const recipients = participants.filter(addr => approved.includes(addr))
-    const withheld = participants.filter(addr => !approved.includes(addr))
+    const recipients = participants.filter(addr => this.recipientApproved(config, addr))
+    const withheld = participants.filter(addr => !this.recipientApproved(config, addr))
 
     if (!recipients.length) {
       throw new Error(`internetMail.replyAllToMessage: no approved recipients on this thread — nothing sent. Participants: ${participants.join(', ') || '(none)'}`)

@@ -522,6 +522,47 @@ describe('internetMail outbound', () => {
     expect(harness.smtp.sent[0].from).toBe('jon@me.com')
   })
 
+  it('"*" in approvedRecipients allows any recipient, for send and reply-all', async () => {
+    const harness = createMail({
+      config: { ...baseConfig, outboundEnabled: true, approvedRecipients: ['*'] },
+      store: {
+        uidValidity: '1000',
+        messages: [{
+          uid: 9,
+          from: 'trusted@example.com',
+          to: ['jon@me.com'],
+          cc: ['outsider@evil.net'],
+          subject: 'Thread',
+          text: 'hi all',
+          messageId: '<t@example.com>',
+        }],
+      },
+    })
+    expect(harness.mail.isApprovedRecipient('stranger@example.com')).toBe(true)
+
+    const sent = await harness.mail.sendMessage({ to: 'stranger@example.com', cc: 'other@nowhere.org', subject: 'x', text: 'y' })
+    expect(sent.accepted.sort()).toEqual(['other@nowhere.org', 'stranger@example.com'])
+
+    const reply = await harness.mail.replyAllToMessage({ id: 'imap:INBOX:1000:9', text: 'ack' })
+    expect(reply.withheld).toEqual([])
+    expect(reply.accepted.sort()).toEqual(['outsider@evil.net', 'trusted@example.com'])
+  })
+
+  it('"*" does not bypass outboundEnabled, and does nothing in trustedSenders', async () => {
+    const disabled = createMail({ config: { ...baseConfig, approvedRecipients: ['*'] } })
+    await expect(
+      disabled.mail.sendMessage({ to: 'stranger@example.com', subject: 'x', text: 'y' }),
+    ).rejects.toThrow('outbound mail is disabled')
+
+    const inboundStar = createMail({
+      config: { ...baseConfig, outboundEnabled: true, approvedRecipients: [], trustedSenders: ['*'] },
+    })
+    expect(inboundStar.mail.isApprovedRecipient('stranger@example.com')).toBe(false)
+    await expect(
+      inboundStar.mail.sendMessage({ to: 'stranger@example.com', subject: 'x', text: 'y' }),
+    ).rejects.toThrow('not on approvedRecipients')
+  })
+
   it('surfaces SMTP-rejected recipients as failures', async () => {
     const harness = createMail({ config: outboundConfig })
     harness.smtp.rejectNext = ['trusted@example.com']
