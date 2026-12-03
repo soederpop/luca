@@ -78,8 +78,20 @@ export function pickDefault(found: {
 	return null
 }
 
-/** The local chat model for a Mac with room for it: better at conversation than the default. */
+/** The local chat model for a 16 GB Mac: better at conversation than the default. */
 export const GOOD_LOCAL_MODEL = 'gemma-4-E4B-it-Q4_K_M'
+
+/**
+ * The `good` models by memory, largest first. The Inkling floors leave about
+ * 6 GB (24 GB Mac) and 12 GB (32 GB Mac) for macOS and apps at a full 32K
+ * context. A 16 GB Mac can load a smaller Inkling quant, but with too little
+ * left over, so it stays on Gemma.
+ */
+export const GOOD_LOCAL_MODELS: Array<{ minMemoryGB: number; model: string }> = [
+	{ minMemoryGB: 31.5, model: 'Inkling-2-Mini-UD-Q4_K_XL' },
+	{ minMemoryGB: 23.5, model: 'Inkling-2-Mini-UD-Q3_K_XL' },
+	{ minMemoryGB: 15.5, model: GOOD_LOCAL_MODEL },
+]
 
 /**
  * Which local chat model this machine can run, from its memory, chip and free
@@ -91,17 +103,22 @@ export function localModelAdvice(machine: { memoryGB: number; appleSilicon: bool
 	const memory = Math.round(machine.memoryGB)
 	const chip = machine.appleSilicon ? 'Apple silicon' : 'no Apple silicon'
 	const sizeOf = (model: string) => String(CHAT_MODEL_SOURCES[model]?.approxSize ?? '').replace('~', 'about ').replace('GB', ' GB')
-	let tier: 'good' | 'bare' | 'none' = machine.appleSilicon && machine.memoryGB >= 15.5 ? 'good' : machine.memoryGB >= 7.5 ? 'bare' : 'none'
-	let model = tier === 'good' ? GOOD_LOCAL_MODEL : tier === 'bare' ? DEFAULT_CHAT_MODEL : ''
-	let why = ''
 	// The weights plus llama-server need room, and a full disk makes the whole Mac slow.
 	const needs = (name: string) => Number.parseFloat(String(CHAT_MODEL_SOURCES[name]?.approxSize ?? '').replace(/[^\d.]/g, '')) + 2
 	const free = machine.freeDiskGB
-	if (free !== undefined && tier === 'good' && free < needs(GOOD_LOCAL_MODEL)) { tier = 'bare'; model = DEFAULT_CHAT_MODEL }
-	if (free !== undefined && tier === 'bare' && free < needs(DEFAULT_CHAT_MODEL)) { tier = 'none'; model = ''; why = `only ${Math.floor(free)} GB of disk is free` }
+	const fitsDisk = (name: string) => free === undefined || free >= needs(name)
+	// The largest good model that fits both memory and disk. A full disk steps down the list.
+	const good = machine.appleSilicon ? GOOD_LOCAL_MODELS.find(m => machine.memoryGB >= m.minMemoryGB && fitsDisk(m.model))?.model : undefined
+	let tier: 'good' | 'bare' | 'none' = good ? 'good' : machine.memoryGB >= 7.5 ? 'bare' : 'none'
+	let model = good ?? (tier === 'bare' ? DEFAULT_CHAT_MODEL : '')
+	let why = ''
+	if (tier === 'bare' && !fitsDisk(DEFAULT_CHAT_MODEL)) { tier = 'none'; model = ''; why = `only ${Math.floor(free!)} GB of disk is free` }
 	if (tier === 'none' && !why) why = `${memory} GB of memory is too little`
+	const ability = model.startsWith('Inkling')
+		? 'It holds a conversation and calls tools reliably. It is still behind Claude Code or Codex on long tasks, and a long first prompt takes a minute or more to read.'
+		: 'It holds a conversation and handles simple tool use. It is still well behind Claude Code or Codex on long tasks.'
 	const text = {
-		good: `This Mac (${memory} GB, ${chip}) can run **${model}** (${sizeOf(model)}). It holds a conversation and handles simple tool use. It is still well behind Claude Code or Codex on long tasks.`,
+		good: `This Mac (${memory} GB, ${chip}) can run **${model}** (${sizeOf(model)}). ${ability}`,
 		bare: `This Mac (${memory} GB, ${chip}) can run only the small model, **${model}** (${sizeOf(model)}). **Expect a bare-bones experience**: short answers work, but tool use and multi-step tasks often fail.`,
 		none: `A local model is not a good idea on this Mac: ${why}. Use a hosted model instead. Cloudflare Workers AI is free to start.`,
 	}[tier]

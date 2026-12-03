@@ -84,6 +84,20 @@ export const CHAT_MODEL_SOURCES: Record<string, { url: string; filename: string;
 		filename: 'hf_unsloth_Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
 		approxSize: '~2.5GB',
 	},
+	// Inkling 2 Mini is a looped MoE (26.4B total, 3.4B active). The URLs point at
+	// Mainline_Support on purpose: the files at the repo root use Unsloth's own
+	// layout, which mainline llama-server cannot read. Resident memory at a full
+	// 32K context is about the file size plus 2GB (measured: 15.7GB and 18.5GB).
+	'Inkling-2-Mini-UD-Q3_K_XL': {
+		url: 'https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/main/Mainline_Support/Inkling-2-Mini-UD-Q3_K_XL.gguf_file',
+		filename: 'hf_unsloth_Inkling-2-Mini-UD-Q3_K_XL.gguf',
+		approxSize: '~13.6GB',
+	},
+	'Inkling-2-Mini-UD-Q4_K_XL': {
+		url: 'https://huggingface.co/unsloth/Inkling-2-Mini-GGUF/resolve/main/Mainline_Support/Inkling-2-Mini-UD-Q4_K_XL.gguf_file',
+		filename: 'hf_unsloth_Inkling-2-Mini-UD-Q4_K_XL.gguf',
+		approxSize: '~17.6GB',
+	},
 }
 
 /** GitHub release asset name per platform-arch, for the pinned tag. */

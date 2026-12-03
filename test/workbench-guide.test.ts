@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { Guides, validateGuide, matchChoice, command, fill, guideIdOf, guideFolders, askText, pieces, guideCanvasSetup, holds, visibleChoices, guideCanvasId, standaloneConversationId } from '../src/workbench/guide'
 import { NodeContainer } from '../src/node/container'
-import { findBinary, pickDefault, tailscaleFacts, localModelAdvice, GOOD_LOCAL_MODEL } from '../src/workbench/first-run'
+import { findBinary, pickDefault, tailscaleFacts, localModelAdvice, GOOD_LOCAL_MODEL, GOOD_LOCAL_MODELS } from '../src/workbench/first-run'
 import { welcomeScene, WELCOME_SCENE } from '../src/workbench/welcome-scene'
 import { endpointEntry, ENDPOINT_PRESETS } from '../src/commands/setup'
 import { CHAT_MODEL_SOURCES, DEFAULT_CHAT_MODEL } from '../src/node/features/llama-server'
@@ -368,12 +368,17 @@ describe('guide helpers', () => {
 	})
 
 	it('sizes the local model to the machine, and warns when only the small one fits', () => {
-		const good = localModelAdvice({ memoryGB: 32, appleSilicon: true, freeDiskGB: 200 })
+		// A 16 GB Mac reports a little under 16.
+		const good = localModelAdvice({ memoryGB: 15.9, appleSilicon: true, freeDiskGB: 200 })
 		expect(good.localTier).toBe('good')
 		expect(good.localModel).toBe(GOOD_LOCAL_MODEL)
-		expect(CHAT_MODEL_SOURCES[GOOD_LOCAL_MODEL]).toBeTruthy()
-		// A 16 GB Mac reports a little under 16.
-		expect(localModelAdvice({ memoryGB: 15.9, appleSilicon: true }).localTier).toBe('good')
+		// More memory gets a larger model, and every model on the list has a download source.
+		expect(localModelAdvice({ memoryGB: 23.9, appleSilicon: true, freeDiskGB: 200 }).localModel).toBe('Inkling-2-Mini-UD-Q3_K_XL')
+		const best = localModelAdvice({ memoryGB: 32, appleSilicon: true, freeDiskGB: 200 })
+		expect(best.localTier).toBe('good')
+		expect(best.localModel).toBe('Inkling-2-Mini-UD-Q4_K_XL')
+		expect(best.localText).toContain('calls tools reliably')
+		for (const { model } of GOOD_LOCAL_MODELS) expect(CHAT_MODEL_SOURCES[model]).toBeTruthy()
 		const bare = localModelAdvice({ memoryGB: 8, appleSilicon: true, freeDiskGB: 200 })
 		expect(bare.localTier).toBe('bare')
 		expect(bare.localModel).toBe(DEFAULT_CHAT_MODEL)
@@ -385,6 +390,8 @@ describe('guide helpers', () => {
 		expect(none.localModel).toBe('')
 		expect(none.localText).toContain('4 GB of memory is too little')
 		// A full disk steps down: no room for the better model, then none at all.
+		expect(localModelAdvice({ memoryGB: 32, appleSilicon: true, freeDiskGB: 17 }).localModel).toBe('Inkling-2-Mini-UD-Q3_K_XL')
+		expect(localModelAdvice({ memoryGB: 32, appleSilicon: true, freeDiskGB: 10 }).localModel).toBe(GOOD_LOCAL_MODEL)
 		expect(localModelAdvice({ memoryGB: 32, appleSilicon: true, freeDiskGB: 6 }).localTier).toBe('bare')
 		const full = localModelAdvice({ memoryGB: 32, appleSilicon: true, freeDiskGB: 3 })
 		expect(full.localTier).toBe('none')
