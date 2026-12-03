@@ -159,7 +159,8 @@ enum ShellPathLine {
     static func edit(shell: String, home: String, dir: String) -> Edit? {
         let line = "export PATH=\"\(dir):$PATH\""
         switch (shell as NSString).lastPathComponent {
-        case "zsh": return Edit(file: "\(home)/.zshrc", line: line)
+        // .zshenv: zsh reads .zshrc only in interactive shells.
+        case "zsh": return Edit(file: "\(home)/.zshenv", line: line)
         case "bash": return Edit(file: "\(home)/.bash_profile", line: line)
         case "fish": return Edit(file: "\(home)/.config/fish/config.fish", line: "fish_add_path \(dir)")
         default: return nil

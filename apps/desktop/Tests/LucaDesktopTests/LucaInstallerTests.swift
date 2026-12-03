@@ -22,7 +22,7 @@ final class LucaInstallerTests: XCTestCase {
 
     func testShellLinesMatchInstallSh() {
         XCTAssertEqual(ShellPathLine.edit(shell: "/bin/zsh", home: "/h", dir: "/h/.luca/bin"),
-                       .init(file: "/h/.zshrc", line: "export PATH=\"/h/.luca/bin:$PATH\""))
+                       .init(file: "/h/.zshenv", line: "export PATH=\"/h/.luca/bin:$PATH\""))
         XCTAssertEqual(ShellPathLine.edit(shell: "/bin/bash", home: "/h", dir: "/d")?.file, "/h/.bash_profile")
         XCTAssertEqual(ShellPathLine.edit(shell: "/opt/homebrew/bin/fish", home: "/h", dir: "/d"),
                        .init(file: "/h/.config/fish/config.fish", line: "fish_add_path /d"))
