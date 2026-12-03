@@ -118,6 +118,17 @@ export class FileManager<
    * Matches the file IDs against the pattern(s) provided
    * @param {string | string[]} patterns - The patterns to match against the file IDs
    * @returns {string[]} The file IDs that match the patterns
+  *
+  * Call `start()` first: before the scan the index is empty and this returns `[]`. The IDs are
+  * paths relative to the cwd.
+  *
+  * @example
+  * ```typescript
+  * const fm = container.feature('fileManager')
+  * await fm.start()
+  * fm.match('src/**\/*.ts')      // => ['src/index.ts']
+  * fm.match(['*.json', '*.md']) // => ['package.json', 'README.md']
+  * ```
   */
   match(patterns: string | string[]): string[] {
     return micromatch(this.files.keys(), patterns);
@@ -128,6 +139,16 @@ export class FileManager<
    * 
    * @param {string | string[]} patterns - The patterns to match against the file IDs
    * @returns {File[]} The file objects that match the patterns
+  *
+  * @example
+  * ```typescript
+  * const fm = container.feature('fileManager')
+  * await fm.start()
+  * const [pkg] = fm.matchFiles('package.json')
+  * // pkg => { relativePath: 'package.json', absolutePath: '/project/package.json', name: 'package',
+  * //          extension: '.json', dirname: '/project', relativeDirname: '', size: 3,
+  * //          modifiedAt: Date, createdAt: Date }
+  * ```
   */
   matchFiles(patterns: string | string[]): (File | undefined)[] {
     const fileIds = this.match(Array.isArray(patterns) ? patterns : [patterns]);
@@ -182,6 +203,17 @@ export class FileManager<
    * @param {object} [options={}] - Options for the file manager
    * @param {string | string[]} [options.exclude] - The patterns to exclude from the scan
    * @returns {Promise<FileManager>} The file manager instance
+  *
+  * It does not throw when the scan fails: check `fm.state.get('failed')`. node_modules, dist and out
+  * are always skipped.
+  *
+  * @example
+  * ```typescript
+  * const fm = await container.feature('fileManager').start({ exclude: ['coverage'] })
+  * fm.isStarted      // => true
+  * fm.fileIds.length // number of files in the index
+  * // start() returns the same instance and scans only once. Later calls are no-ops.
+  * ```
   */
   async start(options: { exclude?: string | string[] } = {}): Promise<this> {
     if (this.isStarted) {
@@ -328,6 +360,17 @@ export class FileManager<
    * @param {object} [options={}] - Options for the file manager
    * @param {string | string[]} [options.exclude] - The patterns to exclude from the scan
    * @returns {Promise<FileManager>} The file manager instance
+  *
+  * `start()` calls this for you. Call it directly only to scan again; it skips the on-disk cache.
+  * Outside a git repo it walks the cwd with the same excludes, and the IDs are relative to the cwd there too.
+  *
+  * @example
+  * ```typescript
+  * const fm = await container.feature('fileManager').start()
+  * // Later, after files were added on disk, scan again (start() will not rescan)
+  * await fm.scanFiles()
+  * fm.fileIds.includes('src/index.ts') // => true in a git repo
+  * ```
   */
   async scanFiles(options: { exclude?: string | string[] } = {}): Promise<this> {
     const { cwd, git, fs } = this.container;
@@ -393,7 +436,8 @@ export class FileManager<
       } catch {}
     } else {
       // fs.walkAsync follows symlinks, so non-git repos get symlink support for free
-      await fs.walkAsync(cwd).then(({ files } : { files: string[] }) => fileIds.push(...files));
+      // Same rules as in a git repo: the excludes apply and the IDs are relative to the cwd.
+      await fs.walkAsync(cwd, { exclude, relative: true }).then(({ files } : { files: string[] }) => fileIds.push(...files));
     }
 
     fileIds.forEach((relativePath) => {
@@ -455,6 +499,18 @@ export class FileManager<
    *
    * @param {string} path - Absolute path, or a path relative to the container cwd
    * @returns {boolean} True when an exclude pattern matches the path
+   *
+   * Returns false for every path until `watch()` has been called, because the exclude patterns are loaded there.
+   *
+   * @example
+   * ```typescript
+   * const fm = container.feature('fileManager')
+   * await fm.watch({ paths: ['src'], exclude: ['src/tmp/**'] })
+   * fm.isWatchExcluded('src/tmp/a.txt')          // => true
+   * fm.isWatchExcluded('node_modules/x/index.js') // => true (a default exclude)
+   * fm.isWatchExcluded('src/index.ts')           // => false
+   * await fm.stopWatching()
+   * ```
    */
   isWatchExcluded(path: string): boolean {
     const absolute = this.container.paths.resolve(path).replace(/\\/g, "/");
@@ -506,6 +562,22 @@ export class FileManager<
    * @param {string | string[]} [options.paths] - Specific directories or globs to watch. Defaults to project directoryIds.
    * @param {string | string[]} [options.exclude] - The patterns to exclude from the watch
    * @returns {Promise<void>}
+  *
+  * Events arrive as `file:change` with `{ type, path }`. `isWatching` turns true a moment after this resolves,
+  * when the first scan of the watched folders is done.
+  *
+  * @example
+  * ```typescript
+  * const fm = container.feature('fileManager')
+  * fm.on('file:change', ({ type, path }) => {
+  *   // type is 'add' | 'change' | 'delete'. path is ABSOLUTE.
+  *   console.log(type, path)
+  * })
+  * await fm.watch({ paths: ['src'], exclude: ['src/tmp/**'] })
+  * fm.watchedPaths // => ['/project/src']
+  * // The watcher keeps the process alive. Stop it when you are done.
+  * await fm.stopWatching()
+  * ```
   */
   async watch(options: { paths?: string | string[]; exclude?: string | string[] } = {}): Promise<void> {
     const pathsToWatch = castArray(options.paths || this.directoryIds.map(id => this.container.paths.resolve(id)))
@@ -582,6 +654,21 @@ export class FileManager<
     this.watcher = watcher;
   }
 
+  /**
+   * Stops the file watcher and forgets the watched paths and exclude patterns. Safe to call when
+   * nothing is being watched. `file:change` listeners stay attached.
+   *
+   * @returns {Promise<void>}
+   *
+   * @example
+   * ```typescript
+   * const fm = container.feature('fileManager')
+   * await fm.watch({ paths: ['src'] })
+   * await fm.stopWatching()
+   * fm.isWatching   // => false
+   * fm.watchedPaths // => []
+   * ```
+   */
   async stopWatching(): Promise<void> {
     // Check the watcher, not `watching`: that flag is only set once chokidar is ready.
     if (!this.watcher) {
@@ -596,9 +683,28 @@ export class FileManager<
     this._watchExcludeMatchers = [];
   }
 
+  /**
+   * Adds one file to the index, or refreshes its size and timestamps. The watcher calls this for you.
+   * The `path` you pass becomes the file ID as-is, so pass a path relative to the cwd to match the
+   * IDs that `start()` creates. A file that no longer exists is removed from the index.
+   *
+   * @param {string} path - The file path, relative to the container cwd
+   * @returns {Promise<void>}
+   *
+   * @example
+   * ```typescript
+   * const fm = await container.feature('fileManager').start()
+   * container.feature('fs').writeFile('src/new.ts', 'export {}')
+   * await fm.updateFile('src/new.ts')
+   * fm.files.get('src/new.ts')?.size // => 9
+   * ```
+   */
   async updateFile(path: string): Promise<void> {
     const absolutePath = this.container.paths.resolve(path);
     const { name, ext, dir } = parse(absolutePath);
+    // The watcher reports absolute paths. The index is keyed by the path relative to the cwd,
+    // so a changed file must update its own entry, not add a second one.
+    path = this.container.paths.relative(absolutePath);
 
     try {
       const stats = statSync(absolutePath);
@@ -623,8 +729,21 @@ export class FileManager<
     }
   }
 
+  /**
+   * Removes one file from the index. It does not delete the file on disk.
+   *
+   * @param {string} path - The file ID to drop (the same string used as the key in `files`)
+   * @returns {Promise<void>}
+   *
+   * @example
+   * ```typescript
+   * const fm = await container.feature('fileManager').start()
+   * await fm.removeFile('README.md')
+   * fm.files.has('README.md') // => false (the file is still on disk)
+   * ```
+   */
   async removeFile(path: string): Promise<void> {
-    this.files.delete(path);
+    this.files.delete(this.container.paths.relative(this.container.paths.resolve(path)));
   }
 }
 

@@ -30,6 +30,14 @@ describe('proc exit codes', () => {
 		expect(result.exitCode).toBe(1)
 	})
 
+	it('does not report 0 for a program that never ran', async () => {
+		// The spawn fails, so there is no exit code. 0 read as success to callers that check only exitCode.
+		const result = await proc.spawnAndCapture('luca-no-such-program-xyz', [])
+		expect(result.error).not.toBeNull()
+		expect(result.exitCode).toBe(127)
+		expect(result.pid).toBeNull()
+	})
+
 	it('onExit receives the settled exit code, not a premature 0', async () => {
 		let seen: number | null = null
 		await proc.spawnAndCapture('sh', ['-c', 'exit 7'], {

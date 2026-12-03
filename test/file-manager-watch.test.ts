@@ -35,8 +35,9 @@ describe('fileManager.watch — handler moves file during file:change', () => {
     fm.on('file:change', (event: { type: string; path: string }) => {
       events.push(event)
       if (event.type === 'add') {
-        // Internal bookkeeping must have completed BEFORE the event was emitted
-        indexedBeforeEmit = fm.files.has(event.path)
+        // Internal bookkeeping must have completed BEFORE the event was emitted.
+        // The event carries the absolute path; the index key is relative to the cwd.
+        indexedBeforeEmit = fm.files.has('victim.txt') && !fm.files.has(event.path)
         // Synchronously move the file out of the watched dir — this used to
         // crash the watcher's internal statSync with ENOENT
         renameSync(event.path, join(outside, 'moved.txt'))
@@ -53,7 +54,7 @@ describe('fileManager.watch — handler moves file during file:change', () => {
 
     // The move produces an unlink — the watcher must survive and deliver it too
     await waitFor(() => events.some((e) => e.type === 'delete'), 5000, 'delete event never delivered')
-    expect(fm.files.has(join(dir, 'victim.txt'))).toBe(false)
+    expect(fm.files.has('victim.txt')).toBe(false)
 
     // Watcher is still alive and functional after the mid-handler move
     writeFileSync(join(dir, 'survivor.txt'), 'still watching')
@@ -66,12 +67,12 @@ describe('fileManager.watch — handler moves file during file:change', () => {
     mkdirSync(dir, { recursive: true })
     writeFileSync(ghost, 'x')
     await fm.updateFile(ghost)
-    expect(fm.files.has(ghost)).toBe(true)
+    expect(fm.files.has('ghost.txt')).toBe(true)
 
     rmSync(ghost)
     // Must not throw — and must drop the vanished file from the index
     await fm.updateFile(ghost)
-    expect(fm.files.has(ghost)).toBe(false)
+    expect(fm.files.has('ghost.txt')).toBe(false)
   })
 })
 

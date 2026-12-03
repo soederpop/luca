@@ -203,7 +203,11 @@ type NmapHost = {
  * This feature includes utilities for port detection and availability checking,
  * which are commonly needed when setting up servers or network services. Use
  * `findOpenPort` before starting a server to avoid port conflicts, and
- * `isPortOpen` to test a specific port without claiming it. It also offers
+ * `isPortOpen` to test a specific port without claiming it. Read the names with care:
+ * `isPortOpen(port)` returns true when the port is FREE (nothing listens on it), and
+ * `findOpenPort` returns a free port. To ask "is a server listening?" use `waitForPort`
+ * or `isHostReachable`. In `scanPorts` results the word has the other meaning:
+ * `status: 'open'` means something IS listening. It also offers
  * heavier LAN tooling — host discovery, TCP port scanning, and an optional
  * nmap wrapper — for inspecting the local network.
  *
@@ -217,9 +221,10 @@ type NmapHost = {
  * console.log(`Available port: ${port}`)
  *
  * // Check whether a specific port is free without claiming it.
- * const isAvailable = await networking.isPortOpen(8080)
- * if (isAvailable) {
- *   console.log('Port 8080 is available')
+ * // true = FREE, nothing listens there. false = a server already uses it.
+ * const isFree = await networking.isPortOpen(8080)
+ * if (isFree) {
+ *   console.log('Port 8080 is free: you can start a server on it')
  * }
  *
  * // Allocate several non-conflicting ports for a multi-service setup —
@@ -270,7 +275,8 @@ export class Networking extends Feature<NetworkingState, NetworkingOptions> {
   }
   
   /**
-   * Finds the next available port starting from the specified port number.
+   * Finds the next FREE port (one nothing listens on) starting from the specified port number.
+   * "Open" means open for you to take, the same as in `isPortOpen`.
    *
    * If the specified port is free, it returns that port. Otherwise it returns
    * the next free port after it. A port counts as taken when anything on this
@@ -285,8 +291,9 @@ export class Networking extends Feature<NetworkingState, NetworkingOptions> {
    * // Find any available port
    * const anyPort = await networking.findOpenPort()
    *
-   * // Find an available port starting from 3000
+   * // Find a free port starting from 3000
    * const port = await networking.findOpenPort(3000)
+   * // => 3000 when nothing listens there, else the next free one (3001, 3002, ...)
    * console.log(`Server can use port: ${port}`)
    * ```
    */
@@ -307,23 +314,25 @@ export class Networking extends Feature<NetworkingState, NetworkingOptions> {
   }
 
   /**
-   * Checks if a specific port is available for use.
+   * Checks if a specific port is FREE, which means you can start a server on it.
    *
-   * Returns true if nothing listens on the port, false if it is in use on any
-   * address of this machine (a listener bound to `127.0.0.1` only counts).
+   * The name misleads: "open" here means "open for you to take". It does NOT mean
+   * "a server is listening". Returns true if nothing listens on the port, false if it
+   * is in use on any address of this machine (a listener bound to `127.0.0.1` only counts).
+   * To test that a server IS up, use `waitForPort(port)` or `isHostReachable(host, { ports })`.
+   * A port outside 1-65535 returns false.
    *
    * @param {number} [checkPort=0] - The port number to check for availability
-   * @returns {Promise<boolean>} Promise that resolves to true if the port is available, false otherwise
+   * @returns {Promise<boolean>} true when the port is free (nothing listens), false when something already uses it
    *
    * @example
    * ```typescript
-   * // Check if port 8080 is available
-   * const isAvailable = await networking.isPortOpen(8080)
-   * if (isAvailable) {
-   *   console.log('Port 8080 is free to use')
-   * } else {
-   *   console.log('Port 8080 is already in use')
-   * }
+   * const port = await networking.findOpenPort(4100)
+   * await networking.isPortOpen(port) // => true: FREE, nothing listens on it
+   *
+   * const server = Bun.serve({ port, fetch: () => new Response('ok') })
+   * await networking.isPortOpen(port) // => false: TAKEN, the server listens on it
+   * server.stop(true)
    * ```
    */
   async isPortOpen(checkPort = 0) {
@@ -442,6 +451,15 @@ export class Networking extends Feature<NetworkingState, NetworkingOptions> {
 
   /**
    * Returns local external IPv4 interfaces and their CIDR ranges.
+   *
+   * Synchronous. Loopback and IPv6 addresses are left out. Returns [] when the machine has no network.
+   *
+   * @example
+   * ```typescript
+   * const networks = networking.getLocalNetworks()
+   * // => [{ interface: 'en0', address: '10.0.0.24', netmask: '255.255.255.0',
+   * //       cidr: '10.0.0.0/24', mac: 'a4:83:e7:00:00:01' }]
+   * ```
    */
   getLocalNetworks(): LocalNetwork[] {
     const interfaces = this.os.networkInterfaces as Record<string, Array<{
@@ -485,6 +503,15 @@ export class Networking extends Feature<NetworkingState, NetworkingOptions> {
   /**
    * Expands a CIDR block to host IP addresses.
    * For /31 and /32, all addresses are returned. For all others, network/broadcast are excluded.
+   *
+   * Synchronous. Throws on a bad CIDR string and on a range that is too large.
+   *
+   * @example
+   * ```typescript
+   * networking.expandCidr('10.0.0.0/30')        // => ['10.0.0.1', '10.0.0.2']
+   * networking.expandCidr('10.0.0.5/32')        // => ['10.0.0.5']
+   * networking.expandCidr('10.0.0.0/24').length // => 254
+   * ```
    */
   expandCidr(cidr: string): string[] {
     const [ipPart, maskPart] = cidr.split('/')
@@ -499,7 +526,8 @@ export class Networking extends Feature<NetworkingState, NetworkingOptions> {
 
     const baseIpInt = this.ipToInt(ipPart)
     const networkMask = maskBits === 0 ? 0 : (0xffffffff << (32 - maskBits)) >>> 0
-    const network = baseIpInt & networkMask
+    // `&` gives a signed 32-bit number: without `>>> 0` any address from 128.0.0.0 up goes negative.
+    const network = (baseIpInt & networkMask) >>> 0
     const broadcast = (network | (~networkMask >>> 0)) >>> 0
     const totalAddresses = broadcast - network + 1
 
@@ -525,6 +553,14 @@ export class Networking extends Feature<NetworkingState, NetworkingOptions> {
 
   /**
    * Reads and parses the system ARP cache.
+   *
+   * Runs the system `arp -a`. Returns [] when the command fails. It lists only hosts this machine talked to recently.
+   *
+   * @example
+   * ```typescript
+   * const entries = await networking.getArpTable()
+   * // => [{ ip: '10.0.0.1', mac: 'a4:83:e7:00:00:02', interface: 'en0' }, ...]
+   * ```
    */
   async getArpTable(): Promise<ArpEntry[]> {
     const output = await this.proc.execAndCapture(`${this.resolveBin('arp')} -a`)
@@ -537,6 +573,16 @@ export class Networking extends Feature<NetworkingState, NetworkingOptions> {
 
   /**
    * Performs a lightweight TCP reachability probe.
+   *
+   * It tries a TCP connection to each port (default 80 and 443) and returns true on the first that accepts.
+   * This is not a ping: a live host with none of those ports listening returns false. Timeout is per port, default 1000 ms.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a host on the network
+   * const up = await networking.isHostReachable('10.0.0.1')                                // tries 80, then 443
+   * const ssh = await networking.isHostReachable('10.0.0.1', { ports: [22], timeout: 500 }) // => true or false
+   * ```
    */
   async isHostReachable(host: string, options: ReachableHostOptions = {}): Promise<boolean> {
     const timeout = options.timeout ?? this.options.timeout ?? 1000
@@ -554,6 +600,18 @@ export class Networking extends Feature<NetworkingState, NetworkingOptions> {
 
   /**
    * Discovers hosts in a CIDR range by combining ARP cache and TCP probes.
+   *
+   * Only hosts that were found come back, so `reachable` is always true. Options: `timeout` (ms per probe,
+   * default 1000), `concurrency` (default 200), `ports` (TCP ports to probe, default [80, 443]).
+   *
+   * @example
+   * ```typescript
+   * // (no-run) scans the local network
+   * const [network] = networking.getLocalNetworks()
+   * const hosts = await networking.discoverHosts(network.cidr, { timeout: 500 })
+   * // => [{ ip: '10.0.0.1', mac: 'a4:83:e7:00:00:02', reachable: true, method: 'arp' },
+   * //     { ip: '10.0.0.40', reachable: true, method: 'tcp' }]
+   * ```
    */
   async discoverHosts(cidr: string, options: DiscoverHostsOptions = {}): Promise<DiscoverHost[]> {
     const timeout = options.timeout ?? this.options.timeout ?? 1000
@@ -626,6 +684,19 @@ export class Networking extends Feature<NetworkingState, NetworkingOptions> {
 
   /**
    * TCP connect scan for a host. By default only returns open ports.
+   *
+   * Here `status: 'open'` means a server IS listening on the port. That is the opposite sense of `isPortOpen`.
+   * `ports` is an array of numbers or a string like `'22,80,8000-8100'`; without it a built-in list of common ports is scanned.
+   * Other options: `timeout` (ms, default 2000), `concurrency` (default 200), `banner` (true adds the service's greeting text).
+   *
+   * @example
+   * ```typescript
+   * // (no-run) needs a host on the network
+   * const open = await networking.scanPorts('10.0.0.1', { ports: [22, 80, 443] })
+   * // => [{ port: 22, status: 'open', service: 'ssh' }, { port: 80, status: 'open', service: 'http' }]
+   * const all = await networking.scanPorts('10.0.0.1', { ports: '20-25,8080', includeClosed: true })
+   * // => [{ port: 20, status: 'closed' }, ..., { port: 22, status: 'open', service: 'ssh' }, ...]
+   * ```
    */
   async scanPorts(host: string, options: ScanPortsOptions = {}): Promise<PortScanResult[]> {
     const timeout = options.timeout ?? this.options.timeout ?? 2000
@@ -676,6 +747,17 @@ export class Networking extends Feature<NetworkingState, NetworkingOptions> {
 
   /**
    * Convenience method: discover and port-scan hosts across all local networks.
+   *
+   * Takes the same options as `scanPorts` (except `includeClosed`) plus `hostConcurrency` (default 20). Scan only networks you own.
+   *
+   * @example
+   * ```typescript
+   * // (no-run) scans every host on the local network, can take a minute
+   * const hosts = await networking.scanLocalNetworks({ ports: [22, 80, 443], timeout: 500 })
+   * // => [{ ip: '10.0.0.1', mac: 'a4:83:e7:00:00:02',
+   * //       openPorts: [{ port: 80, status: 'open', service: 'http' }] }]
+   * networking.state.get('lastScan') // { timestamp, target, type: 'scanLocalNetworks', networks: [{ cidr, hosts }] }
+   * ```
    */
   async scanLocalNetworks(options: ScanLocalNetworksOptions = {}): Promise<LocalNetworkScanHost[]> {
     const networks = this.getLocalNetworks()

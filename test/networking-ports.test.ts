@@ -62,3 +62,22 @@ describe('networking port checks', () => {
 		expect(await networking.isPortOpen(0)).toBe(false)
 	})
 })
+
+describe('networking.expandCidr', () => {
+	const networking = new NodeContainer().feature('networking')
+
+	// `ip & mask` is a signed 32-bit number, so every address from 128.0.0.0 up
+	// went negative and threw "too large to expand safely". That is most home networks.
+	it('expands a network in the upper half of the address space', () => {
+		const hosts = networking.expandCidr('192.168.1.0/24')
+		expect(hosts.length).toBe(254)
+		expect(hosts[0]).toBe('192.168.1.1')
+		expect(hosts[253]).toBe('192.168.1.254')
+		expect(networking.expandCidr('172.16.5.9/30')).toEqual(['172.16.5.9', '172.16.5.10'])
+		expect(networking.expandCidr('255.255.255.255/32')).toEqual(['255.255.255.255'])
+	})
+
+	it('still expands a network in the lower half', () => {
+		expect(networking.expandCidr('10.0.0.0/30')).toEqual(['10.0.0.1', '10.0.0.2'])
+	})
+})

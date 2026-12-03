@@ -23,12 +23,29 @@ export const CodingToolsOptionsSchema = FeatureOptionsSchema.extend({})
  * Compose with other features (fileTools, processManager, skillsLibrary)
  * in assistant hooks for a complete coding tool surface.
  *
- * Usage:
+ * Every method takes ONE object, `{ args, cwd? }`, where `args` is the argument string, and returns
+ * the command's stdout as a string. A failed command does not throw: the string holds stdout,
+ * `[stderr] ...` and `[exit code: N]`.
+ *
+ * `args` is split the way a shell splits it: spaces separate, quotes group, a backslash keeps the
+ * next character. No shell runs, so variables, globs, pipes and `;` are plain text to the program.
+ *
+ * @extends Feature
+ *
+ * @example
  * ```typescript
+ * // (no-run) needs an assistant
  * assistant.use(container.feature('codingTools'))
  * ```
  *
- * @extends Feature
+ * @example
+ * ```typescript
+ * // Call the tools yourself, with no assistant
+ * const codingTools = container.feature('codingTools')
+ * await codingTools.rg({ args: '-n TODO src' })    // => 'src/index.ts:2:// TODO: expand the fixture\n'
+ * await codingTools.cat({ args: 'missing.txt' })
+ * // => '[stderr] cat: missing.txt: No such file or directory\n[exit code: 1]'
+ * ```
  */
 export class CodingTools extends Feature {
 	static override shortcut = 'features.codingTools' as const
@@ -107,16 +124,54 @@ export class CodingTools extends Feature {
 	// Shell tool implementations
 	// -------------------------------------------------------------------------
 
+	/**
+	 * Split an argument string the way a shell does: spaces separate, single
+	 * and double quotes group, a backslash keeps the next character. Nothing
+	 * else a shell does happens (no variables, globs, pipes), so the string
+	 * cannot start a second command.
+	 */
+	private _splitArgs(text: string): string[] {
+		const out: string[] = []
+		let current = ''
+		let has = false
+		let quote: '"' | "'" | null = null
+		for (let i = 0; i < text.length; i++) {
+			const ch = text[i]!
+			if (quote) {
+				if (ch === quote) quote = null
+				else if (ch === '\\' && quote === '"' && (text[i + 1] === '"' || text[i + 1] === '\\')) current += text[++i]
+				else current += ch
+			} else if (ch === '"' || ch === "'") {
+				quote = ch
+				has = true
+			} else if (ch === '\\' && i + 1 < text.length) {
+				current += text[++i]
+				has = true
+			} else if (/\s/.test(ch)) {
+				if (has || current) out.push(current)
+				current = ''
+				has = false
+			} else {
+				current += ch
+			}
+		}
+		if (has || current) out.push(current)
+		return out
+	}
+
 	private async _exec(command: string, args: string, cwd?: string): Promise<string> {
-		const fullCommand = args ? `${command} ${args}` : command
-		const result = await this.proc.execAndCapture(fullCommand, {
+		// stdin is closed: a tool that reads stdin when it gets no path (rg, cat, sed, awk) would wait forever.
+		const result = await this.proc.spawnAndCapture(command, this._splitArgs(args || ''), {
 			cwd: cwd ?? this.container.cwd,
-		})
+			stdio: ['ignore', 'pipe', 'pipe'],
+		} as any)
 
 		if (result.exitCode !== 0) {
 			const parts: string[] = []
 			if (result.stdout?.trim()) parts.push(result.stdout.trim())
 			if (result.stderr?.trim()) parts.push(`[stderr] ${result.stderr.trim()}`)
+			// A program that is not installed writes nothing: say why there is no output.
+			else if (result.error && !result.stdout?.trim()) parts.push(`[stderr] ${String(result.error?.message ?? result.error)}`)
 			parts.push(`[exit code: ${result.exitCode}]`)
 			return parts.join('\n')
 		}
@@ -130,6 +185,19 @@ export class CodingTools extends Feature {
 	 * file can be megabytes.
 	 * @param args - Raw rg arguments and an optional working directory
 	 * @returns rg stdout, or stdout, stderr and the exit code on failure
+	 *
+	 * With no path rg searches the working directory.
+	 *
+	 * @example
+	 * ```typescript
+	 * const codingTools = container.feature('codingTools')
+	 * await codingTools.rg({ args: '-n TODO src' })
+	 * // => 'src/index.ts:2:// TODO: expand the fixture\n'
+	 * await codingTools.rg({ args: '-n "expand the" src' })   // a quoted pattern is one argument
+	 * // => 'src/index.ts:2:// TODO: expand the fixture\n'
+	 * await codingTools.rg({ args: '-n nothinghere src' })
+	 * // => '[exit code: 1]'   (rg exits 1 when nothing matches)
+	 * ```
 	 */
 	async rg(args: { args: string; cwd?: string }): Promise<string> {
 		const hasColumnLimit = /(^|\s)(-M\s*\d|--max-columns(=|\s))/.test(args.args)
@@ -137,18 +205,66 @@ export class CodingTools extends Feature {
 		return this._exec('rg', flags, args.cwd)
 	}
 
+	/**
+	 * Run `ls`. With no args it lists the working directory.
+	 * @param args - Optional raw ls arguments and an optional working directory
+	 * @returns ls stdout, or stdout, stderr and the exit code on failure
+	 *
+	 * @example
+	 * ```typescript
+	 * const codingTools = container.feature('codingTools')
+	 * await codingTools.ls({})                          // => 'README.md\nconfig\ndata.json\npackage.json\nsrc\n'
+	 * await codingTools.ls({ args: '-1', cwd: 'src' })  // => 'index.ts\n'
+	 * ```
+	 */
 	async ls(args: { args?: string; cwd?: string }): Promise<string> {
 		return this._exec('ls', args.args || '', args.cwd)
 	}
 
+	/**
+	 * Run `cat` to read a file. Pass `-n` for line numbers.
+	 * @param args - Raw cat arguments (a file path) and an optional working directory
+	 * @returns The file text, or stderr and the exit code when the file cannot be read
+	 *
+	 * @example
+	 * ```typescript
+	 * const codingTools = container.feature('codingTools')
+	 * await codingTools.cat({ args: '-n src/index.ts' })
+	 * // => '     1\texport const hello = () => "world"\n     2\t// TODO: expand the fixture\n'
+	 * ```
+	 */
 	async cat(args: { args: string; cwd?: string }): Promise<string> {
 		return this._exec('cat', args.args, args.cwd)
 	}
 
+	/**
+	 * Run `sed`. Most useful to print a line range. Quote a script that holds a space.
+	 * @param args - Raw sed arguments and an optional working directory
+	 * @returns sed stdout, or stderr and the exit code on failure
+	 *
+	 * @example
+	 * ```typescript
+	 * const codingTools = container.feature('codingTools')
+	 * await codingTools.sed({ args: '-n 2,2p src/index.ts' })
+	 * // => '// TODO: expand the fixture\n'
+	 * ```
+	 */
 	async sed(args: { args: string; cwd?: string }): Promise<string> {
 		return this._exec('sed', args.args, args.cwd)
 	}
 
+	/**
+	 * Run `awk`. Put the awk program in single quotes.
+	 * @param args - Raw awk arguments and an optional working directory
+	 * @returns awk stdout, or stderr and the exit code on failure
+	 *
+	 * @example
+	 * ```typescript
+	 * const codingTools = container.feature('codingTools')
+	 * await codingTools.awk({ args: "'{print $2}' src/index.ts" })
+	 * // => 'const\nTODO:\n'   (second word of each line)
+	 * ```
+	 */
 	async awk(args: { args: string; cwd?: string }): Promise<string> {
 		return this._exec('awk', args.args, args.cwd)
 	}

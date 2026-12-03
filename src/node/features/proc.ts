@@ -103,6 +103,7 @@ export class ChildProcess extends Feature {
    * ```typescript
    * // Execute a git command — failures are captured, not thrown
    * const result = await proc.execAndCapture('git status --porcelain')
+   * // result => { stdout: ' M README.md\n', stderr: '', exitCode: 0, pid: 95240, error: null }
    * if (result.exitCode === 0) {
    *   console.log('Git status:', result.stdout)
    * } else {
@@ -157,6 +158,9 @@ export class ChildProcess extends Feature {
    * ```typescript
    * // Run a command, get the result — failures come back, they don't throw
    * const result = await proc.spawnAndCapture('node', ['--version'])
+   * // result => { stdout: 'v22.11.0\n', stderr: '', exitCode: 0, pid: 95240, error: null }
+   * // A failed command: exitCode is not 0, stderr has the message, error is a ChildProcessError.
+   * // A program that is not installed: error is set, pid is null, and exitCode is 0. Check `error` too.
    * if (result.exitCode === 0) {
    *   console.log(`Node version: ${result.stdout}`)
    * } else {
@@ -237,6 +241,11 @@ export class ChildProcess extends Feature {
       exitCode = childProcess.exitCode;
     } else if (typeof error?.code === "number") {
       exitCode = error.code;
+    } else if (error) {
+      // The program never ran (not found, not allowed) or a signal ended it,
+      // so no exit code exists. Leaving 0 here reads as success to every
+      // caller that checks only exitCode. Use the shell's numbers.
+      exitCode = error.code === "ENOENT" ? 127 : error.code === "EACCES" ? 126 : 1;
     }
 
     onExit(exitCode)
@@ -323,7 +332,7 @@ export class ChildProcess extends Feature {
    *
    * @example
    * ```typescript
-   * const greeting = proc.execSync('echo "Hello World"')
+   * const greeting = proc.execSync('echo "Hello World"') // => 'Hello World' (a string, trimmed)
    * const version = proc.execSync('node --version')
    *
    * // Run in a different directory without changing the container's cwd
@@ -388,6 +397,7 @@ export class ChildProcess extends Feature {
    * ```typescript
    * // Quoted arguments survive intact
    * const ok = await proc.tryExec('echo "two words"')
+   * // ok => { stdout: 'two words\n', stderr: '', exitCode: 0 }
    * console.log(ok.stdout.trim()) // 'two words'
    *
    * // Failure is data, not an exception
@@ -603,30 +613,6 @@ export class ChildProcess extends Feature {
   }
 
   /**
-   * Registers a handler for a process signal (e.g. SIGINT, SIGTERM, SIGUSR1).
-   *
-   * Returns a cleanup function that removes the listener when called.
-   *
-   * @param {NodeJS.Signals} signal - The signal name to listen for (e.g. 'SIGINT', 'SIGTERM', 'SIGUSR2')
-   * @param {() => void} handler - The function to call when the signal is received
-   * @returns {() => void} A function that removes the listener when called
-   *
-   * @example
-   * ```typescript
-   * // Graceful shutdown
-   * proc.onSignal('SIGTERM', () => {
-   *   console.log('Shutting down gracefully...')
-   *   process.exit(0)
-   * })
-   *
-   * // Remove the listener later
-   * const off = proc.onSignal('SIGUSR2', () => {
-   *   console.log('Received SIGUSR2')
-   * })
-   * off()
-   * ```
-   */
-  /**
    * Checks whether any process matching a given name is currently running.
    *
    * Uses `pgrep -x` for an exact match against process names.
@@ -662,6 +648,31 @@ export class ChildProcess extends Feature {
     }
   }
 
+  /**
+   * Registers a handler for a process signal (e.g. SIGINT, SIGTERM, SIGUSR1).
+   *
+   * Returns a cleanup function that removes the listener when called. A handler for SIGINT or
+   * SIGTERM replaces the default exit, so call `process.exit()` in it yourself.
+   *
+   * @param {NodeJS.Signals} signal - The signal name to listen for (e.g. 'SIGINT', 'SIGTERM', 'SIGUSR2')
+   * @param {() => void} handler - The function to call when the signal is received
+   * @returns {() => void} A function that removes the listener when called
+   *
+   * @example
+   * ```typescript
+   * // Graceful shutdown
+   * proc.onSignal('SIGTERM', () => {
+   *   console.log('Shutting down gracefully...')
+   *   process.exit(0)
+   * })
+   *
+   * // Remove the listener later
+   * const off = proc.onSignal('SIGUSR2', () => {
+   *   console.log('Received SIGUSR2')
+   * })
+   * off()
+   * ```
+   */
   onSignal(signal: NodeJS.Signals, handler: () => void): () => void {
     process.on(signal, handler)
     return () => process.removeListener(signal, handler)
