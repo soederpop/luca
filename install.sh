@@ -93,26 +93,30 @@ add_to_path() {
   printf "  Restart your shell, or run: ${bold}%s${reset}\n" "$reload"
 }
 
-case ":$PATH:" in
-  *":${INSTALL_DIR}:"*)
+# The startup file decides, not the PATH of this process: a script or an ssh
+# command can have the folder on PATH for itself while no startup file has it.
+# add_to_path does nothing when the file already holds the line.
+printf "\n"
+SHELL_NAME="$(basename "${SHELL:-}")"
+case "$SHELL_NAME" in
+  zsh)
+    # .zshenv, not .zshrc: zsh reads .zshrc only in interactive shells, so
+    # `ssh host luca ...` and scripts would not find luca.
+    add_to_path "${ZDOTDIR:-$HOME}/.zshenv" "export PATH=\"${INSTALL_DIR}:\$PATH\"" "source ${ZDOTDIR:-$HOME}/.zshenv"
+    ;;
+  bash)
+    if [ "$OS" = "darwin" ]; then
+      add_to_path "$HOME/.bash_profile" "export PATH=\"${INSTALL_DIR}:\$PATH\"" "source ~/.bash_profile"
+    else
+      add_to_path "$HOME/.bashrc" "export PATH=\"${INSTALL_DIR}:\$PATH\"" "source ~/.bashrc"
+    fi
+    ;;
+  fish)
+    add_to_path "${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish" "fish_add_path ${INSTALL_DIR}" "exec fish"
     ;;
   *)
-    printf "\n"
-    SHELL_NAME="$(basename "${SHELL:-}")"
-    case "$SHELL_NAME" in
-      zsh)
-        add_to_path "$HOME/.zshrc" "export PATH=\"${INSTALL_DIR}:\$PATH\"" "source ~/.zshrc"
-        ;;
-      bash)
-        if [ "$OS" = "darwin" ]; then
-          add_to_path "$HOME/.bash_profile" "export PATH=\"${INSTALL_DIR}:\$PATH\"" "source ~/.bash_profile"
-        else
-          add_to_path "$HOME/.bashrc" "export PATH=\"${INSTALL_DIR}:\$PATH\"" "source ~/.bashrc"
-        fi
-        ;;
-      fish)
-        add_to_path "${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish" "fish_add_path ${INSTALL_DIR}" "exec fish"
-        ;;
+    case ":$PATH:" in
+      *":${INSTALL_DIR}:"*) ;;
       *)
         info "Add ${INSTALL_DIR} to your PATH:"
         printf "\n"
