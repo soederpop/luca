@@ -1,16 +1,16 @@
 # Luca
 
-**Build the system. Put an agent inside it.**
+**One binary to build automations, servers, web apps and AI assistants. You can run a whole company on it.**
 
-Luca is a single binary that builds real applications — HTTP APIs, WebSocket services, CLIs, MCP servers, phone lines, terminal and browser UIs — with AI assistants as first-class parts of the runtime. The assistant uses the same tools, state, and events as your code. It answers over any transport you give it. It can inspect, extend, and rebuild the system it runs in. Then you compile all of it into a binary of your own.
+Luca is a complete application runtime in a single file. It gives you APIs, WebSocket services, scheduled jobs, CLIs, MCP servers, phone lines, Telegram bots, terminal UIs and browser apps, with AI assistants built into the same runtime as everything else. When you are done, it compiles your project into a binary of your own.
 
-Picture the difference: most agents are *clients* of your software — a chat window bolted onto the side. A Luca assistant is a *component* of it. When your API starts failing at 3am, the service, its state, and the tools to inspect it are already one object graph. There is nothing to wire together.
+It is not a demo framework. Luca runs real businesses today, on real machines, for people who never open a terminal.
 
 ```ts
 import container from 'luca'
 
 const operator = container.feature('assistant', {
-  folder: 'assistants/operator',        // CORE.md prompt + tools.ts + hooks.ts
+  folder: 'assistants/operator',          // CORE.md prompt, tools.ts, hooks.ts
 })
 
 operator.use(container.feature('secureShell', { host: 'staging-api' }))
@@ -18,12 +18,20 @@ operator.use(container.feature('docker'))
 operator.use(container.feature('git'))
 
 await operator.start()
-await operator.ask('The API is returning 500s. Diagnose it and report.')
+await operator.ask('The API is returning 500s. Find out why and report.')
 ```
 
-`use()` gives the assistant every tool that helper exposes — typed, documented, with operating notes injected into its prompt. No hand-written tool schemas, and no schemas drifting out of sync with the code, because the schemas *are* the code's own introspection.
+`use()` gives the assistant every tool that helper has: typed, documented, with operating notes in its prompt. You write no tool schemas, and none drift out of date, because they come from the code itself.
 
-78 features · 7 clients · 4 servers · zero install steps · MIT
+90 features · 10 clients · 5 servers · one file to install · MIT
+
+## Three things to know first
+
+**It runs with your powers.** Luca is not a sandbox. A Luca program or assistant can read your files, run processes, ssh into your servers and send your mail, the same as you can. Where you run it sets the limits: your laptop, a container, a VM, a box with one job. Choose that on purpose.
+
+**Everything explains itself.** Every feature, client, server and command describes its options, methods, events and state at runtime. `luca describe` turns that into docs on demand, with a working example for each method an agent is likely to call. You, your coding agent and your embedded assistant all read the same map, and it cannot drift from the code because it is made from the code.
+
+**One binary in, one binary out.** Luca ships as one file with its dependencies compiled in and audited as a unit. No `npm install`, no `node_modules`, no postinstall scripts. You build with it, then `luca bundle` compiles your project into its own binary for your users.
 
 ## Install
 
@@ -31,210 +39,217 @@ await operator.ask('The API is returning 500s. Diagnose it and report.')
 curl -fsSL https://luca-js.soederpop.com/install.sh | bash
 ```
 
-Detects your platform, downloads the binary, puts `luca` in your path. Or grab a release directly from [GitHub Releases](https://github.com/soederpop/luca/releases/latest):
+It finds your platform, downloads the binary to `~/.luca/bin` and adds that folder to your PATH. Or download a binary from [GitHub Releases](https://github.com/soederpop/luca/releases/latest):
 
 | Platform | Binary |
 |----------|--------|
-| macOS (Apple Silicon) | `luca-darwin-arm64` |
+| macOS (Apple silicon) | `luca-darwin-arm64` |
 | macOS (Intel) | `luca-darwin-x64` |
-| Linux x64 | `luca-linux-x64` |
-| Linux ARM64 | `luca-linux-arm64` |
+| Linux x64 / ARM64 | `luca-linux-x64` / `luca-linux-arm64` |
 | Windows x64 | `luca-windows-x64.exe` |
 
 ```sh
 luca --version
+luca self-update        # later: get the newest release
 ```
 
-That one file is the framework, the runtime, and the build tool. No `npm install`, no `node_modules`, no toolchain setup.
-
-## Five Minutes to a Working Agent
+## Your first ten minutes
 
 ```sh
 luca bootstrap my-app
 cd my-app
-```
-
-This scaffolds a project with `commands/`, `endpoints/`, `features/`, `assistants/`, and `docs/` — everything wired up, including a working default assistant. Talk to it:
-
-```sh
 luca chat
 ```
 
-It answers questions about the framework by driving the same CLI you're about to learn. Now learn the core loop yourself — **discover, evaluate, build**:
+`bootstrap` makes a project with `commands/`, `endpoints/`, `features/`, `assistants/` and `docs/`, and a default assistant that knows the framework. `luca chat` talks to it.
+
+Then learn the loop that the whole framework is built on: **discover, try, build.**
 
 ```sh
-luca                              # list all commands
-luca describe features            # see every available feature
-luca describe fs                  # full docs for one feature
-luca describe fs.readFile         # drill into a single method
-luca eval "container.features.available"   # run code against the live container
-luca console                      # full REPL
+luca                                      # every command
+luca describe features                    # every feature
+luca describe fs                          # one feature, in full
+luca describe fs.readFile                 # one method, with an example
+luca describe --query "send an email"     # search by what you want to do
+luca eval "container.features.available"  # run code against the live container
+luca console                              # a REPL with everything in scope
 ```
 
-This loop is the whole framework. Everything in the runtime describes itself — constructor options, method signatures, events, state shape — and `describe` renders those docs on demand. You read them, your AI coding assistant reads them, and your embedded assistant reads them. Same map for everyone.
+Read on: [Getting Started](docs/tutorials/01-getting-started.md), [Embedding Luca in an existing app](docs/tutorials/21-embedding-luca.md), [How eval, run and commands execute](docs/tutorials/26-the-vm.md).
 
-Full walkthrough: [Getting Started](docs/tutorials/01-getting-started.md). Using Luca as a library inside an existing TypeScript app: [Embedding Luca](docs/tutorials/21-embedding-luca.md). How `eval`, `run`, and your command files actually execute: [The VM](docs/tutorials/26-the-vm.md).
+## What people build with it
 
-## What Makes Luca Different
+[Luca Desktop](#luca-desktop) ships **recipes**: step-by-step booklets that build one real thing in your project while you watch. Each recipe below is built end to end, unattended, by a mid-size coding model in our test harness:
 
-AI agents today either generate sprawling ad-hoc code or fight frameworks that weren't designed for them. They don't know what's available, what conventions to follow, or where to put things. The output drifts further from the codebase with every generation.
+| Recipe | What you get |
+|--------|--------------|
+| Ask your documents | Answers from a folder of documents, each naming the file it came from |
+| Build a to-do API | Two endpoints, a rate limit, and a command that calls them |
+| Watch a web page | An hourly check that tells you when a page changes |
+| Run a job every night and keep a log | A nightly job with a record of every run |
+| Download files and sort them | A downloader that files each download by its kind |
+| Tidy a messy folder | Renames and sorts a copy, and moves nothing until you say so |
+| An assistant that remembers | An assistant that knows your notes and keeps what you tell it |
+| Talk to your assistant | Ask out loud, hear the answer |
+| Share an assistant on a page | A chat page: local first, then behind an access code |
+| Connect an API | A client for an API, a command to try it, and a tool for your assistant |
+| Pull facts into a table | Names, dates and amounts from your documents, each row with its source |
+| Make recordings searchable | Recordings transcribed on your computer, found by what was said |
+| Keep a client list with a form | A local client database with a page to add, find, change and remove |
+| Make a dashboard page | The latest values, the change and a chart for each number |
+| Make a form that saves and e-mails you | A form that saves each answer and sends you a note |
 
-Luca's answer is three ideas:
+More recipes (calendar, Gmail, Drive, Sheets, Telegram) are in the app and still being checked by hand.
 
-**One introspectable container.** Every Luca app has a single `container` — a dependency-injected runtime carrying features, clients, servers, commands, endpoints, observable state, and an event bus. Every component describes itself at runtime. There is one way to do things, and the runtime can tell you what it is.
+## Luca Desktop
 
-**Single binary in, single binary out.** Luca ships as one standalone binary with its dependencies compiled in and audited as a unit. You build your project with it, then compile your project into *its own* binary — commands, features, endpoints, and assistants baked in. Your users download one file.
+A keyboard-first workbench for any Luca project folder on a Mac: browse every helper and its docs, run commands and endpoints, edit documents, chat with your assistants, follow recipes, and let an assistant draw on a canvas beside the chat.
 
-**The assistant is a component, not a client.** `assistant.use(anyHelper)` inherits that helper's tools automatically. The assistant shares the container's state and events, answers over whatever servers you mount, and discovers capabilities from the runtime it lives in — the same way you do.
+```sh
+luca desktop install
+```
 
-## The Container
+Or download [Luca-Desktop.dmg](https://github.com/soederpop/luca/releases/download/desktop-latest/Luca-Desktop.dmg). On first launch it installs `luca` for you if it is missing.
 
-One import. One object. Everything on it.
+## The container
+
+One import, one object, everything on it.
 
 ```ts
 import container from 'luca'
 
 container.features.available   // ['fs', 'git', 'proc', 'vault', 'yaml', 'sqlite', ...]
-container.clients.available    // ['rest', 'websocket', 'graphql', ...]
-container.servers.available    // ['express', 'websocket', 'ipc', 'mcp']
-```
+container.clients.available    // ['rest', 'websocket', 'graph', ...]
+container.servers.available    // ['express', 'websocket', 'mcp', ...]
 
-The container is a per-process singleton: dependency injector, event bus, and state machine in one. Helpers are lazy-loaded from registries, and every one carries the introspection metadata that powers `luca describe`, the REPL, and agent tool discovery.
-
-```ts
 const fs = container.feature('fs')
 const rest = container.client('rest', { baseURL: 'https://api.example.com' })
-const api = container.server('express')   // endpoints/ mount themselves
-api.serveOpenAPISpec()                    // OpenAPI docs generated from the routes
+const api = container.server('express')   // files in endpoints/ mount themselves
 ```
 
-What's in the box: file I/O, ripgrep, child processes and long-running process management, SSH, tmux, Docker, git, SQLite, Postgres, Redis, a locked cross-process store, a Markdown content database with semantic search, browser automation, Google Workspace, Telnyx telephony, Telegram, text-to-speech, a scheduler, a secrets vault, and more. All typed, all documented, all discoverable at runtime.
+The container is a per-process singleton: dependency injector, event bus and state machine in one. Every helper has observable state, events and introspection, so the same object works in a script, a long-running service, a React app or an assistant's tool list.
 
-In the browser, the same singleton pattern works with browser-optimized features:
+What is in the box: files, ripgrep, child processes and process management, SSH, tmux, Docker, git, SQLite, Postgres, Redis, a cross-process store, a markdown content database with keyword and semantic search, browser automation, Google Workspace, e-mail, Telnyx phone and SMS, Telegram, speech in and out, a scheduler, a secrets vault, local models through llama.cpp, and more.
+
+In the browser the same pattern works with browser features:
 
 ```js
 import container from 'https://esm.sh/luca/web'
 ```
 
-## The Assistant as Operator
+## Assistants
 
-Most agent frameworks give you a chat loop with tool calls bolted on. Luca gives you an agent that operates real infrastructure.
+An assistant is a folder: `CORE.md` for the prompt, `tools.ts` for its tools, `hooks.ts` for its lifecycle. It is a feature like any other, so it shares the container's state and events, and it gets its abilities from the same helpers your code uses.
 
-An assistant is a folder: `CORE.md` for the prompt, `tools.ts` for typed tools, `hooks.ts` for lifecycle. It is a feature like any other, so it shares the container's state and events. Compose its capabilities from the same helpers your code uses:
+It works with OpenAI-compatible APIs, local models, and coding agents such as Claude Code and Codex as the model behind it. Serve one assistant everywhere at once: as an MCP server for your team's coding agents, a WebSocket chat service, an HTTP route, a Telegram bot or a phone number.
 
-- **Stand up and manage servers** — spin up Express, add routes, react to incoming requests
-- **Listen across transports** — WebSocket messages, IPC signals, HTTP webhooks, file changes
-- **Spawn and manage processes** — locally, over SSH, in Docker, or on remote GPU instances
-- **Read your team's knowledge** — a folder of Markdown with frontmatter becomes a typed, queryable database (`contentDb`); semantic search finds the right runbook before it touches anything
-- **Watch and react to state** — every helper has observable state and events; the assistant can act on changes autonomously
-- **Run code in a sandboxed VM** — and, if you grant it, delegate patches to Claude Code or Codex, run the tests, and report back
-
-Then serve that one assistant to everyone at once: mount it as an MCP server for your team's coding agents, a WebSocket bridge for the dashboard, an HTTP route, a Telegram bot, or a phone number it provisions itself via Telnyx.
-
-```ts
-const mcp = container.server('mcp', { serverName: 'operator' })
-mcp.tool('ask', { schema, handler: ({ question }) => operator.ask(question) })
-await mcp.start()   // or: luca mcp --assistant operator
+```sh
+luca mcp --assistant operator
 ```
 
-That's an agent harness. Not a chatbot — an operator.
-
-## Build Your Own Binary
-
-Luca isn't just a tool you use — it's a tool that builds tools.
+## Ship your own binary
 
 ```sh
 luca bootstrap my-tool
 cd my-tool
-
 luca scaffold command analyze --description "Run analysis on input data"
-luca scaffold feature myCache --description "Custom caching layer"
-luca scaffold endpoint status --description "Health check endpoint"
-
+luca scaffold feature myCache --description "A caching layer"
+luca scaffold endpoint status --description "Health check"
 luca bundle my-tool
 ```
 
-The output is a self-contained executable. No node, no bun, no npm on the target machine. Your custom commands show up in `my-tool --help`. Your assistant ships inside.
+The result is one executable with your commands, features, endpoints and assistants inside. The target machine needs no node, bun or npm. Guide: [Shipping a binary](docs/tutorials/30-shipping-a-binary.md).
 
-## Run Scripts and Markdown
+## Run scripts and markdown
 
-`luca run` executes TypeScript, JavaScript, and Markdown files with the container in scope:
+`luca run` runs TypeScript, JavaScript and markdown files with the container in scope. In a markdown file, each `ts` block runs in order and the blocks share their variables:
 
 ````md
-# my-script.md
-
 ```ts
-const fs = container.feature('fs')
-const files = await fs.readdir('.')
+const files = await container.feature('fs').readdir('.')
 console.log(`Found ${files.length} files`)
-```
-
-```ts
-const yaml = container.feature('yaml')
-console.log(yaml.stringify({ files }))
 ```
 ````
 
 ```sh
-luca run my-script.md
+luca run notes.md
 ```
 
-Blocks share state. Use `--safe` to approve each block, `--console` to drop into a REPL afterward with the accumulated context.
+`--safe` asks before each block. `--console` opens a REPL afterwards with everything the blocks made.
 
-## Works With Your Coding Agent
+## Works with your coding agent
 
-Luca is designed to work alongside Claude Code, Codex, and other AI coding assistants:
-
-- `luca describe` gives the agent full API docs for any helper — signatures, options, events, state shape
-- `luca eval` lets it test container expressions before committing to code
-- `luca sandbox-mcp` exposes a REPL and doc browser as an MCP server
-
-The agent doesn't reverse-engineer the framework from source. It asks the framework directly, and the answer can't drift from the code because it's generated from the code.
+- `luca describe` gives the agent the full API of any helper: options, signatures, events, state and examples.
+- `luca eval` lets it try an expression before it writes code.
+- `luca sandbox-mcp` gives it a REPL and the docs as an MCP server.
+- `luca bootstrap` writes an `AGENTS.md` and a skill into the project, so the agent starts with the rules.
 
 ## FAQ
 
-**What if I need a library that isn't a container feature?**
-You're not locked out. Your project has a `package.json`; `bun add` the package and import it — the runtime resolves your project's `node_modules`, and `luca bundle` compiles the dependency into your binary. The convention is to wrap it in a custom feature (`luca scaffold feature`) so it gets the same introspection, docs, and assistant tools as everything else. The batteries-included surface is the default, not a wall.
+**What if I need a library that is not a container feature?**
+`bun add` it and import it. The runtime resolves your project's `node_modules`, and `luca bundle` compiles it into your binary. The convention is to wrap it in a feature (`luca scaffold feature`) so it gets the same docs and assistant tools as everything else.
 
-**Is "no supply chain exposure" really true?**
-The precise claim: the `luca` binary itself has no install step, so there is nothing to typosquat and no postinstall scripts run on your machine. You are still trusting Luca's curation of its compiled-in dependencies — that's a trade, not an elimination. What you get from the trade is one audited surface, one hash to verify, and one thing to patch instead of a thousand transitive packages.
+**Is the "no supply chain" claim really true?**
+The exact claim: the `luca` binary has no install step, so nothing gets typosquatted and no postinstall script runs on your machine. You still trust Luca's choice of compiled-in dependencies. That is a trade: one audited surface, one hash to check, one thing to patch.
 
-**Why not Mastra, LangGraph, or the Vercel AI SDK?**
-Those are agent libraries you add to an app. Luca is the app runtime with the agent inside it. The practical difference is introspection: in Luca the tool schemas, docs, and prompt guidance are generated from the same code that runs, so nothing is hand-maintained and nothing drifts. If you already have a stack and want a chat loop, use one of those. If you want an agent that operates the system it ships in, that's what Luca is for.
+**Why not Mastra, LangGraph or the Vercel AI SDK?**
+Those are agent libraries you add to an app. Luca is the app runtime, with the agent inside it. Its tool schemas, docs and prompt notes come from the code that runs, so nothing is kept by hand and nothing drifts.
 
-**Doesn't `bun build --compile` already give me a single binary?**
-It compiles your code. It doesn't give you the introspectable runtime, the self-describing helpers, the assistant harness, auto-discovered commands and endpoints, or `describe`/`eval`/`scaffold`. Luca uses Bun's compiler under the hood; the binary is the delivery mechanism, not the product.
+**Does `bun build --compile` not already give me a single binary?**
+It compiles your code. It does not give you the self-describing runtime, the helpers, the assistant harness, or `describe`, `eval` and `scaffold`. Luca uses Bun's compiler for delivery. The binary is how it ships, not what it is.
 
 ## Development
 
-Requires [Bun](https://bun.sh) (runtime and test runner).
+You need [Bun](https://bun.sh). It is the runtime and the test runner.
 
 ```sh
 git clone https://github.com/soederpop/luca.git
 cd luca
-bun install
+bun install                               # also builds generated files and sets the git hooks
 
-bun run src/cli/cli.ts describe features   # run the CLI from source
-bun test                                   # unit tests
-bun run test:integration                   # integration tests (may need API keys)
-bun run compile                            # full pipeline → dist/luca
+bun run src/cli/cli.ts describe features  # run the CLI from source
+bun test                                  # unit tests
+bun run test:integration                  # integration tests (some need API keys)
+bun run compile                           # build dist/luca
 ```
+
+### Checks
+
+| Command | What it checks |
+|---------|----------------|
+| `bun test` | Unit tests in `test/` |
+| `bun run typecheck` | TypeScript, with no emit |
+| `bun run src/cli/cli.ts doctest-jsdoc` | Runs every `@example` in the helpers' JSDoc in an empty folder |
+| `bun run src/cli/cli.ts test-examples` | Runs every runnable doc in `docs/examples/` |
+
+The pre-commit hook regenerates the feature barrels and runs the typecheck. CI runs the full test suite on every push to `main`.
+
+### Layout
 
 ```
 src/
-  cli/          CLI entry point and built-in commands
-  node/         NodeContainer and server-side features
-  web/          WebContainer and browser features
-  agi/          AGIContainer — AI assistant layer
-  schemas/      Shared Zod schemas
-  react/        React bindings
-test/              Unit tests
-test-integration/  Integration tests
+  cli/           CLI entry point and built-in commands
+  node/          NodeContainer and server-side features
+  web/           WebContainer and browser features
+  agi/           AGIContainer: assistants, conversations, model providers
+  clients/       Clients (rest, websocket, chatService, ...)
+  servers/       Servers (express, websocket, mcp, chatService, ...)
+  workbench/     The host that Luca Desktop talks to
+apps/desktop/    Luca Desktop (Swift)
+test/            Unit tests
 docs/
-  apis/         Generated API docs
-  examples/     Runnable examples (luca run docs/examples/grep)
-  tutorials/    Longer-form guides
+  tutorials/     Longer guides
+  examples/      Runnable examples that combine several helpers
+  bootstrap/     What `luca bootstrap` writes into a new project
 ```
+
+### Adding a feature
+
+1. Make `src/node/features/<name>.ts`, export the class, set `static override stability`, and register it with `Feature.register(this, '<name>')`.
+2. Write JSDoc for the class and every public method, with `@example` blocks. That text is the docs `luca describe` shows.
+3. Run `bun run build:feature-barrel` and commit the regenerated barrel.
+
+Files named `*.generated.ts` are build output. Do not edit them.
 
 ## License
 
