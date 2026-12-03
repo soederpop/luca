@@ -121,6 +121,8 @@ export async function tryManual(options: z.infer<typeof argsSchema>, context: Co
       `Housekeeping, before your final report: append a section \`## Step ${number}\` to \`LESSONS.md\` in the project root.`,
       'Three to eight lines: what you guessed wrong, which commands or APIs failed and why, and the one thing in the project instructions or skills that would have saved you the most time.',
       'If nothing went wrong, write "No trouble." Then give the report the task asks for.',
+      // Nobody answers a headless agent: a turn that ends on "waiting for the background job" ends the step with no report.
+      'Run every command in the foreground and wait for it to end, however long it takes. Do not end your turn before the RESULT line.',
     ].join(' ')
     await fs.writeFileAsync(promptFile, `${manualLib.stepPrompt(manual, number, '', answers)}\n\n${lessons}\n`)
 
