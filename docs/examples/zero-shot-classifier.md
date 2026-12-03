@@ -126,6 +126,14 @@ The same pattern inverts for moderation-style checks: a `hostile` option can *lo
 the argmax at 30% probability and still deserve a look — threshold on
 `probabilities.hostile`, not on `label`.
 
+A floor does not catch input that fits no option. The model must pick a letter,
+and a small model picks one with near-total certainty: a two-line unreadable scan
+filed among `invoices`, `contracts`, `meeting-notes` and `personal` gets
+`personal` at 1.000. When input can fit nothing, add the way out as an option,
+for example `{ label: 'none', description: 'Fits no option above: too short,
+unreadable, or about something else.' }`, and treat that label as "needs review".
+The same scan then gets `none` at 1.000, and the clear inputs keep their labels.
+
 ## Compose a second dimension: urgency
 
 Classifiers are cheap to instantiate — same server, same loaded model, different

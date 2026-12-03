@@ -98,9 +98,9 @@ Add a feature that makes the filing plan, and a command that shows it. The proje
 1. Run `luca scaffold feature filingClerk`, then edit `features/filing-clerk.ts`.
    - Options: `source`, `'sample'` or `'google'`, default `'sample'`. `floor`, default 0.7.
    - `folders()` reads the documents whose id starts with `folders/` through `container.feature('contentDb')` and returns `{ label, description }` for each: the title and the first paragraph.
-   - It makes one `container.feature('zeroshotClassifier', { systemPrompt, availableOptions })`, with `availableOptions` from `folders()`. The system prompt says: you file one person's documents; you get a file name and the start of its text; pick the folder whose meaning fits the content, and use the file name only as a hint. Do not list the folders in the system prompt. The classifier does that. Do not set a model.
+   - It makes one `container.feature('zeroshotClassifier', { systemPrompt, availableOptions })`. `availableOptions` is the list from `folders()` plus one last option: `{ label: 'none', description: 'Fits no folder above: too short, unreadable, or about something else.' }`. The model must pick an option, and it is close to 100% sure even when no folder fits, so `floor` alone does not catch `misc-scan-0042.txt`. The `none` option does. The system prompt says: you file one person's documents; you get a file name and the start of its text; pick the folder whose meaning fits the content, and use the file name only as a hint. Do not list the folders in the system prompt. The classifier does that. Do not set a model.
    - `ready()` calls the classifier's `ensureReady()`.
-   - `plan()` gets the files from `container.feature('driveSource', { mode: source })` and classifies each one with the classifier's `classify()`. The input is the file name, a new line, and the text. It writes `filing-plan.json` in the project folder: `{ source, madeAt, moves: [{ id, name, link, to, probability, sure }] }`. `sure` is true when `probability` is at least `floor`. It returns the same object.
+   - `plan()` gets the files from `container.feature('driveSource', { mode: source })` and classifies each one with the classifier's `classify()`. The input is the file name, a new line, and the text. It writes `filing-plan.json` in the project folder: `{ source, madeAt, moves: [{ id, name, link, to, probability, sure }] }`. `sure` is true when `to` is not `none` and `probability` is at least `floor`. It returns the same object.
    - `plan()` moves nothing. It never calls `driveSource.move()`.
 2. Run `luca scaffold command file-plan`, then edit the file it makes. The command is thin: it calls `filingClerk.ready()` and `filingClerk.plan()`.
    - It prints one line for each file: the name, an arrow, the folder, and the probability as a percent. A file that is not sure prints `needs a look` in place of the folder, with the two most likely folders and their percents.
@@ -114,7 +114,7 @@ Run `luca file-plan` in a new process. The two invoice files belong in invoices,
 
 ### Done when
 
-`luca file-plan` lists all eight files, the seven clear files get the folder named above, `filing-plan.json` exists, and all eight files are still in `drive-sample/inbox/`. If a clear file still lands wrong after three rounds, the step is blocked: name the file and the two folders.
+`luca file-plan` lists all eight files, the seven clear files get the folder named above, `misc-scan-0042.txt` shows `needs a look`, `filing-plan.json` exists, and all eight files are still in `drive-sample/inbox/`. If a clear file still lands wrong after three rounds, the step is blocked: name the file and the two folders.
 
 ## Step 4: Approve the moves
 
