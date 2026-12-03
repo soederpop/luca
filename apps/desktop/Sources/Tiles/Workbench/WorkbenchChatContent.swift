@@ -249,7 +249,7 @@ final class WorkbenchChatContent: WorkbenchContent {
             settings = frame.settings ?? WorkbenchChatSettings()
             routing = frame.routing
             modelText = frame.modelText
-            if let name = frame.title, !name.isEmpty { title = "\(assistant) · \(name)" }
+            if let name = frame.title, !name.isEmpty { title = "\(WorkbenchChat.shownName(assistant)) · \(name)" }
             return
         case "chat-computer-use":
             computerUse = frame.computerUse
@@ -320,7 +320,7 @@ final class WorkbenchChatContent: WorkbenchContent {
         routing = view.routing
         modelText = view.modelText
         computerUse = view.computerUse
-        title = "\(assistant) · \(view.title ?? "chat")"
+        title = "\(WorkbenchChat.shownName(assistant)) · \(view.title ?? "chat")"
         refreshLabel()
     }
 
@@ -386,7 +386,7 @@ final class WorkbenchChatContent: WorkbenchContent {
         guard opened != nil, conversationId != "new" else { Shell.shared.flash("Still opening the chat"); return false }
         guard !transcript.busy else { Shell.shared.flash("A reply is still coming. Ctrl-c stops it"); return false }
         transcript.begin(user: text)
-        if transcript.messages.isEmpty { title = "\(assistant) · \(text.split(separator: "\n").first.map(String.init) ?? text)" }
+        if transcript.messages.isEmpty { title = "\(WorkbenchChat.shownName(assistant)) · \(text.split(separator: "\n").first.map(String.init) ?? text)" }
         refreshLabel()
         let id = conversationId
         Task { [weak self] in

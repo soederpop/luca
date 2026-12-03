@@ -84,6 +84,7 @@ bindings:
   luca.models:          { key: "Space D", label: "this project's doc models", scope: leader }
   luca.contentbase:     { key: "Space m", label: "this project's contentbase: define models, query documents", scope: leader }
   luca.assistants:      { key: "Space c", label: "this project's assistants and past chats", scope: leader }
+  luca.recipes:         { key: "Space k", label: "recipes: things to build step by step, and walkthroughs", scope: leader }
   luca.chat:            { key: "Space n", label: "new chat with one of this project's assistants", scope: leader }
   luca.terminal:        { key: "Space t", label: "a terminal in this project's folder", scope: leader }
   luca.file:            { key: "Space f", label: "open a file of this project", scope: leader }
@@ -311,8 +312,9 @@ bindings:
   lucaAssistants.history: { key: "c", label: "this assistant's past conversations", scope: kind.luca-assistants }
   lucaAssistants.edit:  { key: "e", label: "edit this assistant (its CORE.md, tools.ts, hooks.ts, files)", scope: kind.luca-assistants }
   lucaAssistants.create: { key: "a", label: "add an assistant (luca scaffold assistant)", scope: kind.luca-assistants }
-  lucaAssistants.toggleHelp: { key: "H", label: "show or hide the help assistants (guides, manuals)", scope: kind.luca-assistants }
   lucaAssistants.restart: { key: "R", label: "restart the workbench host", scope: kind.luca-assistants }
+  lucaRecipes.new:      { key: "n", label: "start a new build of this recipe", scope: kind.luca-recipes }
+  lucaRecipes.restart:  { key: "R", label: "restart the workbench host", scope: kind.luca-recipes }
   lucaAssistant.edit:   { key: "i", label: "edit the file (rich or source)", scope: kind.luca-assistant }
   lucaAssistant.rich:   { key: "e", label: "rich view (markdown)", scope: kind.luca-assistant }
   lucaAssistant.source: { key: "E", label: "source view", scope: kind.luca-assistant }

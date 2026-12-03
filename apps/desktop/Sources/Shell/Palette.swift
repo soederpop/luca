@@ -259,6 +259,7 @@ final class PaletteModel: ObservableObject {
         ("doc models", "each model, its prefix and fields", "models"),
         ("contentbase", "define models (fields, sections, template) and query documents", "contentbase"),
         ("assistants", "its assistants and past conversations", "assistants"),
+        ("recipes", "things to build step by step, and walkthroughs", "recipes"),
         ("terminal", "a shell in the project folder", "terminal"),
     ]
 

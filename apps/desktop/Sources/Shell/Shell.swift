@@ -948,6 +948,7 @@ final class Shell: ObservableObject {
         case "luca.models": openProjectTool("models", prompt: "doc models of which project")
         case "luca.contentbase": openProjectTool("contentbase", prompt: "contentbase of which project")
         case "luca.assistants": openProjectTool("assistants", prompt: "assistants of which project")
+        case "luca.recipes": openProjectTool("recipes", prompt: "recipes in which project")
         case "luca.chat": withProject("new chat in which project") { WorkbenchChat.pickAssistant(project: $0) }
         case "luca.scaffold": withProject("scaffold a helper in which project") { [weak self] in self?.scaffold(in: $0) }
         case "projects.new": bootstrapProject()
@@ -1207,6 +1208,8 @@ final class Shell: ObservableObject {
                 let id = CanvasContent.slug(rest)
                 self?.openOrFocus(CanvasContent.address(project: project, id: id.isEmpty ? "canvas" : id))
             }
+        case "recipes", "recipe":
+            openProjectTool("recipes", prompt: "recipes in which project")
         case "guide", "tour":
             // A scripted chat the host runs with no model: the assistant is `guide:<id>`.
             withProject("the guide in which project") { [weak self] project in

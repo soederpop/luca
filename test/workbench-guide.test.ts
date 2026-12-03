@@ -533,14 +533,15 @@ describe('workbench guides', () => {
 
 	let conversationId = ''
 
-	it('lists guides as assistants with no model', async () => {
+	it('lists guides under recipes, not among the assistants', async () => {
 		const view = await (await api(wb).get('/assistants')).json()
-		const guide = view.assistants.find((a: any) => a.name === 'guide:tour')
-		expect(guide).toBeTruthy()
-		expect(guide.modelText).toBe('scripted · no model')
-		expect(guide.description).toBe('Two questions.')
-		expect(view.assistants.find((a: any) => a.name === 'guide:broken')).toBeUndefined()
+		expect(view.assistants.some((a: any) => String(a.name).startsWith('guide:'))).toBe(false)
 		expect(view.assistants.some((a: any) => a.name === 'helper')).toBe(true)
+		const recipes = await (await api(wb).get('/recipes')).json()
+		const guide = recipes.walkthroughs.find((g: any) => g.id === 'tour')
+		expect(guide).toMatchObject({ assistant: 'guide:tour', description: 'Two questions.' })
+		expect(recipes.walkthroughs.find((g: any) => g.id === 'broken')).toBeUndefined()
+		expect(recipes.errors.some((e: any) => /broken/.test(e.file))).toBe(true)
 	})
 
 	it('opens a guide and plays the start node with no model, as chat frames', async () => {

@@ -143,19 +143,54 @@ final class DocsAndChatTests: XCTestCase {
         XCTAssertEqual(of["assistant:writer"], "writer")
     }
 
-    func testHelpAssistantsHideUntilShown() throws {
+    func testRecipeAssistantsAreNeverListed() throws {
+        // An old host can still send a guide or a manual in the assistants list.
         let json = assistantsJSON
             .replacingOccurrences(of: "\"name\":\"writer\"", with: "\"name\":\"guide:onboarding\"")
-            .replacingOccurrences(of: "\"assistant\":\"helper\"", with: "\"assistant\":\"guide:onboarding\"")
+            .replacingOccurrences(of: "\"assistant\":\"helper\"", with: "\"assistant\":\"manual:todo-api\"")
         let reply = try JSONDecoder().decode(WorkbenchAssistants.self, from: Data(json.utf8))
-        let hidden = AssistantsContent.indexStacks(reply, project: "notes")
-        XCTAssertEqual(hidden[0].cards.map(\.title), ["helper"])
-        XCTAssertTrue(hidden[1].cards.isEmpty)
-        let shown = AssistantsContent.indexStacks(reply, project: "notes", showHelp: true)
-        XCTAssertEqual(shown[0].cards.map(\.title), ["helper", "guide:onboarding"])
-        XCTAssertEqual(shown[1].cards.count, 1)
-        XCTAssertTrue(AssistantsContent.isHelp("manual:todo-api"))
-        XCTAssertFalse(AssistantsContent.isHelp("lucaArchitect"))
+        let stacks = AssistantsContent.indexStacks(reply, project: "notes")
+        XCTAssertEqual(stacks[0].cards.map(\.title), ["helper"])
+        XCTAssertTrue(stacks[1].cards.isEmpty)
+        XCTAssertEqual(WorkbenchChat.shownName("manual:todo-api"), "recipe todo-api")
+        XCTAssertEqual(WorkbenchChat.shownName("guide:onboarding"), "walkthrough onboarding")
+        XCTAssertEqual(WorkbenchChat.shownName("lucaArchitect"), "lucaArchitect")
+    }
+
+    func testRecipesTile() throws {
+        let json = """
+        {"recipes":[
+          {"id":"todo-api","assistant":"manual:todo-api","title":"A to-do API","description":"Routes and a page.","steps":5,"pieces":6,"file":"/x/todo-api.md",
+           "started":[{"conversationId":"c2","title":"New conversation","messageCount":4,"updatedAt":"2026-12-02T10:00:00Z","updatedText":"today 10:00"},
+                      {"conversationId":"c1","title":"First try","messageCount":9,"updatedAt":"2026-12-01T10:00:00Z","updatedText":"yesterday"}]},
+          {"id":"tidy","assistant":"manual:tidy","title":"Tidy a folder","description":"","steps":1,"pieces":1,"file":"/x/tidy.md","started":[]}],
+         "walkthroughs":[{"id":"onboarding","assistant":"guide:onboarding","title":"Welcome tour","description":"Two tracks.","file":"/x/onboarding.yml","started":[]}],
+         "errors":[{"file":"/x/manuals/bad.md","error":"no steps"},{"file":"/x/manuals/worse.md","error":"no title"}]}
+        """
+        let reply = try JSONDecoder().decode(WorkbenchRecipes.self, from: Data(json.utf8))
+        let stacks = RecipesContent.indexStacks(reply, project: "notes")
+        XCTAssertEqual(stacks.map(\.id), ["recipes", "builds", "walkthroughs"])
+        let started = stacks[0].cards[0]
+        XCTAssertEqual(started.title, "A to-do API")
+        XCTAssertEqual(started.subtitle, "5 steps · 6 pieces")
+        XCTAssertEqual(started.badge, "started")
+        // Enter goes on with the newest build.
+        XCTAssertEqual(started.uri.id, "c2")
+        XCTAssertEqual(started.uri.option("assistant"), "manual:todo-api")
+        let fresh = stacks[0].cards[1]
+        XCTAssertEqual(fresh.subtitle, "1 step · 1 piece")
+        XCTAssertNil(fresh.badge)
+        XCTAssertEqual(fresh.uri.id, "new")
+        XCTAssertEqual(stacks[1].cards.map(\.uri.id), ["c2", "c1"])
+        XCTAssertEqual(stacks[1].cards[1].preview, "First try")
+        XCTAssertEqual(stacks[2].cards[0].title, "Welcome tour")
+        XCTAssertEqual(stacks[2].cards[0].uri.option("assistant"), "guide:onboarding")
+        // No card shows the assistant's name.
+        for card in stacks.flatMap(\.cards) {
+            XCTAssertFalse(([card.title, card.subtitle ?? "", card.preview ?? ""].joined()).contains("manual:"), card.id)
+        }
+        XCTAssertEqual(RecipesContent.assistantOf(reply)["build:todo-api|c1"], "manual:todo-api")
+        XCTAssertEqual(RecipesContent.problemNote(reply), "Could not read bad.md: no steps (and 1 more)")
     }
 
     private func frame(_ json: String) throws -> WorkbenchEvent {
@@ -340,6 +375,7 @@ final class DocsAndChatTests: XCTestCase {
             "luca-doc": ["lucaDoc.edit", "lucaDoc.rich", "lucaDoc.source", "lucaDoc.preview", "lucaDoc.fields", "lucaDoc.reload",
                          "lucaDoc.keepMine", "lucaDoc.takeTheirs", "lucaDoc.docs", "lucaDoc.chat", "lucaDoc.prompt", "lucaDoc.restart"],
             "luca-assistants": ["lucaAssistants.new", "lucaAssistants.history", "lucaAssistants.restart"],
+            "luca-recipes": ["lucaRecipes.new", "lucaRecipes.restart"],
             "luca-chat": ["lucaChat.input", "lucaChat.stop", "lucaChat.history", "lucaChat.new", "lucaChat.assistants",
                           "lucaChat.reload", "lucaChat.restart", "lucaChat.next", "lucaChat.prev", "lucaChat.details",
                           "lucaChat.copyMessage", "lucaChat.set.model", "lucaChat.set.thinking", "lucaChat.set.toolOutput", "lucaChat.toolHistory",
@@ -353,17 +389,19 @@ final class DocsAndChatTests: XCTestCase {
                 XCTAssertEqual(binding?.kind, kind, action)
             }
         }
-        for (action, spec) in [("luca.docs", "Space d"), ("luca.models", "Space D"), ("luca.assistants", "Space c"), ("luca.chat", "Space n")] {
+        for (action, spec) in [("luca.docs", "Space d"), ("luca.models", "Space D"), ("luca.assistants", "Space c"), ("luca.recipes", "Space k"), ("luca.chat", "Space n")] {
             XCTAssertEqual(map.binding(for: action)?.scope, .leader, action)
             XCTAssertEqual(map.binding(for: action)?.spec, spec, action)
         }
         XCTAssertTrue(Keymap.indexKinds.contains("luca-docs"))
         XCTAssertTrue(Keymap.indexKinds.contains("luca-assistants"))
+        XCTAssertTrue(Keymap.indexKinds.contains("luca-recipes"))
+        XCTAssertNil(map.binding(for: "lucaAssistants.toggleHelp"))
     }
 
     @MainActor func testTheKindsAreRegistered() {
         TileKinds.registerBuiltIns()
-        for (tool, id) in [("docs", nil), ("models", nil), ("doc", "notes/first"), ("assistants", nil), ("chat", "new")] as [(String, String?)] {
+        for (tool, id) in [("docs", nil), ("models", nil), ("doc", "notes/first"), ("assistants", nil), ("recipes", nil), ("chat", "new")] as [(String, String?)] {
             XCTAssertNotNil(TileKinds.kind(for: TileURI.luca(project: "notes", tool: tool, id: id)), tool)
         }
     }

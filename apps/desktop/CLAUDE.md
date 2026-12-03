@@ -545,9 +545,17 @@ path outside the receiving project (or the plugins folder, for a link).
 - **Assistants** `Space c`: an Assistants stack (model, tools, conversation
   count; `Enter` or `n` new chat, `c` past conversations in the palette) and
   Recent conversations (`Enter` reopens). It reloads on `chat-done`.
-  Help assistants (`guide:<id>`, `manual:<id>`) and their conversations are
-  hidden until `H` (`lucaAssistants.toggleHelp`) shows them; the choice is
-  app-wide, in the app's defaults (`AssistantsContent.isHelp`, pure).
+  Manuals and guides are not here: `GET /assistants` leaves out
+  `manual:<id>` and `guide:<id>` and their conversations
+  (`withoutRecipes` in `src/workbench/recipes.ts`).
+- **Recipes** `Space k` (`:recipes`): the person's word for a manual is a
+  recipe, and a guide is a walkthrough. Three stacks from `GET /recipes`:
+  Recipes (title, steps and pieces; `Enter` goes on with the newest build or
+  starts the first, `n` starts a new one), Builds you started, and
+  Walkthroughs. A recipe still runs on its assistant, but no card or chat
+  title shows that name (`WorkbenchChat.shownName`). A file that does not
+  parse is named in the notice line. Code and folders keep `manual` and
+  `guide`; only what a person reads says recipe.
 - **Enter on any card-stack index** (`index.open`): in an organized
   workspace the card opens in the index's own tile (`Shell.replace`: same
   slot, group and focus; the index closes); in a free one it opens a new
@@ -882,6 +890,7 @@ Registered in `TileKinds.registerBuiltIns()`. `*` marks a card-stack index
 | `luca-contentbase` | `luca://<project>/contentbase?model=<name>&pane=model\|query` (`Space m`, `e` in the models tile) | `Tiles/Workbench/ContentbaseContent.swift`, `ContentbaseViews.swift`, shapes in `Projects/WorkbenchContentbase.swift` |
 | `luca-doc` | `luca://<project>/doc/<id>?view=preview\|rich\|source` | `Tiles/Workbench/WorkbenchDocContent.swift` |
 | `luca-assistants`* | `luca://<project>/assistants` (`Space c`) | `Tiles/Workbench/AssistantsContent.swift` |
+| `luca-recipes`* | `luca://<project>/recipes` (`Space k`) | `Tiles/Workbench/RecipesContent.swift` |
 | `luca-chat` | `luca://<project>/chat/<conversationId>?assistant=<name>` (`Space n`) | `Tiles/Workbench/WorkbenchChatContent.swift` |
 | `luca-assistant` | `luca://<project>/assistant/<name>?file=<path>&view=preview\|rich\|source` (`e` in the assistants tile, `:edit-assistant [name]`) | `Tiles/Workbench/AssistantEditorContent.swift` |
 | `luca-terminal` | `luca://<project>/terminal` (`Space t`, `:terminal`) | `Tiles/Terminal/TerminalContent.swift` |
@@ -1112,8 +1121,8 @@ A scripted chat with no model (`src/workbench/guide.ts`, tests in
   `<project>/guides`, `~/.luca/guides`, `~/.luca/assistants/*/guides` and
   `<project>/assistants/*/guides` (plus `LUCA_WORKBENCH_GUIDES`) on every
   open and send, so an edit shows on the next message.
-- To the app it is the assistant `guide:<id>`: `GET /assistants` lists it
-  ("scripted · no model"), `POST /chat/open|send|stop|retry|clear|rename|delete`
+- To the app it is the assistant `guide:<id>`: `GET /recipes` lists it
+  under `walkthroughs` (not `GET /assistants`), `POST /chat/open|send|stop|retry|clear|rename|delete`
   and `GET /chat/export` work, the reply streams as the usual `chat-*`
   frames. Settings, models and extensions answer `ok: false`. The chat tile
   needs nothing new.
@@ -1198,8 +1207,9 @@ first one is `assistants/lucaArchitect/manuals/todo-api.md`.
 - **To the app it is the assistant `manual:<id>`**, a factory registered on
   `assistantsManager`. So `:chat manual:<id>`, the picker, and
   `luca://<project>/chat/new?assistant=manual:<id>` open it, and the chat
-  tile needs nothing new. `GET /assistants` lists it with a description
-  (`manuals.decorate`). No Swift code knows about manuals.
+  tile needs nothing new. `GET /recipes` lists it (title, steps, pieces,
+  the builds started); `GET /assistants` does not. The recipes tile is the
+  one place Swift knows about manuals.
 - **The follower does not build.** Its only tools are `manualStatus`,
   `buildStep`, `goToStep` and `turnToPage` (`ChatSessions.sessionTools`; a
   coding agent gets them over `/mcp/chat/<token>`). The booklet with the
@@ -1234,9 +1244,10 @@ first one is `assistants/lucaArchitect/manuals/todo-api.md`.
 - **The build button** is `emit('manual', {build: true})`; `manuals` emits
   `buildRequested` and the host sends its `text` to the chat as the
   person's message. Drawn with `keep: false`, redrawn on `pageReady`.
-- Routes: `GET /manuals` (`manuals`, `errors`, `folders`),
+- Routes: `GET /recipes` (`recipes`, `walkthroughs`, `errors`: what the
+  recipes tile reads), `GET /manuals` (`manuals`, `errors`, `folders`),
   `GET /manuals/<id>?conversationId=` (the manual, and `place`).
-- Not built: a manuals tile or `:manual` verb, a theme switch on an open
+- Not built: a theme switch on an open
   booklet (reload it with `r`), and undo of a built step's files.
 
 ## Zoom

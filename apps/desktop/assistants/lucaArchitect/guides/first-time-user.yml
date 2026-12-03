@@ -84,16 +84,15 @@ nodes:
       body: |
         A recipe starts from pieces Luca already has and puts them together, one step at a time.
 
-        - **A full-stack slice**: a database, an API and a page that talk to each other.
-        - **A job queue** on SQLite that survives a restart.
-        - **A data pipeline**: read files, search them, store what you find.
-        - **Search by meaning** over your own documents.
-        - **An assistant that runs your processes** and reports back.
+        - **Ask your documents**: an assistant that answers from a folder of your files and names its source.
+        - **Watch a web page** and get told when it changes.
+        - **A nightly job** that runs on a schedule and keeps a log.
+        - **Download and sort**: fetch files and put each one in the right folder.
 
-        With your AI set up, lucaArchitect builds any of them with you.
+        Each recipe is a booklet. You read a step, press build, and lucaArchitect builds that step with you.
     actions:
       - label: Open the recipes
-        open: page/https://github.com/soederpop/luca/tree/main/docs/examples
+        open: recipes
       - label: Build one with lucaArchitect
         open: chat/new?assistant=lucaArchitect
     ask:

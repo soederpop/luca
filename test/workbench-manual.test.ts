@@ -549,18 +549,19 @@ describe('workbench manuals', () => {
 	beforeAll(async () => { wb = await start(hostProject()) }, 90_000)
 	afterAll(() => { try { wb?.proc.kill() } catch {} })
 
-	it('lists manuals, and each as an assistant', async () => {
+	it('lists manuals, and each as a recipe', async () => {
 		const view = await (await api(wb).get('/manuals')).json()
 		expect(view.manuals.find((m: any) => m.id === 'tiny')).toMatchObject({ assistant: 'manual:tiny', title: 'A tiny manual', steps: 2 })
 		const one = await (await api(wb).get('/manuals/tiny?conversationId=c0')).json()
 		expect(one.manual.steps.length).toBe(2)
 		expect(one.place).toMatchObject({ ok: true, current: { number: 1 } })
 		expect((await api(wb).get('/manuals/none')).status).toBe(404)
+		// A manual runs on an assistant, but the assistants list does not show it: recipes do.
 		const assistants = (await (await api(wb).get('/assistants')).json()).assistants
-		const row = assistants.find((a: any) => a.name === 'manual:tiny')
-		expect(row.description).toContain('Instruction manual: A tiny manual')
-		expect(row.error).toBeNull()
+		expect(assistants.some((a: any) => String(a.name).startsWith('manual:'))).toBe(false)
 		expect(assistants.some((a: any) => a.name === 'helper')).toBe(true)
+		const recipes = await (await api(wb).get('/recipes')).json()
+		expect(recipes.recipes.find((r: any) => r.id === 'tiny')).toMatchObject({ assistant: 'manual:tiny', title: 'A tiny manual', steps: 2, started: [] })
 	})
 
 	it('opens a manual as a chat with its booklet on a canvas, and the build button is a message', async () => {

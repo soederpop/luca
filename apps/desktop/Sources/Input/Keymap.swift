@@ -82,7 +82,7 @@ struct Keymap: Equatable {
     }
 
     /// Kinds that are card-stack indexes and so take the `index` keys.
-    static let indexKinds: Set<String> = ["luca-registry", "luca-docs", "luca-assistants", "luca-tool"]
+    static let indexKinds: Set<String> = ["luca-registry", "luca-docs", "luca-assistants", "luca-recipes", "luca-tool"]
 
     /// The keys a tile of this kind adds in Normal mode: its own, then the
     /// shared index keys. Its own win a clash.

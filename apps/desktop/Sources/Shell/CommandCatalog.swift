@@ -49,6 +49,7 @@ enum CommandCatalog {
         CommandVerb(name: "terminal", aliases: ["term"], summary: "a shell in the project folder"),
         CommandVerb(name: "setup", summary: "luca setup in a terminal"),
         CommandVerb(name: "portfolio", summary: "chat with lucaPortfolio about all your projects"),
+        CommandVerb(name: "recipes", aliases: ["recipe"], summary: "things to build step by step, and walkthroughs"),
         CommandVerb(name: "guide", aliases: ["tour"], args: "[id]", summary: "a scripted guide"),
         CommandVerb(name: "first-time-user", aliases: ["welcome"], summary: "the welcome: set up your AI, the docs, recipes"),
         CommandVerb(name: "open", aliases: ["o"], args: "<luca:// or app:// address>", summary: "open any tile by address"),

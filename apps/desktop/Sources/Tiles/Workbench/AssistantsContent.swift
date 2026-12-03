@@ -10,9 +10,8 @@ import Combine
 /// conversations in the palette, `e` its editor, `a` scaffolds a new
 /// assistant. Each assistant has its own color.
 ///
-/// Help assistants (scripted guides `guide:<id>` and manuals `manual:<id>`)
-/// and their conversations stay hidden until `H` shows them. The choice is
-/// app-wide, kept in the app's defaults.
+/// Recipes and walkthroughs run on assistants (`manual:<id>`, `guide:<id>`)
+/// but the host leaves them out of this list: they have the recipes tile.
 @MainActor
 final class AssistantsContent: IndexContent {
     static let kind = TileKind(id: "luca-assistants", label: "Assistants", glyph: "person.2") { uri, _ in
@@ -26,12 +25,6 @@ final class AssistantsContent: IndexContent {
     /// Card id to the assistant it is or belongs to.
     private(set) var assistantOf: [String: String] = [:]
 
-    static let prefs = UserDefaults.standard
-    static let showHelpKey = "lucaDesktop.assistants.showHelp"
-    private var showHelp: Bool { Self.prefs.bool(forKey: Self.showHelpKey) }
-    /// How many help assistants the last load hid, for the empty note.
-    private var hiddenHelp = 0
-
     init(uri: TileURI) {
         projectId = uri.authority
         super.init(kindId: Self.kind.id, uri: uri, owner: ProjectHub.ownerId(uri.authority),
@@ -39,9 +32,7 @@ final class AssistantsContent: IndexContent {
         stateLabel = HostStatus.starting.label
     }
 
-    override var emptyNote: String {
-        hiddenHelp > 0 ? "No assistants. H shows the \(hiddenHelp) help assistant\(hiddenHelp == 1 ? "" : "s") (guides, manuals)." : "No assistants."
-    }
+    override var emptyNote: String { "No assistants." }
 
     override func start() {
         hostWatch = WorkbenchHostWatch.watch(projectId) { [weak self] status, client in
@@ -74,9 +65,7 @@ final class AssistantsContent: IndexContent {
         let reply = try await host.assistants()
         notice = reply.notice
         assistantOf = Self.assistantOf(reply)
-        let show = showHelp
-        hiddenHelp = show ? 0 : reply.assistants.filter { Self.isHelp($0.name) }.count
-        return Self.indexStacks(reply, project: projectId, showHelp: show)
+        return Self.indexStacks(reply, project: projectId)
     }
 
     private var focusedAssistant: String? { state.focusedCard.flatMap { assistantOf[$0.id] } }
@@ -91,15 +80,9 @@ final class AssistantsContent: IndexContent {
             WorkbenchChat.pickConversation(project: projectId, assistant: name)
         case "lucaAssistants.edit":
             guard let name = focusedAssistant else { Shell.shared.flash("No assistant in focus"); return true }
-            guard !name.hasPrefix("guide:") else { Shell.shared.flash("A guide is a YAML file under guides/; open it with the file tile"); return true }
             _ = Shell.shared.open(AssistantEditorContent.address(project: projectId, assistant: name), near: tileId)
         case "lucaAssistants.create":
             Shell.shared.scaffold(in: projectId, type: "assistant")
-        case "lucaAssistants.toggleHelp":
-            let show = !showHelp
-            Self.prefs.set(show, forKey: Self.showHelpKey)
-            Shell.shared.flash(show ? "Help assistants shown (guides, manuals)" : "Help assistants hidden. H shows them")
-            reload(quiet: true)
         case "lucaAssistants.restart":
             ProjectHub.shared.restart(projectId)
         default:
@@ -115,17 +98,17 @@ final class AssistantsContent: IndexContent {
         return out
     }
 
-    /// A scripted guide or a manual: help, not one of the project's own assistants.
-    nonisolated static func isHelp(_ name: String) -> Bool {
+    /// The assistant behind a recipe or a walkthrough. An old host can still
+    /// send one: it is never listed here.
+    nonisolated static func isRecipe(_ name: String) -> Bool {
         name.hasPrefix("guide:") || name.hasPrefix("manual:")
     }
 
     /// Assistants, then recent conversations. A card wears its assistant's
-    /// color. Help assistants and their conversations show only with
-    /// `showHelp`. Pure, so it is tested.
-    nonisolated static func indexStacks(_ reply: WorkbenchAssistants, project: String, showHelp: Bool = false) -> [IndexStack] {
+    /// color. Pure, so it is tested.
+    nonisolated static func indexStacks(_ reply: WorkbenchAssistants, project: String) -> [IndexStack] {
         let slots = Dictionary(reply.assistants.map { ($0.name, $0.slot) }, uniquingKeysWith: { a, _ in a })
-        let assistants = reply.assistants.filter { showHelp || !isHelp($0.name) }.map { a in
+        let assistants = reply.assistants.filter { !isRecipe($0.name) }.map { a in
             var lines: [String] = []
             if !a.description.isEmpty { lines.append(a.description) }
             if !a.tools.isEmpty { lines.append("Tools: " + a.tools.joined(separator: ", ")) }
@@ -141,7 +124,7 @@ final class AssistantsContent: IndexContent {
             card.subtitleIsCode = true
             return card
         }
-        let recent = reply.recent.filter { showHelp || !isHelp($0.assistant) }.map { c in
+        let recent = reply.recent.filter { !isRecipe($0.assistant) }.map { c in
             var card = IndexCard(id: "conversation:" + c.id, title: c.title, subtitle: "\(c.assistant) · \(c.updatedText)",
                                  preview: nil, badge: "\(c.messageCount) msgs",
                                  uri: WorkbenchChat.address(project: project, assistant: c.assistant, conversationId: c.conversationId))
@@ -158,6 +141,15 @@ final class AssistantsContent: IndexContent {
 /// Addresses and pickers for workbench chats.
 @MainActor
 enum WorkbenchChat {
+    /// What a chat calls who it is with. A recipe or a walkthrough runs on an
+    /// assistant named `manual:<id>` or `guide:<id>`: a person sees the kind
+    /// of thing it is, not that name.
+    nonisolated static func shownName(_ assistant: String) -> String {
+        if assistant.hasPrefix("manual:") { return "recipe " + assistant.dropFirst("manual:".count) }
+        if assistant.hasPrefix("guide:") { return "walkthrough " + assistant.dropFirst("guide:".count) }
+        return assistant
+    }
+
     nonisolated static func address(project: String, assistant: String, conversationId: String) -> TileURI {
         TileURI.luca(project: project, tool: "chat", id: conversationId, options: [.init(name: "assistant", value: assistant)])
     }

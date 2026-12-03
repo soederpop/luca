@@ -126,6 +126,7 @@ enum TileKinds {
         register(ContentbaseContent.kind)
         register(WorkbenchDocContent.kind)
         register(AssistantsContent.kind)
+        register(RecipesContent.kind)
         register(AssistantEditorContent.kind)
         register(WorkbenchChatContent.kind)
         register(TerminalContent.kind)

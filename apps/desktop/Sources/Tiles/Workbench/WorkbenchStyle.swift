@@ -73,6 +73,7 @@ enum WorkbenchStyle {
         case "commands", "command": key = "commands"
         case "endpoints", "endpoint", "request", "tools", "tool": key = "endpoints"
         case "assistants", "assistant", "chat": key = "assistants"
+        case "recipes", "recipe": key = "recipes"
         case "selectors", "selector": key = "selectors"
         case "docs", "doc", "models", "contentbase": key = "docs"
         case "plugins", "plugin": return Theme.palette.syntax.type.color
@@ -95,6 +96,8 @@ enum WorkbenchStyle {
         let wants: [(String, KitColor?)] = [
             ("features", s.function), ("clients", s.property), ("servers", s.type), ("commands", s.string),
             ("endpoints", s.keyword), ("assistants", hue(3)), ("selectors", s.number), ("docs", hue(7)),
+            // Last, so the kinds above keep the colors they had.
+            ("recipes", hue(5)),
         ]
         let spare = [s.function, s.property, s.type, s.string, s.keyword, s.number, p.info, p.warn, p.bad, p.good]
             + hues
@@ -120,6 +123,7 @@ enum WorkbenchStyle {
         case "commands", "command": return "terminal"
         case "endpoints", "endpoint": return "point.3.connected.trianglepath.dotted"
         case "assistants", "assistant": return "person.2"
+        case "recipes", "recipe": return "book"
         case "selectors", "selector": return "scope"
         case "docs", "doc": return "doc.text"
         case "contentbase": return "tablecells"

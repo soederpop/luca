@@ -31,6 +31,7 @@ import { fileView, saveFile, listFiles } from './files.js'
 import { ToolIndex, plainParams } from './tools.js'
 import { CanvasHost } from './canvas.js'
 import { Guides } from './guide.js'
+import { recipesView, withoutRecipes } from './recipes.js'
 // A side-effect import too: the module registers the `manuals` and `manualSession` features.
 import './manual.js'
 import type { Manuals } from './manual.js'
@@ -529,7 +530,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 			}
 			if (!abs!.startsWith(cwd + '/')) return sendJson(res, 400, { error: 'the file is outside the project' })
 			let list: any[] = []
-			try { list = (await chats.assistantsView()).assistants ?? [] } catch {}
+			try { list = withoutRecipes(await chats.assistantsView()).assistants ?? [] } catch {}
 			return sendJson(res, 200, { file: abs!.slice(cwd.length + 1), ...(await ai.promptTargets(list)) })
 		}
 
@@ -704,11 +705,20 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 		}
 
 		// --- Assistants and chat ---
+		// Manuals and guides run on assistants, but they are not in this list: they have `/recipes`.
 		if (method === 'GET' && path === '/assistants') {
+			return sendJson(res, 200, withoutRecipes(await chats.assistantsView()))
+		}
+		// Recipes: the manuals and the scripted guides, each with the builds a person started.
+		if (method === 'GET' && path === '/recipes') {
 			await manuals.refresh().catch(() => {})
-			const view = await chats.assistantsView()
-			manuals.decorate(view.assistants)
-			return sendJson(res, 200, view)
+			const scanned = guides.scan()
+			const guideRows = [...scanned.guides.values()].map((g) => ({ id: g.id, title: g.title, description: g.description, file: g.file }))
+			const manualRows = manuals.list()
+			const conversations: Record<string, any[]> = {}
+			// A guide's conversations are not in the history the manager lists, so only manuals have starts.
+			for (const m of manualRows) conversations[m.assistant] = await chats.conversations(m.assistant, 20).catch(() => [])
+			return sendJson(res, 200, recipesView({ manuals: manualRows, guides: guideRows, conversations, errors: [...manuals.errors, ...scanned.errors] }))
 		}
 		// The manuals, and where each conversation's build is.
 		if (method === 'GET' && path === '/manuals') {
