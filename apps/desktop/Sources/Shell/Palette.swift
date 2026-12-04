@@ -230,7 +230,7 @@ final class PaletteModel: ObservableObject {
         let map = shell.keymap.map
         let actions = map.bindings.filter { $0.isBound && !$0.action.hasPrefix("resize.") && !$0.action.hasPrefix("workspace.send.") }
             .map { (id: $0.action, label: $0.label, keys: Optional($0.display(modSymbol: map.modSymbol))) }
-        suggestions = CommandCatalog.suggestions(line: query, kind: shell.focusedTile?.content.kindId, actions: actions,
+        suggestions = CommandCatalog.suggestions(line: query, kind: shell.focusedTile?.content.keyKind, actions: actions,
                                                  arguments: liveArguments())
         items = suggestions.enumerated().map { index, s in
             PaletteItem(id: "line:\(index):\(s.line)", group: .verb, title: s.title, detail: s.detail, keys: s.keys) {}
@@ -411,7 +411,7 @@ final class PaletteModel: ObservableObject {
         if mode == .command {
             var line = query
             let (verb, _, hasSpace) = CommandCatalog.split(line)
-            let known = CommandCatalog.verb(verb, kind: Shell.shared.focusedTile?.content.kindId) != nil
+            let known = CommandCatalog.verb(verb, kind: Shell.shared.focusedTile?.content.keyKind) != nil
                 || Shell.shared.keymap.map.binding(for: verb) != nil
             // A bare word that is no verb yet: take the row in focus.
             if !hasSpace, !known, !verb.isEmpty, suggestions.indices.contains(selected) {

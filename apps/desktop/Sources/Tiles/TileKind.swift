@@ -32,6 +32,11 @@ class TileContent: ObservableObject {
 
     func makeBody() -> AnyView { AnyView(EmptyView()) }
 
+    /// The key scopes the tile answers to now, most specific first, joined
+    /// with `+` (`luca-chat+luca-doc`). The kind's own by default. A doc
+    /// tile showing its chat tab answers to the chat's keys first.
+    var keyKind: String { kindId }
+
     /// Run a key action for this kind (`lucaChat.stop`). False if not ours.
     func perform(_ action: String) -> Bool { false }
 

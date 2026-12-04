@@ -161,6 +161,9 @@ final class WorkbenchChatContent: WorkbenchContent {
     @Published var showToolHistory = false
     private var frameWatch: AnyCancellable?
     private var openTask: Task<Void, Never>?
+    /// Set when the chat lives inside another tile (a doc tile's chat tab):
+    /// a delete calls it instead of closing the tile, which is not the chat's.
+    var onDeleted: (() -> Void)?
     /// This chat's voice link, while voice is on (`, v`).
     @Published private(set) var voice: VoiceSocket?
 
@@ -259,7 +262,7 @@ final class WorkbenchChatContent: WorkbenchContent {
             return
         case "chat-deleted":
             Shell.shared.flash("Deleted the chat")
-            Shell.shared.close(tileId)
+            if let onDeleted { onDeleted() } else { Shell.shared.close(tileId) }
             return
         default:
             break

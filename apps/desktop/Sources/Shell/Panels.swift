@@ -316,7 +316,7 @@ struct KeysPanelView: View {
                 }
                 out.append(Section(title: "This tool's actions", rows: rows, color: Theme.kindColor("luca-tool")))
             }
-            if let kind = shell.focusedTile?.content.kindId {
+            for kind in (shell.focusedTile?.content.keyKind ?? "").split(separator: "+").map(String.init) {
                 let rows = map.kindBindings(kind)
                 if !rows.isEmpty { out.append(Section(title: "\(TileKinds.kind(kind)?.label ?? kind) tile", rows: rows, color: Theme.kindColor(kind))) }
             }

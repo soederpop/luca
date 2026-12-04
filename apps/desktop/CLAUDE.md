@@ -568,11 +568,17 @@ path outside the receiving project (or the plugins folder, for a link).
   workspace the card opens in the index's own tile (`Shell.replace`: same
   slot, group and focus; the index closes); in a free one it opens a new
   tile. `Shift-Enter` (`index.openOther`) does the other one.
-- **Doc → chat**: `c` in a doc tile picks an assistant (the last one picked
-  first, kept in the app's defaults, so `Enter` takes it again) and opens a
-  chat beside the tile with the document as its first message
-  (`chatOpener`, whole up to 24 000 characters), through the chat address's
-  `?say=<text>`, which the chat tile sends once it is open and then drops.
+- **Doc → chat**: the doc tile's fourth tab, `chat` (`?view=chat`). The
+  first `c` picks an assistant (the last one picked first, kept in the
+  app's defaults, so `Enter` takes it again) and starts a chat inside the
+  tile with the document as its first message (`chatOpener`, whole up to
+  24 000 characters, through the chat address's `?say=<text>`). The tile
+  holds the `WorkbenchChatContent` as a child and keeps its id in its own
+  address (`?chat=<id>&chatAssistant=<name>`), so a restart reopens it.
+  `c` again toggles between the chat and the doc view; `n` on the chat tab
+  starts a new one in place; `, D` drops back to the doc. On the chat tab
+  the tile's `keyKind` is `luca-chat+luca-doc`: chat keys win a clash
+  (`i`, `r`, `u`), the doc's tab keys still work.
 - **Companion tiles.** `Shell.open(uri, near:, group: true)` is how a tile
   opens something that belongs to it (lucaExpert about an assistant or a
   helper, a chat's tech support, a helper's console). In a free workspace
@@ -896,7 +902,7 @@ Registered in `TileKinds.registerBuiltIns()`. `*` marks a card-stack index
 | `luca-docs`* | `luca://<project>/docs?model=<name>` (`Space d`) | `Tiles/Workbench/DocsContent.swift` |
 | `luca-models` | `luca://<project>/models` (`Space D`) | `Tiles/Workbench/DocsContent.swift` |
 | `luca-contentbase` | `luca://<project>/contentbase?model=<name>&pane=model\|query` (`Space m`, `e` in the models tile) | `Tiles/Workbench/ContentbaseContent.swift`, `ContentbaseViews.swift`, shapes in `Projects/WorkbenchContentbase.swift` |
-| `luca-doc` | `luca://<project>/doc/<id>?view=preview\|rich\|source` | `Tiles/Workbench/WorkbenchDocContent.swift` |
+| `luca-doc` | `luca://<project>/doc/<id>?view=preview\|rich\|source\|chat` | `Tiles/Workbench/WorkbenchDocContent.swift` |
 | `luca-assistants`* | `luca://<project>/assistants` (`Space c`) | `Tiles/Workbench/AssistantsContent.swift` |
 | `luca-recipes`* | `luca://<project>/recipes` (`Space k`) | `Tiles/Workbench/RecipesContent.swift` |
 | `luca-chat` | `luca://<project>/chat/<conversationId>?assistant=<name>` (`Space n`) | `Tiles/Workbench/WorkbenchChatContent.swift` |

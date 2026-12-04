@@ -303,7 +303,7 @@ bindings:
   lucaDoc.reload:       { key: "r", label: "reload from disk", scope: kind.luca-doc }
   lucaDoc.keepMine:     { key: "d p", label: "conflict: keep mine", scope: kind.luca-doc }
   lucaDoc.takeTheirs:   { key: "d o", label: "conflict: take the file on disk", scope: kind.luca-doc }
-  lucaDoc.chat:         { key: "c", label: "chat with an assistant about this document (last pick first)", scope: kind.luca-doc }
+  lucaDoc.chat:         { key: "c", label: "chat tab: chat about this document here (last assistant first); again goes back", scope: kind.luca-doc }
   lucaDoc.prompt:       { key: "p", label: "run it with luca prompt (pick who)", scope: kind.luca-doc }
   lucaDoc.promptDry:    { key: "D", label: "show the prompt it becomes (dry run)", scope: kind.luca-doc }
   lucaDoc.docs:         { key: "u", label: "the docs index", scope: kind.luca-doc }

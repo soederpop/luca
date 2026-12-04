@@ -87,14 +87,17 @@ final class WorkbenchDocBuffer: ObservableObject, SourceEditorText {
     func editorSetText(_ text: String) { setRaw(text) }
 }
 
-/// `luca://<project>/doc/<id>?view=preview|rich|source`: one document of
+/// `luca://<project>/doc/<id>?view=preview|rich|source|chat`: one document of
 /// the project's collection, read and saved through the host
 /// (`GET /docs/item`, `POST /docs/save`). The frontmatter shows as fields
 /// in the model's order and colors; edit it in source. A save writes the
 /// whole file as typed, so it stays byte-exact outside the edit.
 ///
-/// `e` rich, `E` source, `P` preview, `i` edit, `Cmd-s` or `:w` saves,
-/// `:replace <old> => <new>` edits from the command line.
+/// `e` rich, `E` source, `P` preview, `c` chat, `i` edit, `Cmd-s` or `:w`
+/// saves, `:replace <old> => <new>` edits from the command line.
+///
+/// The chat tab holds one chat about the document, inside this tile
+/// (`?chat=<conversationId>&chatAssistant=<name>`, so a restart reopens it).
 @MainActor
 final class WorkbenchDocContent: WorkbenchContent {
     static let kind = TileKind(id: "luca-doc", label: "Doc", glyph: "doc.richtext") { uri, _ in
@@ -109,6 +112,11 @@ final class WorkbenchDocContent: WorkbenchContent {
     @Published private(set) var saving = false
     @Published var richFocused = false
     @Published var showFields = true
+    /// The chat tab's chat, once `c` made one. It lives inside this tile.
+    @Published private(set) var chat: WorkbenchChatContent?
+    /// The chat tab is in front. `view` keeps the doc view it goes back to.
+    @Published private(set) var showingChat: Bool
+    private var chatWatch: AnyCancellable?
     private var loadTask: Task<Void, Never>?
     private var bufferWatch: AnyCancellable?
     private lazy var sourceEditor: SourceEditorController = makeSourceEditor()
@@ -118,6 +126,7 @@ final class WorkbenchDocContent: WorkbenchContent {
         let path = uri.id ?? ""
         docId = path.hasSuffix(".md") ? String(path.dropLast(3)) : path
         view = DocEditorView(rawValue: uri.option("view") ?? "") ?? .preview
+        showingChat = uri.option("view") == "chat"
         super.init(kindId: Self.kind.id, uri: uri, title: (docId as NSString).lastPathComponent)
         bufferWatch = buffer.objectWillChange
             .receive(on: DispatchQueue.main)
@@ -131,11 +140,39 @@ final class WorkbenchDocContent: WorkbenchContent {
     /// The most of a document that goes into the first message.
     nonisolated static let chatTextLimit = 24_000
 
-    /// `c`: a chat with an assistant about this document. The palette lists
-    /// the project's assistants with the last one picked first, so `Enter`
-    /// takes it again; the chat opens beside the tile with the document as
-    /// its first message (`?say=`).
+    override func start() {
+        super.start()
+        if let id = uri.option("chat"), let assistant = uri.option("chatAssistant"), !id.isEmpty, !assistant.isEmpty {
+            attachChat(WorkbenchChat.address(project: projectId, assistant: assistant, conversationId: id))
+        } else {
+            showingChat = false
+        }
+    }
+
+    /// `c`: the chat tab. The first time it starts a chat (`startChat`);
+    /// after that it goes to the chat, and from the chat back to the doc.
     func chatAbout() {
+        guard chat != nil else { return startChat() }
+        if showingChat { show(view) } else { showChat() }
+    }
+
+    /// The chat tab's button: the chat, or a new one when there is none.
+    func openChatTab() {
+        if chat != nil { showChat() } else { startChat() }
+    }
+
+    func showChat() {
+        guard chat != nil else { return }
+        showingChat = true
+        uri = uri.with(option: "view", "chat")
+        refreshLabel()
+    }
+
+    /// A new chat about this document in the chat tab, in place of any
+    /// before it. The palette lists the project's assistants with the last
+    /// one picked first, so `Enter` takes it again; the document is the
+    /// chat's first message (`?say=`).
+    func startChat() {
         guard let host else { return Shell.shared.flash("The workbench host is not running") }
         guard let doc, buffer.isLoaded else { return Shell.shared.flash("Still loading the document") }
         let last = UserDefaults.standard.string(forKey: Self.chatAssistantKey)
@@ -143,8 +180,8 @@ final class WorkbenchDocContent: WorkbenchContent {
         let open: (String) -> Void = { [weak self] assistant in
             guard let self else { return }
             UserDefaults.standard.set(assistant, forKey: Self.chatAssistantKey)
-            let uri = WorkbenchChat.newChat(project: self.projectId, assistant: assistant).with(option: "say", say)
-            Shell.shared.open(uri, near: self.tileId)
+            self.attachChat(WorkbenchChat.newChat(project: self.projectId, assistant: assistant).with(option: "say", say))
+            self.showChat()
         }
         Task { @MainActor [weak self] in
             do {
@@ -162,6 +199,32 @@ final class WorkbenchDocContent: WorkbenchContent {
                 Shell.shared.flash(ErrorText.message(error))
             }
         }
+    }
+
+    private func attachChat(_ address: TileURI) {
+        chat?.stop()
+        let child = WorkbenchChatContent(uri: address)
+        child.tileId = tileId
+        child.onDeleted = { [weak self] in self?.dropChat() }
+        // The chat names its conversation once the host opens it: keep that
+        // id in this tile's address, so a restart reopens the same chat.
+        chatWatch = child.$uri.sink { [weak self] next in
+            guard let self, let id = next.id, id != "new" else { return }
+            self.uri = self.uri.with(option: "chat", id).with(option: "chatAssistant", next.option("assistant"))
+            Shell.shared.scheduleSave()
+        }
+        chat = child
+        child.start()
+    }
+
+    /// The chat was deleted (`, D`): the tile goes back to the document.
+    private func dropChat() {
+        chat?.stop()
+        chat = nil
+        chatWatch = nil
+        uri = uri.with(option: "chat", nil).with(option: "chatAssistant", nil)
+        if showingChat { show(view) }
+        Shell.shared.scheduleSave()
     }
 
     /// The assistants with the last one picked first, the rest in the
@@ -189,6 +252,8 @@ final class WorkbenchDocContent: WorkbenchContent {
 
     override func stop() {
         if buffer.dirty { Shell.shared.flash("Unsaved edits to \(title) are dropped") }
+        chat?.stop()
+        chatWatch = nil
         super.stop()
     }
 
@@ -262,6 +327,7 @@ final class WorkbenchDocContent: WorkbenchContent {
         else if saving { stateLabel = "saving" }
         else if buffer.dirty { stateLabel = "modified" }
         else if error != nil, !buffer.isLoaded { stateLabel = "error" }
+        else if showingChat { stateLabel = "chat" }
         else if buffer.isLoaded { stateLabel = view.rawValue }
         else { stateLabel = hostStatus == .running ? "loading" : hostStatus.label }
     }
@@ -270,6 +336,7 @@ final class WorkbenchDocContent: WorkbenchContent {
 
     func show(_ next: DocEditorView) {
         view = next
+        showingChat = false
         uri = uri.with(option: "view", next.rawValue)
         refreshLabel()
     }
@@ -292,14 +359,34 @@ final class WorkbenchDocContent: WorkbenchContent {
         return editor
     }
 
-    override var editorHasKeyboard: Bool { view == .source && hasSourceEditor && sourceEditor.hasFocus }
-    override var zoomScope: ZoomScope? { view == .source ? .editors : .documents }
-    override func passesEscape() -> Bool { editorHasKeyboard }
-    override func didLeaveInsert() { richFocused = false }
+    /// The chat in front, when the chat tab is.
+    private var chatInFront: WorkbenchChatContent? { showingChat ? chat : nil }
+
+    override var keyKind: String { chatInFront != nil ? "\(WorkbenchChatContent.kind.id)+\(kindId)" : kindId }
+    override var editorHasKeyboard: Bool {
+        if let chat = chatInFront { return chat.editorHasKeyboard }
+        return view == .source && hasSourceEditor && sourceEditor.hasFocus
+    }
+    override var zoomScope: ZoomScope? {
+        if let chat = chatInFront { return chat.zoomScope }
+        return view == .source ? .editors : .documents
+    }
+    override func passesEscape() -> Bool { chatInFront?.passesEscape() ?? editorHasKeyboard }
+    override func didLeaveInsert() {
+        richFocused = false
+        chat?.didLeaveInsert()
+    }
+    override func paste(_ pasteboard: NSPasteboard) -> Bool { chatInFront?.paste(pasteboard) ?? false }
+    override func typeForCheck(_ text: String) -> Bool { chatInFront?.typeForCheck(text) ?? false }
 
     // MARK: Keys and commands
 
     override func perform(_ action: String) -> Bool {
+        // The chat tab's keys go to its chat. `n` starts a new chat here, not in another tile.
+        if let chat = chatInFront, action.hasPrefix("lucaChat.") {
+            if action == "lucaChat.new" { startChat(); return true }
+            return chat.perform(action)
+        }
         switch action {
         case "doc.save", "lucaDoc.save": save()
         case "lucaDoc.reload": reload()
@@ -327,6 +414,7 @@ final class WorkbenchDocContent: WorkbenchContent {
     }
 
     override func runCommand(_ verb: String, _ rest: String) -> Bool {
+        if let chat = chatInFront, chat.runCommand(verb, rest) { return true }
         switch verb {
         case "w", "write": save()
         case "wq", "x":
@@ -383,7 +471,9 @@ struct WorkbenchDocView: View {
             }
             if buffer.conflict != nil { conflictBar }
             if let doc = model.doc { header(doc) }
-            if let error = model.error, !buffer.isLoaded {
+            if model.showingChat, let chat = model.chat {
+                chat.body
+            } else if let error = model.error, !buffer.isLoaded {
                 Text(error)
                     .font(WorkbenchStyle.ui(KitTokens.TypeScale.sm))
                     .foregroundStyle(p.bad.color)
@@ -440,6 +530,7 @@ struct WorkbenchDocView: View {
                 viewButton("preview", .preview, "lucaDoc.preview")
                 viewButton("rich", .rich, "lucaDoc.rich")
                 viewButton("source", .source, "lucaDoc.source")
+                tabButton("chat", on: model.showingChat, "lucaDoc.chat") { model.openChatTab() }
             }
             .padding(2)
             .background(RoundedRectangle(cornerRadius: KitTokens.Radius.md).fill(p.inset.color))
@@ -451,8 +542,11 @@ struct WorkbenchDocView: View {
     }
 
     private func viewButton(_ label: String, _ view: DocEditorView, _ action: String) -> some View {
-        let on = model.view == view
-        return Button { model.show(view) } label: {
+        tabButton(label, on: !model.showingChat && model.view == view, action) { model.show(view) }
+    }
+
+    private func tabButton(_ label: String, on: Bool, _ action: String, tap: @escaping () -> Void) -> some View {
+        Button(action: tap) {
             Text(label)
                 .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs, weight: on ? .semibold : .regular))
                 .foregroundStyle(on ? p.text.color : p.textMuted.color)

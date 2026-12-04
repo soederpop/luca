@@ -87,6 +87,10 @@ struct Keymap: Equatable {
     /// The keys a tile of this kind adds in Normal mode: its own, then the
     /// shared index keys. Its own win a clash.
     func kindBindings(_ kind: String?) -> [KeyBinding] {
+        // `a+b`: a tile that answers to two scopes (`TileContent.keyKind`); the first wins a clash.
+        if let kind, kind.contains("+") {
+            return kind.split(separator: "+").flatMap { kindBindings(String($0)) }
+        }
         let own = bindings(in: .kind, kind: kind)
         guard let kind else { return own }
         if Self.indexKinds.contains(kind) { return own + bindings(in: .index) }

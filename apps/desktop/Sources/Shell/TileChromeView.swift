@@ -40,7 +40,7 @@ struct TileChromeView: View {
                 if collapse == .narrow { sideLabel }
             }
             if shell.showsKeys, collapse == .none {
-                KeyStrip(kind: content.kindId, mode: focused ? shell.mode : .normal, ownsEscape: focused && content.passesEscape())
+                KeyStrip(kind: content.keyKind, mode: focused ? shell.mode : .normal, ownsEscape: focused && content.passesEscape())
             }
         }
         .background(palette.surface.color)

@@ -405,4 +405,18 @@ final class DocsAndChatTests: XCTestCase {
             XCTAssertNotNil(TileKinds.kind(for: TileURI.luca(project: "notes", tool: tool, id: id)), tool)
         }
     }
+
+    /// A doc tile on its chat tab answers to `luca-chat+luca-doc`: chat keys
+    /// win a clash, the doc's own tab keys still work.
+    func testDocChatTabKeys() {
+        let map = Keymap.merged(defaults: DefaultKeymap.file, user: nil)
+        var router = KeyRouter(keymap: map)
+        let both = "luca-chat+luca-doc"
+        XCTAssertEqual(router.route(KeyStroke(key: "i"), kind: both), .action("lucaChat.input", count: nil))
+        XCTAssertEqual(router.route(KeyStroke(key: "c"), kind: both), .action("lucaDoc.chat", count: nil))
+        XCTAssertEqual(router.route(KeyStroke(key: "E", shift: true), kind: both), .action("lucaDoc.source", count: nil))
+        XCTAssertEqual(router.route(KeyStroke(key: "i"), kind: "luca-doc"), .action("lucaDoc.edit", count: nil))
+        XCTAssertNotNil(CommandCatalog.verb("say", kind: both))
+        XCTAssertNotNil(CommandCatalog.verb("replace", kind: both))
+    }
 }

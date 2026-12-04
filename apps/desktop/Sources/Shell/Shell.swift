@@ -704,7 +704,7 @@ final class Shell: ObservableObject {
         // SwiftUI field treats Shift-Return like Return and sends the message.
         if event.keyCode == 36 || event.keyCode == 76,
            event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .shift,
-           ["luca-chat", "luca-console"].contains(focusedTile?.content.kindId ?? ""),
+           (focusedTile?.content.keyKind ?? "").split(separator: "+").contains(where: { ["luca-chat", "luca-console"].contains(String($0)) }),
            let editor = event.window?.firstResponder as? NSTextView {
             editor.insertNewlineIgnoringFieldEditor(nil)
             return true
@@ -745,7 +745,7 @@ final class Shell: ObservableObject {
         // Simple mode has no single-letter keys: typing goes to the message box.
         if simple, let used = handleSimple(stroke, characters: event.characters) { return used }
 
-        let kind = focusedTile?.content.kindId
+        let kind = focusedTile?.content.keyKind
         let result = router.route(stroke, kind: kind)
         defer { pendingDisplay = router.pendingDisplay }
         switch result {
@@ -809,7 +809,7 @@ final class Shell: ObservableObject {
 
     private func scheduleWhichKey() {
         whichKeyTask?.cancel()
-        let kind = focusedTile?.content.kindId
+        let kind = focusedTile?.content.keyKind
         whichKeyTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
             guard let self, !Task.isCancelled, self.router.isPending else { return }

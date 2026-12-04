@@ -175,7 +175,7 @@ enum CommandCatalog {
 
     /// The focused tile's verbs first, then the global ones it does not shadow.
     static func verbs(kind: String?) -> [(verb: CommandVerb, source: CommandSuggestion.Source)] {
-        let own = kind.flatMap { byKind[$0] } ?? []
+        let own = (kind ?? "").split(separator: "+").flatMap { byKind[String($0)] ?? [] }
         let taken = Set(own.flatMap { [$0.name] + $0.aliases })
         return own.map { ($0, .tile) } + global.filter { !taken.contains($0.name) }.map { ($0, .global) }
     }
