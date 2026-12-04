@@ -513,6 +513,11 @@ path outside the receiving project (or the plugins folder, for a link).
   serve child: the host's state from `serve` frames and its log from the run
   frames. `@Published` sinks fire before the value is stored: act on the
   value passed, or on the next turn (as `RequestContent.serveChanged` does).
+- **Opening a tile that needs the server starts it** (`ServeMonitor.ensure`):
+  page (a serve path), request, and endpoints when there are routes. Only a
+  `stopped` server, once per host: one the user stops stays stopped while the
+  tile is open, and a `failed` one keeps its error on screen. Tiles that open
+  together share one start (`ServeControl.start`).
 - Colors (`HTTPTone`, pure and tested): GET info, POST good, PUT warn,
   PATCH `syntax.type`, DELETE bad; 2xx good, 3xx info, 4xx warn, 5xx bad;
   running good, starting info, failed bad, stopped faint.
@@ -1001,8 +1006,8 @@ Notes on the kinds:
   `Space f` lists `GET /files` in the palette; with no host yet it asks for
   a path.
 - **Page**: a serve path loads on the project's `luca serve` child (the
-  same `ServeMonitor` as the endpoints tile); while it is stopped the tile
-  shows its state and `s` starts it. An `https://` id is any page. The page
+  same `ServeMonitor` as the endpoints tile); opening the tile starts a stopped server
+  (see `ServeMonitor`); until it runs the tile shows its state, and `s` starts it. An `https://` id is any page. The page
   stays on its first origin; frames may load others (`TileWebView.allows`).
   Zoom (`+ - 0`, see Zoom) is kept per address. A page field takes
   Insert mode; `i` gives the page every key until `Mod-Esc`.

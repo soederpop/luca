@@ -3,7 +3,8 @@ import Combine
 
 /// `luca://<project>/endpoints`: the routes in the project's `endpoints/`
 /// folder, grouped by tag (or first path segment), and the project's
-/// `luca serve` child with its log. The host reads the routes without the
+/// `luca serve` child with its log. Opening the tile starts a stopped
+/// server when the project has routes. The host reads the routes without the
 /// server running (`GET /endpoints`), owns the child (`/serve/start`,
 /// `/serve/stop`) and streams its log as run frames.
 ///
@@ -109,6 +110,8 @@ final class EndpointsContent: WorkbenchContent {
                 self.view = view
                 self.error = nil
                 self.serve.update(view.server)
+                // With no route there is nothing to send a request to.
+                if view.count > 0 { self.serve.ensure() }
                 self.select(self.cursor)
                 self.stateLabel = "\(view.count) routes · \(view.server.text)"
             } catch {

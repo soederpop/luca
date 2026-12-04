@@ -349,7 +349,15 @@ export class ServeControl {
 		this.emit({ type: 'serve', serve: this.view, at: Date.now() })
 	}
 
-	async start(): Promise<ServeView> {
+	private beginning: Promise<ServeView> | null = null
+
+	/** Start the child. Calls that come while it looks for a port share that start. */
+	start(): Promise<ServeView> {
+		this.beginning ??= this.begin().finally(() => { this.beginning = null })
+		return this.beginning
+	}
+
+	private async begin(): Promise<ServeView> {
 		if (this.view.status === 'starting' || this.view.status === 'running') return this.view
 		const port = Number(await this.container.feature('networking').findOpenPort(FIRST_PORT))
 		// `--no-open`: serve opens a browser by default.

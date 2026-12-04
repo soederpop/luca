@@ -104,6 +104,11 @@ final class EndpointsTests: XCTestCase {
         XCTAssertEqual(map.binding(for: "luca.endpoints")?.spec, "Space h")
     }
 
+    func testOpeningATileStartsOnlyAStoppedServer() {
+        XCTAssertTrue(ServeMonitor.startsOnOpen("stopped"))
+        for status in ["starting", "running", "failed"] { XCTAssertFalse(ServeMonitor.startsOnOpen(status), status) }
+    }
+
     @MainActor func testTheKindsAreRegistered() {
         TileKinds.registerBuiltIns()
         XCTAssertNotNil(TileKinds.kind(for: TileURI.luca(project: "shop", tool: "endpoints")))

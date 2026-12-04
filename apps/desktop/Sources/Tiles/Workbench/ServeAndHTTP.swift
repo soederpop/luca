@@ -115,13 +115,17 @@ final class ServeMonitor: ObservableObject {
     @Published private(set) var asking = false
     private var watch: AnyCancellable?
     private var host: WorkbenchClient?
+    /// The tile already asked this host for its server (`ensure`).
+    private var ensured = false
 
     var running: Bool { serve.status == "running" }
     var busy: Bool { asking || serve.status == "starting" }
     var tone: HTTPTone { .serve(serve.status) }
 
-    func attach(_ client: WorkbenchClient?) {
+    /// `ensure`: start the server too, when it is stopped.
+    func attach(_ client: WorkbenchClient?, ensure: Bool = false) {
         host = client
+        ensured = false
         watch = nil
         guard let client else {
             serve = .unknown
@@ -131,9 +135,22 @@ final class ServeMonitor: ObservableObject {
         client.connect()
         watch = client.events.sink { [weak self] frame in self?.take(frame) }
         Task { [weak self] in
-            if let state = try? await client.serve() { self?.update(state) }
+            guard let state = try? await client.serve(), let self, self.host === client else { return }
+            self.update(state)
+            if ensure { self.ensure() }
         }
     }
+
+    /// The tile opened and needs the server: start it if it is stopped. Once
+    /// per host, so a server the user stops stays stopped while the tile is open.
+    func ensure() {
+        guard host != nil, !ensured else { return }
+        ensured = true
+        if Self.startsOnOpen(serve.status), !asking { start() }
+    }
+
+    /// A failed server waits for the user, so its error stays on screen. Pure.
+    nonisolated static func startsOnOpen(_ status: String) -> Bool { status == "stopped" }
 
     /// The host's state, from a load or a frame.
     func update(_ state: WorkbenchServe) {

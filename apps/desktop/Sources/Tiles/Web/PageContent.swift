@@ -6,8 +6,8 @@ import Combine
 /// `luca serve` answers (`/health`, `/app/index.html?x=1`), or with a full
 /// URL as the id (`luca://p/page/https://example.com/x`) any web page.
 ///
-/// A serve path needs the serve child: the tile shows the server's state and
-/// `s` starts it; the page loads once it runs. The page needs no bridge. A
+/// A serve path needs the serve child: opening the tile starts it when it is
+/// stopped (`s` starts it again later); the page loads once it runs. The page needs no bridge. A
 /// field in it takes Insert mode like any web tile, `i` gives the page every
 /// key until `Mod-Esc`, and a page that loads the kit gets its keys in the
 /// keys view.
@@ -96,7 +96,7 @@ final class PageContent: WorkbenchContent {
 
     override func hostChanged(_ client: WorkbenchClient?) {
         guard !isExternal else { return }
-        serve.attach(client)
+        serve.attach(client, ensure: true)
     }
 
     /// The URL the tile names, before it is brought here from another machine.

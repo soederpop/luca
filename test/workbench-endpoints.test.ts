@@ -232,7 +232,9 @@ describe('serve and requests', () => {
 		ws.onmessage = (e) => got.push(JSON.parse(String(e.data)))
 		await until(() => got.length > 0, 10000)
 
-		const started: any = await (await api.post('/serve/start')).json()
+		// Two tiles that open together share one start.
+		const [started, twin] = await Promise.all([1, 2].map(async () => (await (await api.post('/serve/start')).json()) as any))
+		expect(twin.runId).toBe(started.runId)
 		expect(started.status).toBe('starting')
 		expect(started.port).toBeGreaterThan(0)
 		expect(started.text).toBe(`starting on :${started.port}`)

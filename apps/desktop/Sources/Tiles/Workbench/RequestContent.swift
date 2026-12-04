@@ -11,7 +11,7 @@ import Combine
 /// goes to the first field, `h` shows the headers, `v` switches the body
 /// between tree and text, `x` clears, `u` goes up to the endpoints.
 /// `:arg <name> <value>` sets a field, `:body <json>` sends that body as is.
-/// Sending with the server stopped asks to start it, then sends.
+/// Opening it starts a stopped server. Sending with the server stopped asks to start it, then sends.
 @MainActor
 final class RequestContent: WorkbenchContent {
     static let kind = TileKind(id: "luca-request", label: "Request", glyph: "paperplane") { uri, _ in
@@ -101,6 +101,7 @@ final class RequestContent: WorkbenchContent {
                 self.route = answer.route
                 self.error = nil
                 self.serve.update(answer.server)
+                self.serve.ensure()
                 if !self.prefilled {
                     self.prefilled = true
                     for option in self.uri.options where option.name == "body" { self.rawBody = option.value }
@@ -250,7 +251,7 @@ struct RequestView: View {
                     ServeBadge(serve: serve.serve)
                     if serve.busy { ProgressView().controlSize(.small) }
                     if !serve.running, !serve.busy {
-                        Text("Requests go to this project's luca serve. Start it first.")
+                        Text("Requests go to this project's luca serve. Start it to send.")
                             .font(WorkbenchStyle.ui(KitTokens.TypeScale.sm)).foregroundStyle(p.textMuted.color)
                     } else if let url = serve.serve.url {
                         Text(url).font(WorkbenchStyle.code(KitTokens.TypeScale.sm)).foregroundStyle(p.textBody.color)
