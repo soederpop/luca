@@ -4,6 +4,7 @@ import { execSync, spawn as nodeSpawn } from "child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from "fs";
 import { dirname, resolve } from "path";
 import * as asyncProc from "child-process-promise";
+import { subprocessEnv } from '../subprocess-env.js'
 
 interface SpawnOptions {
   /** Run in a separate process group, allowing callers to cancel the child and its descendants together */
@@ -80,6 +81,26 @@ export class ChildProcess extends Feature {
   static override optionsSchema = FeatureOptionsSchema
   // @ts-ignore TODO: fix this
   static { Feature.register(this, 'proc') }
+
+  /**
+   * The environment luca gives a child process: process.env, your extra
+   * variables, and `LUCA_SUBPROCESS`, which holds this process's pid.
+   *
+   * Every method of proc already uses it. Call it only when you start a process
+   * some other way, so a program can still tell that luca started it.
+   *
+   * @param {Record<string, any>} [extra] - Variables to add
+   * @returns {Record<string, any>} The environment to pass to the child
+   *
+   * @example
+   * ```typescript
+   * const env = proc.subprocessEnv({ FORCE_COLOR: '0' })
+   * console.log(env.LUCA_SUBPROCESS === String(process.pid)) // true
+   * ```
+   */
+  subprocessEnv(extra: Record<string, any> = {}): Record<string, any> {
+    return subprocessEnv(extra)
+  }
 
   /**
    * Executes a command string and captures its output asynchronously.
@@ -205,7 +226,7 @@ export class ChildProcess extends Feature {
     const proc = asyncProc.spawn(command, args, {
       ...options,
       cwd,
-      env: { ...process.env, ...(options?.environment ?? {}) },
+      env: subprocessEnv(options?.environment),
     });
 
     const childProcess = proc.childProcess!;
@@ -304,7 +325,7 @@ export class ChildProcess extends Feature {
     const stdin = options.stdin != null ? 'pipe' : (detached ? 'ignore' : 'pipe')
     const child = nodeSpawn(command, args, {
       cwd,
-      env: { ...process.env, ...(options.environment ?? {}) },
+      env: subprocessEnv(options.environment),
       stdio: [stdin, stdout, stderr],
       detached,
     })
@@ -349,6 +370,7 @@ export class ChildProcess extends Feature {
       cwd: this.container.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       ...options,
+      env: subprocessEnv({}, options?.env ?? process.env),
     })
       .toString()
       .trim();
@@ -588,7 +610,7 @@ export class ChildProcess extends Feature {
       const cmd = isWindows
         ? `netstat -ano | findstr :${port} | findstr LISTENING`
         : `lsof -ti :${port}`
-      const output = execSync(cmd, { stdio: ['pipe', 'pipe', 'pipe'] })
+      const output = execSync(cmd, { stdio: ['pipe', 'pipe', 'pipe'], env: subprocessEnv() })
         .toString()
         .trim()
 
@@ -633,7 +655,7 @@ export class ChildProcess extends Feature {
       const cmd = isWindows
         ? `tasklist /FI "IMAGENAME eq ${name}" /NH`
         : `pgrep -x ${name}`
-      const output = execSync(cmd, { stdio: ['pipe', 'pipe', 'pipe'] })
+      const output = execSync(cmd, { stdio: ['pipe', 'pipe', 'pipe'], env: subprocessEnv() })
         .toString()
         .trim()
 

@@ -138,7 +138,7 @@ function seedFixture(dir: string) {
 function runBlock(cliArgs: string[], cwd: string, timeoutMs: number): Promise<{ ok: boolean, output: string }> {
 	return new Promise((resolve) => {
 		const [cmd, ...args] = cliArgs
-		const child = spawn(cmd!, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+		const child = spawn(cmd!, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LUCA_SUBPROCESS: String(process.pid) } })
 		let output = ''
 		const timer = setTimeout(() => {
 			output += '\n[doctest timeout]'

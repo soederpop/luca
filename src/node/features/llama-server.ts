@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { FeatureStateSchema, FeatureOptionsSchema, FeatureEventsSchema } from '../../schemas/base.js'
 import { Feature } from '../feature.js'
 import { spawn } from 'node:child_process'
+import { subprocessEnv } from '../subprocess-env.js'
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync, rmSync, readdirSync, statSync, chmodSync, createWriteStream } from 'node:fs'
 import { rename, rm } from 'node:fs/promises'
 import { Readable } from 'node:stream'
@@ -238,6 +239,7 @@ export async function ensureServerProcess(opts: EnsureServerProcessOptions): Pro
 		cwd: dirname(binary),
 		detached: true,
 		stdio: ['ignore', logFd, logFd],
+		env: subprocessEnv(),
 	})
 	child.unref()
 	writeFileSync(join(lucaHome(), `llama-server-${opts.port}.pid`), String(child.pid ?? ''))
@@ -320,12 +322,11 @@ export function ensureWatchdog(port: number, idleMs: number): void {
 		cwd: lucaHome(),
 		detached: true,
 		stdio: ['ignore', logFd, logFd],
-		env: {
-			...process.env,
+		env: subprocessEnv({
 			LUCA_INTERNAL: 'llama-watchdog',
 			LUCA_WATCHDOG_PORT: String(port),
 			LUCA_WATCHDOG_IDLE_MS: String(idleMs),
-		},
+		}),
 	})
 	child.unref()
 }

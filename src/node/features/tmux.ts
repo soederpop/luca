@@ -4,8 +4,27 @@ import { Feature } from '../feature.js'
 import { execSync } from 'child_process'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
+import { SUBPROCESS_ENV, subprocessEnv } from '../subprocess-env.js'
 
 const execFileAsync = promisify(execFile)
+
+/**
+ * The environment for a tmux client, without the subprocess marker. The first
+ * client starts the tmux server, which keeps that client's environment and
+ * gives it to every later session, including ones the user opens by hand.
+ */
+function tmuxClientEnv(): Record<string, any> {
+  const env = subprocessEnv()
+  delete env[SUBPROCESS_ENV]
+  return env
+}
+
+/** Panes are children of the tmux server, so the marker goes to them with `-e` (tmux 3.2 or newer). */
+function markPanes(args: string[]): string[] {
+  const [verb, ...rest] = args
+  if (!verb || !['new-session', 'new-window', 'split-window'].includes(verb)) return args
+  return [verb, '-e', `${SUBPROCESS_ENV}=${process.pid}`, ...rest]
+}
 
 // ─── Schemas ────────────────────────────────────────────────────────────────
 
@@ -522,7 +541,7 @@ export class Tmux extends Feature<TmuxState, TmuxOptions> {
       const result = execSync('which tmux', {
         stdio: ['ignore', 'pipe', 'ignore'],
         shell: '/bin/zsh',
-        env: { ...process.env, PATH: `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH ?? ''}` },
+        env: subprocessEnv({ PATH: `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH ?? ''}` }),
       })
         .toString()
         .trim()
@@ -536,7 +555,7 @@ export class Tmux extends Feature<TmuxState, TmuxOptions> {
 
   private _testBinary(p: string): boolean {
     try {
-      execSync(`"${p}" -V`, { stdio: 'ignore' })
+      execSync(`"${p}" -V`, { stdio: 'ignore', env: subprocessEnv() })
       return true
     } catch {
       return false
@@ -577,7 +596,7 @@ export class Tmux extends Feature<TmuxState, TmuxOptions> {
   async run(args: string[]): Promise<{ stdout: string; stderr: string }> {
     this._assertAvailable()
     try {
-      const result = await execFileAsync(this.tmuxPath!, args)
+      const result = await execFileAsync(this.tmuxPath!, markPanes(args), { env: tmuxClientEnv() })
       return { stdout: result.stdout ?? '', stderr: result.stderr ?? '' }
     } catch (err: any) {
       // execFileAsync throws on non-zero exit — extract stdout/stderr from the error
@@ -605,7 +624,7 @@ export class Tmux extends Feature<TmuxState, TmuxOptions> {
   async hasSession(name: string): Promise<boolean> {
     this._assertAvailable()
     try {
-      await execFileAsync(this.tmuxPath!, ['has-session', '-t', name])
+      await execFileAsync(this.tmuxPath!, ['has-session', '-t', name], { env: tmuxClientEnv() })
       return true
     } catch {
       return false

@@ -5,6 +5,7 @@
  * goes to the socket as it comes; a stop kills the child's process group.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { subprocessEnv } from '../node/subprocess-env.js'
 import { existsSync } from 'node:fs'
 
 export type RunChunk = { seq: number; stream: 'stdout' | 'stderr' | 'note'; text: string }
@@ -200,7 +201,7 @@ export class CommandRuns {
 		// Its own process group, so a stop also ends what the command started.
 		const child = spawn(program, argv, {
 			cwd: opts.cwd,
-			env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', LUCA_WORKBENCH_RUN: runId },
+			env: subprocessEnv({ FORCE_COLOR: '0', NO_COLOR: '1', LUCA_WORKBENCH_RUN: runId }),
 			stdio: ['ignore', 'pipe', 'pipe'],
 			detached: true,
 		})

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { FeatureStateSchema, FeatureOptionsSchema, FeatureEventsSchema } from '../../schemas/base.js'
 import { Feature } from '../feature.js'
 import { spawn } from 'node:child_process'
+import { subprocessEnv } from '../subprocess-env.js'
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync, rmSync, readdirSync, chmodSync, createWriteStream } from 'node:fs'
 import { rename, rm } from 'node:fs/promises'
 import { Readable } from 'node:stream'
@@ -552,6 +553,7 @@ export class Needle extends Feature<NeedleState, NeedleOptions> {
 			cwd: this.installDir,
 			detached: true,
 			stdio: ['ignore', logFd, logFd],
+			env: subprocessEnv(),
 		})
 		child.unref()
 		writeFileSync(this.pidFilePath(port), String(child.pid ?? ''))

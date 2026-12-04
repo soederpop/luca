@@ -1,3 +1,4 @@
+import { subprocessEnv } from '../subprocess-env.js'
 import { z } from 'zod'
 import { createRequire } from 'module'
 import { FeatureStateSchema, FeatureOptionsSchema } from '../../schemas/base.js'
@@ -1039,6 +1040,7 @@ export class VM<
         ],
         stdout: 'pipe',
         stderr: 'pipe',
+        env: subprocessEnv(),
       })
     } catch (err: any) {
       if (!(err?.code === 'ENOENT' || /ENOENT/.test(String(err?.message)))) throw err

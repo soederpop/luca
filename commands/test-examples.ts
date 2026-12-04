@@ -23,7 +23,7 @@ type ExampleResult = {
 function runDoc(cliArgs: string[], cwd: string, timeoutMs: number): Promise<{ exitCode: number | null, timedOut: boolean, output: string }> {
 	return new Promise((resolve) => {
 		const [cmd, ...args] = cliArgs
-		const child = spawn(cmd!, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+		const child = spawn(cmd!, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LUCA_SUBPROCESS: String(process.pid) } })
 		let output = ''
 		let timedOut = false
 

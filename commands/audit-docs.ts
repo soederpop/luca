@@ -681,6 +681,7 @@ async function auditModule(
       await new Promise<void>((resolve) => {
         const child = spawn('cursor', ['--wait', '--goto', `${item.filePath}:${item.line}`], {
           stdio: 'inherit',
+          env: { ...process.env, LUCA_SUBPROCESS: String(process.pid) },
         })
         child.on('close', () => resolve())
         child.on('error', (err) => {

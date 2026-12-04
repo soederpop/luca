@@ -5,6 +5,7 @@ import type { NodeContainer } from '../../node/container'
 import type { FeatureState, FeatureOptions } from '../../feature'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { subprocessEnv } from '../../node/subprocess-env.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js'
@@ -464,7 +465,8 @@ export class McpBridge extends Feature<McpBridgeState, McpBridgeOptions & Featur
 			transport = new StdioClientTransport({
 				command: config.command,
 				args: config.args || [],
-				env: config.env ? { ...process.env, ...config.env } as Record<string, string> : undefined,
+				// With no env of its own, a server gets only the SDK's short safe list plus the marker.
+				env: subprocessEnv(config.env, config.env ? process.env : {}),
 				cwd: config.cwd,
 			})
 		} else {

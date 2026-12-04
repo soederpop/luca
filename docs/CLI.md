@@ -394,3 +394,16 @@ Notes:
 ## Project Commands
 
 Any `commands/` folder in a project (or `~/.luca/commands/` globally) extends the CLI. For example, a file `commands/deploy.ts` becomes `luca deploy`. These modules are loaded through the VM and have full container access.
+
+---
+
+## Detecting Luca From a Subprocess
+
+Luca sets `LUCA_SUBPROCESS` on the processes it starts. The value is the pid of the luca process that started it. A shell script can check it with `[ -n "$LUCA_SUBPROCESS" ]`.
+
+- The processes your process starts inherit it. If one of them is luca, its own children get its pid instead.
+- A luca you start yourself does not have it.
+- tmux panes get it. A tmux server does not, so sessions you open by hand stay unmarked. Panes need tmux 3.2 or newer.
+- Docker containers, commands over SSH, launchd and systemd services, and apps opened through the system (`open -a`) do not get it, because luca is not their parent process.
+
+Use `container.feature('proc').subprocessEnv()` if you start a process without `proc`.

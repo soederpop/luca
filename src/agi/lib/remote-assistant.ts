@@ -1,6 +1,7 @@
 // proc.spawn() gives a child stdin, stdout and stderr only. The protocol needs
 // two more pipes (fd 3 and fd 4), which only node's spawn can open.
 import { spawn, type ChildProcess } from 'child_process'
+import { subprocessEnv } from '../../node/subprocess-env.js'
 import type { z } from 'zod'
 import { Bus } from '../../bus.js'
 import { State } from '../../state.js'
@@ -1029,7 +1030,7 @@ export class RemoteAssistant {
 		const cwd = this.container.cwd
 		const child = spawn(launcher[0]!, [...launcher.slice(1), 'assistant-host', '--cwd', cwd], {
 			cwd,
-			env: { ...process.env, ...(this._process.env ?? {}), [HOST_ENV_FLAG]: '1' },
+			env: subprocessEnv({ ...(this._process.env ?? {}), [HOST_ENV_FLAG]: '1' }),
 			stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'],
 		})
 		this._child = child
