@@ -198,23 +198,114 @@ function manualPage(data: any) {
 `
 }
 
+// The index wears the site's look (site.css, fonts, nav, footer); the manual pages get theirs from player.js and player.css.
+const CARD_COLORS = ['red', 'blue', 'yellow', 'green', 'orange', 'purple', 'teal', 'pink']
+
 function indexPage(rows: any[]) {
-  const cards = rows.map((r) => `<a class="mi-card" href="/manuals/${esc(r.id)}/">
-  <span class="mi-steps">${r.steps} steps · ${r.pieces} pieces</span>
+  const good = rows.filter((r) => r.built === r.steps).length
+  const cards = rows.map((r, i) => `<a class="manual" href="/manuals/${esc(r.id)}/" style="--c:var(--${CARD_COLORS[i % CARD_COLORS.length]})">
+  <span class="m-no">${String(i + 1).padStart(2, '0')}</span>
+  <span class="m-steps">${r.steps} steps · ${r.pieces} pieces</span>
   <b>${esc(r.title)}</b>
-  <span class="mi-desc">${esc(r.description)}</span>
-  <span class="mi-run" data-tone="${r.built === r.steps ? 'good' : 'stop'}">${r.built === r.steps ? `Built all ${r.steps} steps` : `Built ${r.built} of ${r.steps}: stopped for your sign-in`} · ${esc(r.model)} · ${r.minutes} min</span>
+  <span class="m-desc">${esc(r.description)}</span>
+  <span class="m-run" data-tone="${r.built === r.steps ? 'good' : 'stop'}">${r.built === r.steps ? `Built all ${r.steps} steps` : `Built ${r.built} of ${r.steps}: stopped for your sign-in`} · ${esc(r.model)} · ${r.minutes} min</span>
 </a>`).join('\n')
-  return `${head('Luca manuals', 'Every recipe in Luca Desktop, built step by step by an AI model, replayed as it happened.', '')}
-<body class="al-page mi">
-<header class="mi-head">
-  <a class="mi-home" href="/">Luca</a>
-  <h1>Instruction manuals</h1>
-  <p>Each recipe in Luca Desktop is a manual: pieces, then steps that snap them together. We gave every manual to Claude Sonnet in a fresh project, one step at a time, and recorded what it did. Open one to replay the build.</p>
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Luca: Instruction manuals</title>
+<meta name="description" content="Every recipe in Luca Desktop, built step by step by an AI model, replayed as it happened." />
+<link rel="canonical" href="https://luca-js.soederpop.com/manuals/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Luca" />
+<meta property="og:url" content="https://luca-js.soederpop.com/manuals/" />
+<meta property="og:title" content="Luca: Instruction manuals" />
+<meta property="og:description" content="Every recipe in Luca Desktop, built step by step by an AI model, replayed as it happened." />
+<meta property="og:image" content="https://luca-js.soederpop.com/assets/og-manuals.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Luca instruction manuals: ${rows.length} recipes, built step by step." />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Luca: Instruction manuals" />
+<meta name="twitter:description" content="Every recipe in Luca Desktop, built step by step by an AI model, replayed as it happened." />
+<meta name="twitter:image" content="https://luca-js.soederpop.com/assets/og-manuals.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700&family=Archivo+Black&family=IBM+Plex+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/site.css" />
+<style>
+  .shelf { padding: 0 0 80px; border-bottom: 2px solid var(--rule); }
+  .manuals { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+  .manual { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 18px 18px 16px; background: var(--card); border: 2px solid var(--rule); border-top: 10px solid var(--c); text-decoration: none; box-shadow: 6px 6px 0 var(--rule); transition: transform .12s, box-shadow .12s; }
+  .manual:hover { transform: translate(-2px, -2px); box-shadow: 8px 8px 0 var(--rule); }
+  .manual:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
+  .m-no { position: absolute; top: 12px; right: 14px; font-family: var(--display); font-size: 28px; line-height: 1; color: var(--muted); }
+  .m-steps { font-family: var(--mono); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .manual b { font-family: var(--display); font-weight: 400; font-size: 22px; line-height: 1.12; letter-spacing: -0.015em; padding-right: 44px; }
+  .m-desc { color: var(--muted); font-size: 15.5px; line-height: 1.45; flex: 1; }
+  .m-run { font-family: var(--mono); font-size: 12.5px; padding-top: 10px; border-top: 2px dashed var(--rule); display: flex; gap: 8px; align-items: baseline; }
+  .m-run::before { content: "✓"; flex: none; width: 18px; height: 18px; display: grid; place-items: center; font-weight: 700; font-size: 11px; color: #fff; background: var(--green); border: 2px solid var(--rule); }
+  .m-run[data-tone=stop]::before { content: "!"; background: var(--yellow); color: #1a1815; }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="logo" href="/"><i data-logo></i><span>luca</span></a>
+    <nav>
+      <a href="/story/">Story</a>
+      <a href="/cli/">CLI</a>
+      <a href="/sdk/">SDK</a>
+      <a href="/desktop/">Desktop</a>
+      <a href="/manuals/" aria-current="page">Manuals</a>
+      <a href="/gym/">Gym</a>
+      <a href="/local/">Browser AI</a>
+      <a href="https://github.com/soederpop/luca">GitHub</a>
+    </nav>
+  </div>
 </header>
-<main class="mi-grid">
+
+<section class="cover" style="border-bottom:0">
+  <div class="wrap" style="grid-template-columns:1fr">
+    <div>
+      <div class="set-tag"><span class="num">Manuals</span><span>${rows.length} recipes · Luca Desktop</span></div>
+      <h1>Instruction manuals.</h1>
+      <p class="lede" style="max-width:58ch">Each recipe in Luca Desktop is a manual: pieces, then steps that snap them together. We gave every manual to Claude Sonnet in a fresh project, one step at a time, and recorded what it did. Open one to replay the build.</p>
+      <div class="box-facts"><div><b>${rows.length}</b>manuals</div><div><b>${good}</b>built every step</div><div><b>${rows.length - good}</b>stopped for your sign-in</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="shelf">
+  <div class="wrap">
+    <div class="manuals">
 ${cards}
-</main>
+    </div>
+  </div>
+</section>
+
+<section class="closing">
+  <div class="wrap">
+    <h2>Build one yourself.</h2>
+    <p>Every manual is a recipe in Luca Desktop. Open the app, pick a recipe, and follow the steps.</p>
+    <p><a class="btn" href="/desktop/" style="background:var(--ink);color:var(--paper);font-weight:700">Get Luca Desktop</a></p>
+  </div>
+</section>
+
+<footer class="foot">
+  <div class="wrap">
+    <span>Luca · Lightweight Universal Conversational Architecture</span>
+    <span><a href="/story/">Story</a> · <a href="/cli/">CLI</a> · <a href="/sdk/">SDK</a> · <a href="/desktop/">Desktop</a> · <a href="/gym/">Gym</a> · <a href="https://github.com/soederpop/luca">GitHub</a></span>
+  </div>
+</footer>
+
+<script type="module">
+import { boot } from '/assets/bricks.js'
+boot()
+</script>
 </body>
 </html>
 `
