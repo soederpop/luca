@@ -3,157 +3,256 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Luca manuals</title>
+<title>Luca: Instruction manuals</title>
 <meta name="description" content="Every recipe in Luca Desktop, built step by step by an AI model, replayed as it happened." />
 <link rel="canonical" href="https://luca-js.soederpop.com/manuals/" />
-<link rel="stylesheet" href="/manuals/kit.css" />
-<link rel="stylesheet" href="/manuals/player.css" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Luca" />
+<meta property="og:url" content="https://luca-js.soederpop.com/manuals/" />
+<meta property="og:title" content="Luca: Instruction manuals" />
+<meta property="og:description" content="Every recipe in Luca Desktop, built step by step by an AI model, replayed as it happened." />
+<meta property="og:image" content="https://luca-js.soederpop.com/assets/og-manuals.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Luca instruction manuals: 23 recipes, built step by step." />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Luca: Instruction manuals" />
+<meta name="twitter:description" content="Every recipe in Luca Desktop, built step by step by an AI model, replayed as it happened." />
+<meta name="twitter:image" content="https://luca-js.soederpop.com/assets/og-manuals.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700&family=Archivo+Black&family=IBM+Plex+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/site.css" />
+<style>
+  .shelf { padding: 0 0 80px; border-bottom: 2px solid var(--rule); }
+  .manuals { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+  .manual { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 18px 18px 16px; background: var(--card); border: 2px solid var(--rule); border-top: 10px solid var(--c); text-decoration: none; box-shadow: 6px 6px 0 var(--rule); transition: transform .12s, box-shadow .12s; }
+  .manual:hover { transform: translate(-2px, -2px); box-shadow: 8px 8px 0 var(--rule); }
+  .manual:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
+  .m-no { position: absolute; top: 12px; right: 14px; font-family: var(--display); font-size: 28px; line-height: 1; color: var(--muted); }
+  .m-steps { font-family: var(--mono); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .manual b { font-family: var(--display); font-weight: 400; font-size: 22px; line-height: 1.12; letter-spacing: -0.015em; padding-right: 44px; }
+  .m-desc { color: var(--muted); font-size: 15.5px; line-height: 1.45; flex: 1; }
+  .m-run { font-family: var(--mono); font-size: 12.5px; padding-top: 10px; border-top: 2px dashed var(--rule); display: flex; gap: 8px; align-items: baseline; }
+  .m-run::before { content: "✓"; flex: none; width: 18px; height: 18px; display: grid; place-items: center; font-weight: 700; font-size: 11px; color: #fff; background: var(--green); border: 2px solid var(--rule); }
+  .m-run[data-tone=stop]::before { content: "!"; background: var(--yellow); color: #1a1815; }
+</style>
 </head>
-<body class="al-page mi">
-<header class="mi-head">
-  <a class="mi-home" href="/">Luca</a>
-  <h1>Instruction manuals</h1>
-  <p>Each recipe in Luca Desktop is a manual: pieces, then steps that snap them together. We gave every manual to Claude Sonnet in a fresh project, one step at a time, and recorded what it did. Open one to replay the build.</p>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="logo" href="/"><i data-logo></i><span>luca</span></a>
+    <nav>
+      <a href="/story/">Story</a>
+      <a href="/cli/">CLI</a>
+      <a href="/sdk/">SDK</a>
+      <a href="/desktop/">Desktop</a>
+      <a href="/manuals/" aria-current="page">Manuals</a>
+      <a href="/gym/">Gym</a>
+      <a href="/local/">Browser AI</a>
+      <a href="https://github.com/soederpop/luca">GitHub</a>
+    </nav>
+  </div>
 </header>
-<main class="mi-grid">
-<a class="mi-card" href="/manuals/ask-your-documents/">
-  <span class="mi-steps">4 steps · 6 pieces</span>
+
+<section class="cover" style="border-bottom:0">
+  <div class="wrap" style="grid-template-columns:1fr">
+    <div>
+      <div class="set-tag"><span class="num">Manuals</span><span>23 recipes · Luca Desktop</span></div>
+      <h1>Instruction manuals.</h1>
+      <p class="lede" style="max-width:58ch">Each recipe in Luca Desktop is a manual: pieces, then steps that snap them together. We gave every manual to Claude Sonnet in a fresh project, one step at a time, and recorded what it did. Open one to replay the build.</p>
+      <div class="box-facts"><div><b>23</b>manuals</div><div><b>16</b>built every step</div><div><b>7</b>stopped for your sign-in</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="shelf">
+  <div class="wrap">
+    <div class="manuals">
+<a class="manual" href="/manuals/ask-your-documents/" style="--c:var(--red)">
+  <span class="m-no">01</span>
+  <span class="m-steps">4 steps · 6 pieces</span>
   <b>Ask your documents</b>
-  <span class="mi-desc">Point Luca at a folder of documents and ask it questions in plain words. Every answer names the file it came from. When the documents do not say, it tells you so.</span>
-  <span class="mi-run" data-tone="good">Built all 4 steps · sonnet · 3 min</span>
+  <span class="m-desc">Point Luca at a folder of documents and ask it questions in plain words. Every answer names the file it came from. When the documents do not say, it tells you so.</span>
+  <span class="m-run" data-tone="good">Built all 4 steps · sonnet · 3 min</span>
 </a>
-<a class="mi-card" href="/manuals/assistant-that-remembers/">
-  <span class="mi-steps">4 steps · 5 pieces</span>
+<a class="manual" href="/manuals/assistant-that-remembers/" style="--c:var(--blue)">
+  <span class="m-no">02</span>
+  <span class="m-steps">4 steps · 5 pieces</span>
   <b>An assistant that remembers</b>
-  <span class="mi-desc">Build an assistant that knows your notes and keeps what you tell it from one chat to the next. You can list everything it remembers and take a memory out.</span>
-  <span class="mi-run" data-tone="good">Built all 4 steps · sonnet · 3 min</span>
+  <span class="m-desc">Build an assistant that knows your notes and keeps what you tell it from one chat to the next. You can list everything it remembers and take a memory out.</span>
+  <span class="m-run" data-tone="good">Built all 4 steps · sonnet · 3 min</span>
 </a>
-<a class="mi-card" href="/manuals/calendar-helper/">
-  <span class="mi-steps">4 steps · 6 pieces</span>
+<a class="manual" href="/manuals/calendar-helper/" style="--c:var(--yellow)">
+  <span class="m-no">03</span>
+  <span class="m-steps">4 steps · 6 pieces</span>
   <b>Tell me what is on my calendar and find a free slot</b>
-  <span class="mi-desc">Two commands. One lists what is on a day. The other finds the first free time that is long enough. It works first on a sample week with no account. Google Calendar is the last step, and it only reads.</span>
-  <span class="mi-run" data-tone="stop">Built 3 of 4: stopped for your sign-in · sonnet · 3 min</span>
+  <span class="m-desc">Two commands. One lists what is on a day. The other finds the first free time that is long enough. It works first on a sample week with no account. Google Calendar is the last step, and it only reads.</span>
+  <span class="m-run" data-tone="stop">Built 3 of 4: stopped for your sign-in · sonnet · 3 min</span>
 </a>
-<a class="mi-card" href="/manuals/client-list-with-a-form/">
-  <span class="mi-steps">4 steps · 6 pieces</span>
+<a class="manual" href="/manuals/client-list-with-a-form/" style="--c:var(--green)">
+  <span class="m-no">04</span>
+  <span class="m-steps">4 steps · 6 pieces</span>
   <b>Keep a client list with a form</b>
-  <span class="mi-desc">A small database of your clients on this computer, with a page to add, find, change and remove them. You decide what to keep about each client. No account and no network.</span>
-  <span class="mi-run" data-tone="good">Built all 4 steps · sonnet · 4 min</span>
+  <span class="m-desc">A small database of your clients on this computer, with a page to add, find, change and remove them. You decide what to keep about each client. No account and no network.</span>
+  <span class="m-run" data-tone="good">Built all 4 steps · sonnet · 4 min</span>
 </a>
-<a class="mi-card" href="/manuals/connect-an-api/">
-  <span class="mi-steps">4 steps · 6 pieces</span>
+<a class="manual" href="/manuals/connect-an-api/" style="--c:var(--orange)">
+  <span class="m-no">05</span>
+  <span class="m-steps">4 steps · 6 pieces</span>
   <b>Connect an API</b>
-  <span class="mi-desc">Give an assistant a tool that lives on the internet. You name the API and what you want from it. You get a client for it, a command to try it by hand, and an assistant that calls it when a question needs it.</span>
-  <span class="mi-run" data-tone="good">Built all 4 steps · sonnet · 3 min</span>
+  <span class="m-desc">Give an assistant a tool that lives on the internet. You name the API and what you want from it. You get a client for it, a command to try it by hand, and an assistant that calls it when a question needs it.</span>
+  <span class="m-run" data-tone="good">Built all 4 steps · sonnet · 3 min</span>
 </a>
-<a class="mi-card" href="/manuals/dashboard-page/">
-  <span class="mi-steps">4 steps · 6 pieces</span>
+<a class="manual" href="/manuals/dashboard-page/" style="--c:var(--purple)">
+  <span class="m-no">06</span>
+  <span class="m-steps">4 steps · 6 pieces</span>
   <b>Make a dashboard page</b>
-  <span class="mi-desc">Turn a file of numbers into one page with the latest values, the change since last time, and a chart for each number. Edit the file and the page follows. It opens as a tile in Luca Desktop.</span>
-  <span class="mi-run" data-tone="good">Built all 4 steps · sonnet · 3 min</span>
+  <span class="m-desc">Turn a file of numbers into one page with the latest values, the change since last time, and a chart for each number. Edit the file and the page follows. It opens as a tile in Luca Desktop.</span>
+  <span class="m-run" data-tone="good">Built all 4 steps · sonnet · 3 min</span>
 </a>
-<a class="mi-card" href="/manuals/download-and-sort/">
-  <span class="mi-steps">4 steps · 7 pieces</span>
+<a class="manual" href="/manuals/download-and-sort/" style="--c:var(--teal)">
+  <span class="m-no">07</span>
+  <span class="m-steps">4 steps · 7 pieces</span>
   <b>Download files and sort them</b>
-  <span class="mi-desc">Give Luca a list of web addresses. It downloads each file and puts it in a folder by its kind. A set of sample files on this computer lets you try it with no network.</span>
-  <span class="mi-run" data-tone="good">Built all 4 steps · sonnet · 3 min</span>
+  <span class="m-desc">Give Luca a list of web addresses. It downloads each file and puts it in a folder by its kind. A set of sample files on this computer lets you try it with no network.</span>
+  <span class="m-run" data-tone="good">Built all 4 steps · sonnet · 3 min</span>
 </a>
-<a class="mi-card" href="/manuals/draft-my-replies/">
-  <span class="mi-steps">5 steps · 7 pieces</span>
+<a class="manual" href="/manuals/draft-my-replies/" style="--c:var(--pink)">
+  <span class="m-no">08</span>
+  <span class="m-steps">5 steps · 7 pieces</span>
   <b>Draft replies for me to approve</b>
-  <span class="mi-desc">Luca reads the mail that waits for an answer and proposes a reply to each. You read the proposals and say which ones you approve. Only those become drafts. Nothing is ever sent.</span>
-  <span class="mi-run" data-tone="stop">Built 4 of 5: stopped for your sign-in · sonnet · 7 min</span>
+  <span class="m-desc">Luca reads the mail that waits for an answer and proposes a reply to each. You read the proposals and say which ones you approve. Only those become drafts. Nothing is ever sent.</span>
+  <span class="m-run" data-tone="stop">Built 4 of 5: stopped for your sign-in · sonnet · 7 min</span>
 </a>
-<a class="mi-card" href="/manuals/email-classifier/">
-  <span class="mi-steps">5 steps · 7 pieces</span>
+<a class="manual" href="/manuals/email-classifier/" style="--c:var(--red)">
+  <span class="m-no">09</span>
+  <span class="m-steps">5 steps · 7 pieces</span>
   <b>Build an e-mail classifier</b>
-  <span class="mi-desc">Sort e-mail into buckets you name, on this computer, with no account and no key. You decide the buckets and give a few examples. The examples become the test that proves it works.</span>
-  <span class="mi-run" data-tone="stop">Built 4 of 5: stopped for your sign-in · sonnet · 5 min</span>
+  <span class="m-desc">Sort e-mail into buckets you name, on this computer, with no account and no key. You decide the buckets and give a few examples. The examples become the test that proves it works.</span>
+  <span class="m-run" data-tone="stop">Built 4 of 5: stopped for your sign-in · sonnet · 5 min</span>
 </a>
-<a class="mi-card" href="/manuals/file-my-drive/">
-  <span class="mi-steps">5 steps · 7 pieces</span>
+<a class="manual" href="/manuals/file-my-drive/" style="--c:var(--blue)">
+  <span class="m-no">10</span>
+  <span class="m-steps">5 steps · 7 pieces</span>
   <b>File these Drive documents into the right folders</b>
-  <span class="mi-desc">Luca reads a pile of documents and proposes a folder for each one, as a list. You say which moves you approve. Only those happen. It works first on a sample folder on this computer, with no account.</span>
-  <span class="mi-run" data-tone="stop">Built 4 of 5: stopped for your sign-in · sonnet · 4 min</span>
+  <span class="m-desc">Luca reads a pile of documents and proposes a folder for each one, as a list. You say which moves you approve. Only those happen. It works first on a sample folder on this computer, with no account.</span>
+  <span class="m-run" data-tone="stop">Built 4 of 5: stopped for your sign-in · sonnet · 4 min</span>
 </a>
-<a class="mi-card" href="/manuals/form-that-saves-and-mails/">
-  <span class="mi-steps">5 steps · 7 pieces</span>
+<a class="manual" href="/manuals/form-that-saves-and-mails/" style="--c:var(--yellow)">
+  <span class="m-no">11</span>
+  <span class="m-steps">5 steps · 7 pieces</span>
   <b>Make a form that saves and e-mails you</b>
-  <span class="mi-desc">A form on a page. Each answer is saved on this computer, and you get a note about it. The note starts as a file in a folder, so you can try everything with no mail account. Real e-mail is the last step.</span>
-  <span class="mi-run" data-tone="good">Built all 5 steps · sonnet · 7 min</span>
+  <span class="m-desc">A form on a page. Each answer is saved on this computer, and you get a note about it. The note starts as a file in a folder, so you can try everything with no mail account. Real e-mail is the last step.</span>
+  <span class="m-run" data-tone="good">Built all 5 steps · sonnet · 7 min</span>
 </a>
-<a class="mi-card" href="/manuals/message-me-on-telegram/">
-  <span class="mi-steps">4 steps · 6 pieces</span>
+<a class="manual" href="/manuals/message-me-on-telegram/" style="--c:var(--green)">
+  <span class="m-no">12</span>
+  <span class="m-steps">4 steps · 6 pieces</span>
   <b>Message me on Telegram</b>
-  <span class="mi-desc">Get a message on your phone when something happens on this computer. It works with a log file first, so you can build and test all of it with no account. The Telegram bot comes last.</span>
-  <span class="mi-run" data-tone="stop">Built 3 of 4: stopped for your sign-in · sonnet · 4 min</span>
+  <span class="m-desc">Get a message on your phone when something happens on this computer. It works with a log file first, so you can build and test all of it with no account. The Telegram bot comes last.</span>
+  <span class="m-run" data-tone="stop">Built 3 of 4: stopped for your sign-in · sonnet · 4 min</span>
 </a>
-<a class="mi-card" href="/manuals/morning-mail-digest/">
-  <span class="mi-steps">5 steps · 7 pieces</span>
+<a class="manual" href="/manuals/morning-mail-digest/" style="--c:var(--orange)">
+  <span class="m-no">13</span>
+  <span class="m-steps">5 steps · 7 pieces</span>
   <b>Summarize my unread e-mail each morning</b>
-  <span class="mi-desc">A short digest of your unread mail, written to a file at the time you choose. It works first on six sample e-mails with no account. Gmail is the last step, and it only reads.</span>
-  <span class="mi-run" data-tone="stop">Built 4 of 5: stopped for your sign-in · sonnet · 5 min</span>
+  <span class="m-desc">A short digest of your unread mail, written to a file at the time you choose. It works first on six sample e-mails with no account. Gmail is the last step, and it only reads.</span>
+  <span class="m-run" data-tone="stop">Built 4 of 5: stopped for your sign-in · sonnet · 5 min</span>
 </a>
-<a class="mi-card" href="/manuals/nightly-job-with-a-log/">
-  <span class="mi-steps">3 steps · 7 pieces</span>
+<a class="manual" href="/manuals/nightly-job-with-a-log/" style="--c:var(--purple)">
+  <span class="m-no">14</span>
+  <span class="m-steps">3 steps · 7 pieces</span>
   <b>Run a job every night and keep a log</b>
-  <span class="mi-desc">Run one command at a time you choose, every night, and keep a record of each run that you can list. A sample job lets you try it before you give it a real one.</span>
-  <span class="mi-run" data-tone="good">Built all 3 steps · sonnet · 3 min</span>
+  <span class="m-desc">Run one command at a time you choose, every night, and keep a record of each run that you can list. A sample job lets you try it before you give it a real one.</span>
+  <span class="m-run" data-tone="good">Built all 3 steps · sonnet · 3 min</span>
 </a>
-<a class="mi-card" href="/manuals/pull-facts-into-a-table/">
-  <span class="mi-steps">5 steps · 7 pieces</span>
+<a class="manual" href="/manuals/pull-facts-into-a-table/" style="--c:var(--teal)">
+  <span class="m-no">15</span>
+  <span class="m-steps">5 steps · 7 pieces</span>
   <b>Pull facts into a table</b>
-  <span class="mi-desc">Point Luca at a folder of letters or notes and get one table of the names, dates and amounts in them. Each row names the file and the line it came from. A few rows you mark by hand show how right the table is.</span>
-  <span class="mi-run" data-tone="good">Built all 5 steps · sonnet · 7 min</span>
+  <span class="m-desc">Point Luca at a folder of letters or notes and get one table of the names, dates and amounts in them. Each row names the file and the line it came from. A few rows you mark by hand show how right the table is.</span>
+  <span class="m-run" data-tone="good">Built all 5 steps · sonnet · 7 min</span>
 </a>
-<a class="mi-card" href="/manuals/searchable-recordings/">
-  <span class="mi-steps">4 steps · 7 pieces</span>
+<a class="manual" href="/manuals/searchable-recordings/" style="--c:var(--pink)">
+  <span class="m-no">16</span>
+  <span class="m-steps">4 steps · 7 pieces</span>
   <b>Make recordings searchable</b>
-  <span class="mi-desc">Turn a folder of voice recordings into text on this computer, then find any recording by what was said in it. The audio never leaves this computer.</span>
-  <span class="mi-run" data-tone="good">Built all 4 steps · sonnet · 6 min</span>
+  <span class="m-desc">Turn a folder of voice recordings into text on this computer, then find any recording by what was said in it. The audio never leaves this computer.</span>
+  <span class="m-run" data-tone="good">Built all 4 steps · sonnet · 6 min</span>
 </a>
-<a class="mi-card" href="/manuals/send-mail-through-the-week/">
-  <span class="mi-steps">4 steps · 9 pieces</span>
+<a class="manual" href="/manuals/send-mail-through-the-week/" style="--c:var(--red)">
+  <span class="m-no">17</span>
+  <span class="m-steps">4 steps · 9 pieces</span>
   <b>Send a spaced out email campaign</b>
-  <span class="mi-desc">Write your e-mails when you have time. They go out one by one from your own account, at random times in the hours and on the days you choose. Each mail starts as a file in a folder, so you can try everything with no mail account. Real e-mail is the last step.</span>
-  <span class="mi-run" data-tone="good">Built all 4 steps · sonnet · 5 min</span>
+  <span class="m-desc">Write your e-mails when you have time. They go out one by one from your own account, at random times in the hours and on the days you choose. Each mail starts as a file in a folder, so you can try everything with no mail account. Real e-mail is the last step.</span>
+  <span class="m-run" data-tone="good">Built all 4 steps · sonnet · 5 min</span>
 </a>
-<a class="mi-card" href="/manuals/share-an-assistant-on-a-page/">
-  <span class="mi-steps">5 steps · 7 pieces</span>
+<a class="manual" href="/manuals/share-an-assistant-on-a-page/" style="--c:var(--blue)">
+  <span class="m-no">18</span>
+  <span class="m-steps">5 steps · 7 pieces</span>
   <b>Share an assistant on a page</b>
-  <span class="mi-desc">Put one assistant on a web page with a chat box. First it runs on this computer only. Then it gets an access code. Last, and only if you say so, it gets a public address you can send to someone.</span>
-  <span class="mi-run" data-tone="good">Built all 5 steps · sonnet · 3 min</span>
+  <span class="m-desc">Put one assistant on a web page with a chat box. First it runs on this computer only. Then it gets an access code. Last, and only if you say so, it gets a public address you can send to someone.</span>
+  <span class="m-run" data-tone="good">Built all 5 steps · sonnet · 3 min</span>
 </a>
-<a class="mi-card" href="/manuals/sheet-to-weekly-report/">
-  <span class="mi-steps">4 steps · 6 pieces</span>
+<a class="manual" href="/manuals/sheet-to-weekly-report/" style="--c:var(--yellow)">
+  <span class="m-no">19</span>
+  <span class="m-steps">4 steps · 6 pieces</span>
   <b>Turn this spreadsheet into a weekly report</b>
-  <span class="mi-desc">One command reads a sheet and writes the week's report as a file you can read and share. Code does the sums and a language model writes two sentences on top. It works first on a sample sheet with no account. Google Sheets is the last step, and it only reads.</span>
-  <span class="mi-run" data-tone="stop">Built 3 of 4: stopped for your sign-in · sonnet · 4 min</span>
+  <span class="m-desc">One command reads a sheet and writes the week's report as a file you can read and share. Code does the sums and a language model writes two sentences on top. It works first on a sample sheet with no account. Google Sheets is the last step, and it only reads.</span>
+  <span class="m-run" data-tone="stop">Built 3 of 4: stopped for your sign-in · sonnet · 4 min</span>
 </a>
-<a class="mi-card" href="/manuals/talk-to-your-assistant/">
-  <span class="mi-steps">5 steps · 7 pieces</span>
+<a class="manual" href="/manuals/talk-to-your-assistant/" style="--c:var(--green)">
+  <span class="m-no">20</span>
+  <span class="m-steps">5 steps · 7 pieces</span>
   <b>Talk to your assistant</b>
-  <span class="mi-desc">Ask a question out loud and hear the answer. You build it in parts that are checked with sound files, so each part is proved before a microphone is used. The last check is yours, by ear.</span>
-  <span class="mi-run" data-tone="good">Built all 5 steps · sonnet · 3 min</span>
+  <span class="m-desc">Ask a question out loud and hear the answer. You build it in parts that are checked with sound files, so each part is proved before a microphone is used. The last check is yours, by ear.</span>
+  <span class="m-run" data-tone="good">Built all 5 steps · sonnet · 3 min</span>
 </a>
-<a class="mi-card" href="/manuals/tidy-a-folder/">
-  <span class="mi-steps">3 steps · 7 pieces</span>
+<a class="manual" href="/manuals/tidy-a-folder/" style="--c:var(--orange)">
+  <span class="m-no">21</span>
+  <span class="m-steps">3 steps · 7 pieces</span>
   <b>Tidy a messy folder</b>
-  <span class="mi-desc">Rename and organize a folder of files, safely. Luca works on a copy, shows you each change before it makes one, moves nothing until you say so, and can put everything back.</span>
-  <span class="mi-run" data-tone="good">Built all 3 steps · sonnet · 3 min</span>
+  <span class="m-desc">Rename and organize a folder of files, safely. Luca works on a copy, shows you each change before it makes one, moves nothing until you say so, and can put everything back.</span>
+  <span class="m-run" data-tone="good">Built all 3 steps · sonnet · 3 min</span>
 </a>
-<a class="mi-card" href="/manuals/todo-api/">
-  <span class="mi-steps">5 steps · 6 pieces</span>
+<a class="manual" href="/manuals/todo-api/" style="--c:var(--purple)">
+  <span class="m-no">22</span>
+  <span class="m-steps">5 steps · 6 pieces</span>
   <b>Build a to-do API</b>
-  <span class="mi-desc">Two endpoints on a server, a limit on one of them, and a command that calls them. Every piece is one Luca already has. You only put them together.</span>
-  <span class="mi-run" data-tone="good">Built all 5 steps · sonnet · 2 min</span>
+  <span class="m-desc">Two endpoints on a server, a limit on one of them, and a command that calls them. Every piece is one Luca already has. You only put them together.</span>
+  <span class="m-run" data-tone="good">Built all 5 steps · sonnet · 2 min</span>
 </a>
-<a class="mi-card" href="/manuals/watch-a-web-page/">
-  <span class="mi-steps">3 steps · 7 pieces</span>
+<a class="manual" href="/manuals/watch-a-web-page/" style="--c:var(--teal)">
+  <span class="m-no">23</span>
+  <span class="m-steps">3 steps · 7 pieces</span>
   <b>Watch a web page</b>
-  <span class="mi-desc">Check one web page every hour and get told when its text changes. You choose the page. A sample page on this computer lets you try it with no network.</span>
-  <span class="mi-run" data-tone="good">Built all 3 steps · sonnet · 3 min</span>
+  <span class="m-desc">Check one web page every hour and get told when its text changes. You choose the page. A sample page on this computer lets you try it with no network.</span>
+  <span class="m-run" data-tone="good">Built all 3 steps · sonnet · 3 min</span>
 </a>
-</main>
+    </div>
+  </div>
+</section>
+
+<section class="closing">
+  <div class="wrap">
+    <h2>Build one yourself.</h2>
+    <p>Every manual is a recipe in Luca Desktop. Open the app, pick a recipe, and follow the steps.</p>
+    <p><a class="btn" href="/desktop/" style="background:var(--ink);color:var(--paper);font-weight:700">Get Luca Desktop</a></p>
+  </div>
+</section>
+
+<footer class="foot">
+  <div class="wrap">
+    <span>Luca · Lightweight Universal Conversational Architecture</span>
+    <span><a href="/story/">Story</a> · <a href="/cli/">CLI</a> · <a href="/sdk/">SDK</a> · <a href="/desktop/">Desktop</a> · <a href="/gym/">Gym</a> · <a href="https://github.com/soederpop/luca">GitHub</a></span>
+  </div>
+</footer>
+
+<script type="module">
+import { boot } from '/assets/bricks.js'
+boot()
+</script>
 </body>
 </html>

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Luca Gym social card</title>
+<!-- Source for assets/og-gym.png. Render at 1200 x 630 with any headless browser while the site is served. -->
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600&family=Archivo+Black&family=IBM+Plex+Mono:wght@500;700&display=block" rel="stylesheet" />
+<style>
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  body { background: #f4efe4; color: #1a1815; font-family: "Archivo", sans-serif; position: relative; }
+  .frame { position: absolute; inset: 28px; border: 4px solid #1a1815; }
+  .tag { position: absolute; left: 72px; top: 76px; display: flex; border: 3px solid #1a1815; font: 700 20px "IBM Plex Mono", monospace; letter-spacing: .06em; text-transform: uppercase; }
+  .tag span { padding: 7px 14px; }
+  .tag .num { background: #d7301f; color: #fff; border-right: 3px solid #1a1815; }
+  h1 { position: absolute; left: 68px; top: 150px; margin: 0; font: 400 112px/0.98 "Archivo Black", sans-serif; letter-spacing: -0.035em; width: 640px; }
+  .foot { position: absolute; left: 72px; bottom: 74px; display: flex; align-items: center; gap: 16px; font: 400 30px "Archivo Black", sans-serif; }
+  .foot svg { width: 46px; height: 46px; }
+  .foot .url { font: 500 22px "IBM Plex Mono", monospace; color: #645d52; margin-left: 10px; }
+  #art { position: absolute; right: 78px; top: 78px; width: 380px; }
+  #art svg { width: 100%; height: auto; }
+  #art text { display: none; }
+  h1 { width: 560px; font-size: 104px; }
+  #art { right: 64px; top: 64px; width: 500px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  #art img { width: 100%; aspect-ratio: 1000 / 714; object-fit: cover; border: 3px solid #1a1815; box-shadow: 6px 6px 0 #1a1815; display: block; }
+  .sub { position: absolute; left: 72px; top: 386px; font: 500 22px/1.35 "IBM Plex Mono", monospace; color: #645d52; width: 520px; }
+</style>
+</head>
+<body>
+  <div class="frame"></div>
+  <div class="tag"><span class="num">Gym</span><span>10 runs · real CAD</span></div>
+  <h1>Brief in. Part out.</h1>
+  <div class="sub">Solid, shop drawing and finished model, from one written brief.</div>
+  <div class="foot"><i id="logo"></i>luca<span class="url">luca-js.soederpop.com/gym</span></div>
+  <div id="art">
+    <img src="/gym/media/09-hinge-finish.webp" alt="" />
+    <img src="/gym/media/10-chef-knife-finish.webp" alt="" />
+    <img src="/gym/media/05-impeller-finish.webp" alt="" />
+    <img src="/gym/media/07-precision-shaft-finish.webp" alt="" />
+  </div>
+  <script type="module">
+    import { logo } from '/assets/bricks.js'
+    document.getElementById('logo').outerHTML = logo
+    Promise.all([document.fonts.ready, ...[...document.images].map(i => i.decode())]).then(() => document.body.dataset.ready = '1')
+  </script>
+</body>
+</html>
