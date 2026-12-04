@@ -210,6 +210,7 @@ export class Tunnel extends Feature<TunnelState, TunnelOptions> {
       }
       const timer = setTimeout(() => fail(new Error(`cloudflared did not connect ${origin} within ${Math.round(timeoutMs / 1000)}s`)), timeoutMs)
 
+      let exited = false
       const onChunk = (chunk: any) => {
         for (const raw of String(chunk).split('\n')) {
           const line = raw.trim()
@@ -219,7 +220,7 @@ export class Tunnel extends Feature<TunnelState, TunnelOptions> {
           const parsed = parseCloudflaredLine(line)
           url ??= parsed.url
           registered ||= parsed.registered
-          if (!settled && url && registered) {
+          if (!settled && !exited && url && registered) {
             settled = true
             clearTimeout(timer)
             this.setState({ open: true, url })
@@ -232,11 +233,16 @@ export class Tunnel extends Feature<TunnelState, TunnelOptions> {
       child.stderr?.on?.('data', onChunk)
       child.on?.('error', (error: Error) => fail(error))
       child.on?.('exit', (code: number | null) => {
+        exited = true
         if (this._child === child) this._child = undefined
         const wasOpen = this.isOpen
         this.setState({ open: false, url: undefined })
         if (wasOpen) this.emit('closed')
-        fail(new Error(`cloudflared exited${code === null ? '' : ` with code ${code}`} before the tunnel connected${tail ? `: ${tail}` : ''}`))
+        // 'exit' can come before the last output, which says why. 'close' comes
+        // after it, but waits for anything that still holds the pipes.
+        const report = () => fail(new Error(`cloudflared exited${code === null ? '' : ` with code ${code}`} before the tunnel connected${tail ? `: ${tail}` : ''}`))
+        child.on?.('close', report)
+        setTimeout(report, 500)
       })
     })
   }
