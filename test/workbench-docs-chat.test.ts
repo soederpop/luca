@@ -406,7 +406,7 @@ describe('assistants and chat', () => {
 		expect(open.ok).toBe(true)
 		expect(open.conversationId).toMatch(/^desk-\d{8}-/)
 		expect(open.messages).toEqual([])
-		expect(open.tools).toEqual(['add', 'createCanvas', 'canvasEval', 'canvasSnapshot', 'canvasEvents', 'listCanvases', 'resetCanvas', 'startRun', 'readRun', 'stopRun', 'listRuns', 'askUser'])
+		expect(open.tools).toEqual(['add', 'createCanvas', 'canvasEval', 'canvasSnapshot', 'canvasEvents', 'listCanvases', 'resetCanvas', 'replaceCanvas', 'startRun', 'readRun', 'stopRun', 'listRuns', 'askUser'])
 		const id = open.conversationId
 
 		const sock = await frames(wb)

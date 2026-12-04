@@ -638,8 +638,51 @@ describe('workbench canvases', () => {
 	it('gives chat assistants the canvas tools', async () => {
 		const open = await (await api(wb).post('/chat/open', { assistant: 'helper' })).json()
 		expect(open.ok).toBe(true)
-		for (const t of ['createCanvas', 'canvasEval', 'canvasSnapshot', 'canvasEvents', 'listCanvases', 'resetCanvas']) expect(open.tools).toContain(t)
+		for (const t of ['createCanvas', 'canvasEval', 'canvasSnapshot', 'canvasEvents', 'listCanvases', 'resetCanvas', 'replaceCanvas']) expect(open.tools).toContain(t)
 	})
+
+	it('replaces the contents of one canvas with another, in place', async () => {
+		const make = async (title: string) => (await (await api(wb).post('/canvases', { title, open: false })).json()).canvas
+		const post = async (path: string, body: any) => (await api(wb).post(path, body)).json()
+		const a = await make('Target'), b = await make('Source')
+		const keyOf = (c: any) => new URL(c.url).searchParams.get('key')!
+		const evals = (p: any) => p.got.filter((m: any) => m.type === 'eval').map((m: any) => m.code.trim().replace(/;$/, ''))
+		const pageA = await fakePage(wb, a.id, keyOf(a))
+		await post(`/canvases/${a.id}/eval`, { code: '"old"' })
+
+		// Nothing saved, itself, no such canvas: refused, and the target keeps what it has.
+		for (const from of [b.id, a.id, 'nope']) expect((await post(`/canvases/${a.id}/replace`, { from })).ok).toBe(false)
+		expect((await (await api(wb).get(`/canvases/${a.id}`)).json()).evals).toBe(1)
+
+		const pageB = await fakePage(wb, b.id, keyOf(b))
+		await post(`/canvases/${b.id}/eval`, { code: '"one"' })
+		await post(`/canvases/${b.id}/eval`, { code: '"two"' })
+
+		const pending = post(`/canvases/${a.id}/replace`, { from: b.id })
+		for (let i = 0; i < 100 && !pageA.got.some((m) => m.type === 'reload'); i++) await Bun.sleep(20)
+		expect(pageA.got.some((m) => m.type === 'reload')).toBe(true)
+		// It lost the link instead of reloading: the old drawing is sent to reload again.
+		pageA.ws.close()
+		const stale = await fakePage(wb, a.id, keyOf(a), false)
+		for (let i = 0; i < 100 && !stale.got.some((m) => m.type === 'reload'); i++) await Bun.sleep(20)
+		expect(stale.got.some((m) => m.type === 'reload')).toBe(true)
+		stale.ws.close()
+
+		const fresh = await fakePage(wb, a.id, keyOf(a))
+		const done = await pending
+		expect(done).toMatchObject({ ok: true, ready: true })
+		expect(done.errors).toBeUndefined()
+		expect(done.canvas).toMatchObject({ id: a.id, title: 'Source', evals: 2, url: a.url })
+		expect(evals(fresh).map((c: string) => c.replace(/["'()]/g, ''))).toEqual(['one', 'two'])
+
+		// The copy is its own: drawing on the target leaves the source alone.
+		await post(`/canvases/${a.id}/eval`, { code: '"three"' })
+		expect((await (await api(wb).get(`/canvases/${a.id}`)).json()).evals).toBe(3)
+		expect((await (await api(wb).get(`/canvases/${b.id}`)).json()).evals).toBe(2)
+		expect(pageB.got.some((m) => m.type === 'reload')).toBe(false)
+		fresh.ws.close()
+		pageB.ws.close()
+	}, 30_000)
 
 	it('keeps canvases across a host restart', async () => {
 		wb.proc.kill()

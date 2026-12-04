@@ -215,7 +215,10 @@ export type CanvasRecord = {
 	/** Resolves the waiters for the page's next link. */
 	waiters: Array<() => void>
 	pending: Map<string, Pending>
-	replaying: boolean
+	/** The saved code changed under the page (reset, replace): what it shows is old until it loads fresh. */
+	stale: boolean
+	/** What failed the last time the saved code ran again. */
+	replayErrors: string[]
 	/** The page said hello and its replay is done: evals may go. */
 	ready: boolean
 	/** Extra HTTPS hosts this page may reach, from the config of the assistant whose chat opened it. */
@@ -683,6 +686,9 @@ export class DesktopCanvas extends Feature<DesktopCanvasState, DesktopCanvasOpti
 	/** Drop the saved code and reload the page: blank again. */
 	reset(): boolean { return this.host.reset(this.id) }
 
+	/** Show what another canvas shows: take a copy of its saved code and title. The other canvas stays as it is. */
+	replaceWith(from: string, opts: { title?: string; chat?: string } = {}): Promise<any> { return this.host.replace(this.id, from, opts) }
+
 	/** @internal Copy the record into observable state. */
 	sync() {
 		const c = this.record
@@ -911,7 +917,8 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 			chats: new Set(),
 			waiters: [],
 			pending: new Map(),
-			replaying: false,
+			stale: false,
+			replayErrors: [],
 			ready: false,
 			allowDomains: canvasAllowDomains(allow.domains).domains,
 			...(allow.openedBy ? { openedBy: allow.openedBy } : {}),
@@ -1013,8 +1020,51 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 		c.events = []
 		this.save(c)
 		this.touch(c)
-		this.sendTo(c, { type: 'reload' })
+		this.reload(c)
 		return true
+	}
+
+	/** Have the page load fresh and run the saved code as it is now. Evals wait until it did. */
+	private reload(c: CanvasRecord) {
+		c.stale = true
+		c.ready = false
+		this.sendTo(c, { type: 'reload' })
+	}
+
+	/**
+	 * Replace what a canvas shows with a copy of another canvas: its saved
+	 * code and its title (or `title`). The tile keeps its place, id and key;
+	 * the other canvas stays as it is. Only saved code is copied, so what the
+	 * page was clicked or typed into, and what drew with `keep: false`, is
+	 * not. Allowed domains are not copied either: a person sets those.
+	 */
+	async replace(id: string, from: string, opts: { title?: string; chat?: string } = {}): Promise<any> {
+		this.load()
+		const c = this.record(id)
+		if (!c) return { ok: false, error: `no canvas ${id}` }
+		const source = this.record(from)
+		if (!source) return { ok: false, error: `no canvas ${from}` }
+		if (c === source) return { ok: false, error: 'a canvas cannot replace itself' }
+		if (!source.log.length) return { ok: false, error: `canvas ${from} has no saved code to copy (it is blank, or drew with keep: false). resetCanvas makes a canvas blank.` }
+		c.log = [...source.log]
+		c.events = []
+		c.replayErrors = []
+		c.title = String(opts.title || '').trim() || source.title
+		this.save(c)
+		this.touch(c)
+		this.reload(c)
+		// Opens the tile if it is closed; an open one takes the new title.
+		this.broadcastOpen(c, opts.chat)
+		const ready = await this.waitForPage(c, CONNECT_WAIT_MS)
+		const missing = source.allowDomains.filter((d) => !c.allowDomains.includes(d))
+		return {
+			ok: true,
+			ready,
+			canvas: this.view(c),
+			...(c.replayErrors.length ? { errors: [...c.replayErrors] } : {}),
+			...(missing.length ? { missingDomains: missing } : {}),
+			...(ready ? {} : { note: 'The page has not loaded the new contents yet. canvasEval waits for it.' }),
+		}
 	}
 
 	events(id: string, since = 0): { status: number; body: any } {
@@ -1181,10 +1231,13 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 				c.theme = parseCanvasTheme(msg.theme) ?? c.theme
 				this.broadcast({ type: 'canvas-state', id: c.id, text: 'open', at: Date.now() })
 				this.touch(c)
+				// It lost the host while its saved code changed: what it shows is old.
+				if (c.stale && !msg.fresh) { this.reload(c); return }
+				c.stale = false
 				// A page that just loaded is blank: draw the saved code again, then let waiters in.
 				// A page that only lost the host (it restarted) still has its drawing.
-				void (msg.fresh ? this.replay(c) : Promise.resolve()).finally(() => {
-					if (c.ws !== ws) return
+				void (msg.fresh ? this.replay(c, ws) : Promise.resolve()).finally(() => {
+					if (c.ws !== ws || c.stale) return
 					c.ready = true
 					const waiters = c.waiters
 					c.waiters = []
@@ -1229,16 +1282,17 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 		}
 	}
 
-	private async replay(c: CanvasRecord) {
-		if (!c.log.length || c.replaying) return
-		c.replaying = true
-		try {
-			for (const code of c.log) {
-				const answer = await this.rawEval(c, code, EVAL_TIMEOUT_MS)
-				if (!answer.ok) console.error(`[workbench] canvas ${c.id}: saved code failed again: ${answer.error}`)
-			}
-		} finally {
-			c.replaying = false
+	/** Run the saved code in a page that just loaded. Stops when that page is gone or the saved code changed. */
+	private async replay(c: CanvasRecord, ws: WebSocket) {
+		const log = c.log
+		c.replayErrors = []
+		for (const code of [...log]) {
+			if (c.ws !== ws || c.log !== log) return
+			const answer = await this.rawEval(c, code, EVAL_TIMEOUT_MS)
+			if (c.ws !== ws || c.log !== log) return
+			if (answer.ok) continue
+			c.replayErrors.push(String(answer.error))
+			console.error(`[workbench] canvas ${c.id}: saved code failed again: ${answer.error}`)
 		}
 	}
 
@@ -1304,8 +1358,10 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 		}
 		const js = this.toJs(code)
 		const started = Date.now()
+		const log = c.log
 		const answer = await this.rawEval(c, js, Math.min(Math.max(1000, opts.timeoutMs ?? EVAL_TIMEOUT_MS), 120_000))
-		if (answer.ok && opts.keep !== false) {
+		// A reset or replace while it ran: the page it drew on is gone.
+		if (answer.ok && opts.keep !== false && c.log === log) {
 			c.log.push(js)
 			if (c.log.length > MAX_LOG) c.log.splice(0, c.log.length - MAX_LOG)
 			this.save(c)
@@ -1455,6 +1511,11 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 			resetCanvas: z.object({
 				id: z.string().describe('The canvas id'),
 			}).describe('Make a canvas blank again: drop its saved code and reload the page.'),
+			replaceCanvas: z.object({
+				id: z.string().describe('The canvas to change. It keeps its id and its place on screen'),
+				from: z.string().describe('The canvas to copy. It stays as it is'),
+				title: z.string().optional().describe('A new title. Default: the title of the canvas it copies'),
+			}).describe('Replace the contents of one canvas with a copy of another, in place. What the first canvas had is lost. Copies the saved code, not what a person typed or clicked since, and not code that ran with keep: false. `errors` lists copied code that failed. `missingDomains` lists hosts the other canvas may reach and this one may not: only a person can allow them. `ready` false: the page has not loaded yet.'),
 		}
 		const handlers = {
 			createCanvas: async (args: { title?: string; id?: string }) => {
@@ -1480,6 +1541,11 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 			canvasEvents: async (args: { id: string; since?: number }) => this.events(String(args?.id || ''), Number(args?.since) || 0).body,
 			listCanvases: async () => ({ canvases: this.list() }),
 			resetCanvas: async (args: { id: string }) => (this.reset(String(args?.id || '')) ? { ok: true } : { ok: false, error: `no canvas ${args?.id}` }),
+			replaceCanvas: async (args: { id: string; from: string; title?: string }) => {
+				const id = String(args?.id || '')
+				const answer = await this.replace(id, String(args?.from || ''), { title: args?.title, chat })
+				return answer.ok ? { ...answer, ...this.report(id, chat) } : answer
+			},
 		}
 		let names = Object.keys(schemas) as Array<keyof typeof schemas>
 		if (opts.only) names = names.filter((n) => opts.only!.includes(n))

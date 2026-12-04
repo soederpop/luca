@@ -19,6 +19,7 @@ The workbench host serves the page, so canvas tools exist only in a chat the wor
 | `canvasEvents({ id, since })` | Events the page sent with `emit(name, data)`, and page errors (name `error`). |
 | `listCanvases()` | All canvases of the project, open or not. |
 | `resetCanvas({ id })` | Drops the saved code and reloads: a blank canvas. |
+| `replaceCanvas({ id, from, title? })` | Puts a copy of canvas `from` in canvas `id`, in place. `from` stays as it is; what `id` had is lost. Use it to show a draft you drew on another canvas. Copies saved code only. |
 
 ## The loop: draw, look, fix
 

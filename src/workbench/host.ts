@@ -699,6 +699,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 				if (seg[2] === 'shot') return sendJson(res, 200, await canvases.snapshot(id))
 				if (seg[2] === 'snapshot') { const answer = canvases.answerSnapshot(body); return sendJson(res, answer.status, answer.body) }
 				if (seg[2] === 'reset') return canvases.reset(id) ? sendJson(res, 200, { ok: true }) : sendJson(res, 404, { error: `no canvas ${id}` })
+				if (seg[2] === 'replace') return sendJson(res, 200, await canvases.replace(id, String(body?.from || ''), { title: body?.title }))
 				if (seg[2] === 'remove') return canvases.remove(id) ? sendJson(res, 200, { ok: true }) : sendJson(res, 404, { error: `no canvas ${id}` })
 			}
 			return sendJson(res, 404, { error: 'not found' })
