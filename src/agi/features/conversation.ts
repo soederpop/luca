@@ -503,7 +503,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 			cost: { inputCost: 0, outputCost: 0, totalCost: 0 },
 			estimatedInputTokens: 0,
 			compactionCount: 0,
-			contextWindow: this.options.contextWindow || getContextWindow(this.options.model || 'gpt-5.4-mini'),
+			contextWindow: this.contextWindowFor(this.options.model || 'gpt-5.4-mini'),
 			tools: (this.options.tools || {}) as Record<string, ConversationTool>,
 			callMaxTokens: null,
 			messagesVersion: 0,
@@ -869,7 +869,7 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 			?? (change.providerGiven ? (this.configuredProviderDefaultModel ?? previous.model) : previous.model)
 
 		this.state.set('model', model)
-		this.state.set('contextWindow', this.options.contextWindow || getContextWindow(model))
+		this.state.set('contextWindow', this.contextWindowFor(model))
 		this.state.set('api', this.apiMode)
 		this.state.set('lastResponseId', null)
 		this.state.set('lastResponseMessageCount', null)
@@ -1166,9 +1166,16 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 		return 'max_tokens'
 	}
 
-	/** The context window size for the current model (from options override or auto-detected). */
+	/** The context window size for the current model: the option given, the local chat server's size on the `local` provider, or the size known for the model name. */
 	get contextWindow(): number {
-		return this.options.contextWindow || getContextWindow(this.model)
+		return this.contextWindowFor(this.model)
+	}
+
+	/** On `local` the server's size is the limit. The model name says nothing about it. */
+	private contextWindowFor(model: string): number {
+		if (this.options.contextWindow) return this.options.contextWindow
+		if (this.effectiveProvider === 'local') return (this.container.feature('llamaServer') as any).chatContextSize
+		return getContextWindow(model)
 	}
 
 	/** Whether the conversation is approaching the context limit. */
@@ -1957,9 +1964,9 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 	 * feature, threading through providerOptions and any continuation data
 	 * (codex/claude-session ids) captured from the previous response.
 	 */
-	private resolveConfiguredProvider(apiMode?: 'openai-responses' | 'openai-chat-completions'): Promise<ResolvedModelProvider> {
+	private async resolveConfiguredProvider(apiMode?: 'openai-responses' | 'openai-chat-completions'): Promise<ResolvedModelProvider> {
 		const previousProviderData = this.state.get('lastProviderData')
-		return this.container.feature('modelProviders').resolve({
+		const resolved = await this.container.feature('modelProviders').resolve({
 			provider: this.effectiveProvider,
 			model: this.options.model,
 			providerOptions: {
@@ -1973,6 +1980,9 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 				...(previousProviderData ? { previousProviderData } : {}),
 			},
 		})
+		// Resolving `local` starts or finds the server, so its real size is known now.
+		if (this.effectiveProvider === 'local') this.state.set('contextWindow', this.contextWindow)
+		return resolved
 	}
 
 	/**

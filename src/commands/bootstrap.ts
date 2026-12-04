@@ -381,6 +381,8 @@ export const DEFAULT_ENV = [
 	'# LUCA_CHAT_MODEL=~/models/my-model-Q4_K_M.gguf',
 	'# Vision projector for that model, so it can read images.',
 	'# LUCA_CHAT_MMPROJ=~/models/mmproj-my-model.gguf',
+	'# Context size of the local chat server, in tokens (default: 16384).',
+	'# LUCA_CHAT_CONTEXT=32768',
 	'# Override the pinned llama.cpp release tag / platform asset (advanced).',
 	'# LUCA_LLAMA_RELEASE=b1234',
 	'# LUCA_LLAMA_ASSET=llama-b1234-bin-macos-arm64.tar.gz',

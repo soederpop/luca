@@ -25,12 +25,13 @@ export const LlamaServerOptionsSchema = FeatureOptionsSchema.extend({
 	mmproj: z.string().optional().describe('Path of the vision projector .gguf for the chat model (defaults to LUCA_CHAT_MMPROJ)'),
 	chatPort: z.number().default(8143).describe('Port the chat inference server listens on'),
 	embeddingPort: z.number().default(8144).describe('Port the embedding server listens on'),
-	contextSize: z.number().default(16384).describe('Context size (-c) passed to the chat server'),
+	contextSize: z.number().optional().describe('Context size (-c) passed to the chat server, in tokens (defaults to LUCA_CHAT_CONTEXT, then 16384)'),
 	readyTimeoutMs: z.number().default(180_000).describe('Max time to wait for a spawned server to answer /health (model load can be slow)'),
 	idleTimeoutMs: z.number().default(900_000).describe('Idle shutdown: a detached watchdog stops the server after this long with no requests, so it does not hog memory (default 15 minutes; 0 disables)'),
 })
 
 export const LlamaServerStateSchema = FeatureStateSchema.extend({
+	chatContextSize: z.number().optional().describe('Context size the running chat server reported, in tokens'),
 	chatServerRunning: z.boolean().default(false).describe('Whether the chat server answered its last health probe'),
 	embeddingServerRunning: z.boolean().default(false).describe('Whether the embedding server answered its last health probe'),
 })
@@ -171,6 +172,18 @@ function userPath(path: string): string {
 	return resolve(path.startsWith('~/') ? join(homedir(), path.slice(2)) : path)
 }
 
+/** Default context size of the chat server, in tokens. */
+export const DEFAULT_CHAT_CONTEXT = 16384
+
+/** The chat server context size to ask for: the option given, then `LUCA_CHAT_CONTEXT`, then the default. */
+export function resolvedChatContext(option?: number): number {
+	if (option) return option
+	const raw = process.env.LUCA_CHAT_CONTEXT?.trim()
+	if (!raw) return DEFAULT_CHAT_CONTEXT
+	if (!/^[1-9]\d*$/.test(raw)) throw new Error(`LUCA_CHAT_CONTEXT must be a whole number of tokens, such as 32768. It is "${raw}".`)
+	return Number(raw)
+}
+
 /** The vision projector in use: the option given, then `LUCA_CHAT_MMPROJ`. */
 export function resolvedMmproj(option?: string): string | undefined {
 	const path = option || process.env.LUCA_CHAT_MMPROJ
@@ -265,7 +278,7 @@ export async function ensureServerProcess(opts: EnsureServerProcessOptions): Pro
 		// chunks semanticSearch produces. 2048 matches embedding-gemma's context.
 		...(opts.embedding
 			? ['--embedding', '-c', '2048', '-b', '2048', '-ub', '2048']
-			: ['--jinja', '-c', String(opts.contextSize ?? 16384), ...(opts.mmproj ? ['--mmproj', opts.mmproj] : [])]),
+			: ['--jinja', '-c', String(opts.contextSize ?? DEFAULT_CHAT_CONTEXT), ...(opts.mmproj ? ['--mmproj', opts.mmproj] : [])]),
 	]
 	const child = spawn(binary, args, {
 		cwd: dirname(binary),
@@ -462,14 +475,19 @@ export async function runWatchdog(opts: WatchdogOptions): Promise<'stopped-idle'
 	}
 }
 
-/** The model file a running llama-server loaded, or undefined when it does not say. */
-export async function servedModelPath(port: number): Promise<string | undefined> {
+/** What a running llama-server says it loaded: the model file and the context size of one conversation. */
+export async function servedProps(port: number): Promise<{ modelPath?: string; contextSize?: number }> {
 	try {
 		const res = await fetch(`http://127.0.0.1:${port}/props`, { signal: AbortSignal.timeout(2000) })
-		const path = res.ok ? ((await res.json()) as any)?.model_path : undefined
-		return typeof path === 'string' ? path : undefined
+		const props = res.ok ? ((await res.json()) as any) : undefined
+		const path = props?.model_path
+		const size = props?.default_generation_settings?.n_ctx
+		return {
+			modelPath: typeof path === 'string' ? path : undefined,
+			contextSize: typeof size === 'number' && size > 0 ? size : undefined,
+		}
 	} catch {
-		return undefined
+		return {}
 	}
 }
 
@@ -527,6 +545,15 @@ export class LlamaServer extends Feature<LlamaServerState, LlamaServerOptions> {
 	/** The model id sent in requests. A .gguf path becomes its file name without the extension. */
 	get chatModelId(): string {
 		return chatModelIdOf(this.chatModel)
+	}
+
+	/**
+	 * The chat server's context size in tokens: what the running server reported,
+	 * else the size it will be started with. A reused server can have another size
+	 * than the one configured here.
+	 */
+	get chatContextSize(): number {
+		return this.state.get('chatContextSize') ?? resolvedChatContext(this.options.contextSize)
 	}
 
 	/** Directory the release archive is extracted into (binary + its shared libraries). */
@@ -663,7 +690,9 @@ export class LlamaServer extends Feature<LlamaServerState, LlamaServerOptions> {
 			embedding: false,
 			mmproj: resolvedMmproj(this.options.mmproj),
 		})
-		await this.requireServedModel()
+		const served = await servedProps(this.options.chatPort)
+		this.requireServedModel(served.modelPath)
+		this.state.set('chatContextSize', served.contextSize)
 		this.state.set('chatServerRunning', true)
 		return this.chatBaseURL
 	}
@@ -697,7 +726,10 @@ export class LlamaServer extends Feature<LlamaServerState, LlamaServerOptions> {
 			if (pid > 0) process.kill(pid, 'SIGTERM')
 		} catch { /* already gone */ }
 		rmSync(pidFile, { force: true })
-		if (port === this.options.chatPort) this.state.set('chatServerRunning', false)
+		if (port === this.options.chatPort) {
+			this.state.set('chatServerRunning', false)
+			this.state.set('chatContextSize', undefined)
+		}
 		if (port === this.options.embeddingPort) this.state.set('embeddingServerRunning', false)
 		this.emit('serverStopped', { port })
 		return true
@@ -753,9 +785,8 @@ export class LlamaServer extends Feature<LlamaServerState, LlamaServerOptions> {
 	 * answers from a different one. It is not restarted here, because another
 	 * luca process may be using it.
 	 */
-	private async requireServedModel(): Promise<void> {
+	private requireServedModel(served?: string): void {
 		if (!isGgufPath(this.chatModel)) return
-		const served = await servedModelPath(this.options.chatPort)
 		if (!served || resolve(served) === this.chatModelPath) return
 		throw new Error(
 			`Port ${this.options.chatPort} already serves ${served}, not ${this.chatModelPath}. ` +
@@ -770,7 +801,7 @@ export class LlamaServer extends Feature<LlamaServerState, LlamaServerOptions> {
 	private async ensureServer(opts: { modelPath: string; port: number; embedding: boolean; mmproj?: string }): Promise<void> {
 		await ensureServerProcess({
 			...opts,
-			contextSize: this.options.contextSize,
+			contextSize: opts.embedding ? undefined : resolvedChatContext(this.options.contextSize),
 			readyTimeoutMs: this.options.readyTimeoutMs,
 			releaseTag: this.options.releaseTag,
 			idleTimeoutMs: this.options.idleTimeoutMs,
