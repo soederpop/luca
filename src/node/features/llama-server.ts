@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync, rmSync, r
 import { rename, rm } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { join, dirname, resolve } from 'node:path'
+import { join, dirname, resolve, basename } from 'node:path'
 import { homedir } from 'node:os'
 import { lucaHome } from '../../setup/paths.js'
 
@@ -21,7 +21,8 @@ declare module 'luca/feature' {
 
 export const LlamaServerOptionsSchema = FeatureOptionsSchema.extend({
 	releaseTag: z.string().optional().describe('llama.cpp GitHub release tag to install (defaults to the pinned known-good build)'),
-	chatModel: z.string().optional().describe('Local chat model name (defaults to the pinned default chat model)'),
+	chatModel: z.string().optional().describe('Local chat model: a supported model name, or the path of any .gguf file (defaults to LUCA_CHAT_MODEL, then the saved choice, then the pinned default)'),
+	mmproj: z.string().optional().describe('Path of the vision projector .gguf for the chat model (defaults to LUCA_CHAT_MMPROJ)'),
 	chatPort: z.number().default(8143).describe('Port the chat inference server listens on'),
 	embeddingPort: z.number().default(8144).describe('Port the embedding server listens on'),
 	contextSize: z.number().default(16384).describe('Context size (-c) passed to the chat server'),
@@ -60,8 +61,9 @@ export type LlamaServerState = z.infer<typeof LlamaServerStateSchema>
  *
  * Pin a b-tag, not a vX.Y.Z tag: llama.cpp's stable releases ship no binaries.
  * Looped models (Inkling 2) give wrong output on builds before b12611.
+ * Qwen4 does not load on builds before its tokenizer support merged (b12973 has it).
  */
-export const PINNED_LLAMA_RELEASE = 'b12931'
+export const PINNED_LLAMA_RELEASE = 'b12973'
 
 /** Default local chat model — Gemma 4 E2B instruction-tuned, Q4_K_M (~3.1GB). */
 export const DEFAULT_CHAT_MODEL = 'gemma-4-E2B-it-Q4_K_M'
@@ -154,8 +156,33 @@ export function resolvedChatModel(option?: string): string {
 	return option || process.env.LUCA_CHAT_MODEL || savedChatModel() || DEFAULT_CHAT_MODEL
 }
 
-/** Model weights live in the same cache dir the embedding weights use. */
+/** Whether a chat model value is the path of a .gguf file and not a model name. */
+export function isGgufPath(model: string): boolean {
+	return model.toLowerCase().endsWith('.gguf')
+}
+
+/** The model id for a chat model value. A .gguf path becomes its file name without the extension. */
+export function chatModelIdOf(model: string): string {
+	return isGgufPath(model) ? basename(model).slice(0, -'.gguf'.length) : model
+}
+
+/** Absolute form of a user-given path. `~` is expanded here because a value from a .env file never passes through a shell. */
+function userPath(path: string): string {
+	return resolve(path.startsWith('~/') ? join(homedir(), path.slice(2)) : path)
+}
+
+/** The vision projector in use: the option given, then `LUCA_CHAT_MMPROJ`. */
+export function resolvedMmproj(option?: string): string | undefined {
+	const path = option || process.env.LUCA_CHAT_MMPROJ
+	return path ? userPath(path) : undefined
+}
+
+/**
+ * Where a chat model's weights are: a .gguf path is used as given, and a model
+ * name maps to the cache dir the embedding weights use.
+ */
 export function chatModelPath(modelName: string): string {
+	if (isGgufPath(modelName)) return userPath(modelName)
 	const source = CHAT_MODEL_SOURCES[modelName]
 	const filename = source?.filename ?? `${modelName}.gguf`
 	const cacheBase = process.env.XDG_CACHE_HOME || join(homedir(), '.cache')
@@ -182,6 +209,8 @@ export interface EnsureServerProcessOptions {
 	modelPath: string
 	/** Port to serve on. */
 	port: number
+	/** Vision projector GGUF for a chat server (--mmproj). */
+	mmproj?: string
 	/** Run as an embedding server (--embedding) instead of a chat server. */
 	embedding?: boolean
 	/** Context size for chat servers (-c). */
@@ -207,6 +236,9 @@ export const DEFAULT_IDLE_TIMEOUT_MS = 900_000
 export async function ensureServerProcess(opts: EnsureServerProcessOptions): Promise<string> {
 	const baseURL = `http://127.0.0.1:${opts.port}/v1`
 	const idleMs = opts.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS
+	if (opts.mmproj && !existsSync(opts.mmproj)) {
+		throw new Error(`Vision projector not found at ${opts.mmproj} — check LUCA_CHAT_MMPROJ or the mmproj option.`)
+	}
 	if (await probeHealth(opts.port) === 'ok') {
 		// Revive the idle watchdog if it died while the server kept running
 		ensureWatchdog(opts.port, idleMs)
@@ -233,7 +265,7 @@ export async function ensureServerProcess(opts: EnsureServerProcessOptions): Pro
 		// chunks semanticSearch produces. 2048 matches embedding-gemma's context.
 		...(opts.embedding
 			? ['--embedding', '-c', '2048', '-b', '2048', '-ub', '2048']
-			: ['--jinja', '-c', String(opts.contextSize ?? 16384)]),
+			: ['--jinja', '-c', String(opts.contextSize ?? 16384), ...(opts.mmproj ? ['--mmproj', opts.mmproj] : [])]),
 	]
 	const child = spawn(binary, args, {
 		cwd: dirname(binary),
@@ -430,6 +462,17 @@ export async function runWatchdog(opts: WatchdogOptions): Promise<'stopped-idle'
 	}
 }
 
+/** The model file a running llama-server loaded, or undefined when it does not say. */
+export async function servedModelPath(port: number): Promise<string | undefined> {
+	try {
+		const res = await fetch(`http://127.0.0.1:${port}/props`, { signal: AbortSignal.timeout(2000) })
+		const path = res.ok ? ((await res.json()) as any)?.model_path : undefined
+		return typeof path === 'string' ? path : undefined
+	} catch {
+		return undefined
+	}
+}
+
 /** One /health round trip. llama-server answers 200 when the model is loaded, 503 while loading. */
 export async function probeHealth(port: number, timeoutMs = 2000): Promise<'ok' | 'loading' | 'down'> {
 	try {
@@ -476,9 +519,14 @@ export class LlamaServer extends Feature<LlamaServerState, LlamaServerOptions> {
 		return resolvedReleaseTag(this.options.releaseTag)
 	}
 
-	/** The configured local chat model name. */
+	/** The configured local chat model: a supported name, or the path of a .gguf file. */
 	get chatModel(): string {
 		return resolvedChatModel(this.options.chatModel)
+	}
+
+	/** The model id sent in requests. A .gguf path becomes its file name without the extension. */
+	get chatModelId(): string {
+		return chatModelIdOf(this.chatModel)
 	}
 
 	/** Directory the release archive is extracted into (binary + its shared libraries). */
@@ -583,6 +631,11 @@ export class LlamaServer extends Feature<LlamaServerState, LlamaServerOptions> {
 	 */
 	async downloadChatModel(modelName: string = this.chatModel): Promise<string> {
 		const source = CHAT_MODEL_SOURCES[modelName]
+		if (isGgufPath(modelName)) {
+			const path = chatModelPath(modelName)
+			if (existsSync(path)) return path
+			throw new Error(`No model file at ${path}. Check LUCA_CHAT_MODEL or the chatModel option.`)
+		}
 		if (!source) {
 			throw new Error(
 				`No download source for chat model "${modelName}". ` +
@@ -598,7 +651,8 @@ export class LlamaServer extends Feature<LlamaServerState, LlamaServerOptions> {
 	/**
 	 * Ensure a llama-server is healthy on the chat port, spawning one if needed.
 	 * Reuses a server another luca process already started. Throws with setup
-	 * guidance when the binary or model weights are missing.
+	 * guidance when the binary or model weights are missing. When the chat model
+	 * is a .gguf path, it also throws if the running server loaded another file.
 	 *
 	 * @returns The OpenAI-compatible base URL of the chat server
 	 */
@@ -607,7 +661,9 @@ export class LlamaServer extends Feature<LlamaServerState, LlamaServerOptions> {
 			modelPath: this.requireChatInstalled(),
 			port: this.options.chatPort,
 			embedding: false,
+			mmproj: resolvedMmproj(this.options.mmproj),
 		})
+		await this.requireServedModel()
 		this.state.set('chatServerRunning', true)
 		return this.chatBaseURL
 	}
@@ -679,6 +735,9 @@ export class LlamaServer extends Feature<LlamaServerState, LlamaServerOptions> {
 		if (!this.binaryInstalled) {
 			throw new Error('The llama-server binary is not installed. Run `luca setup` to download it.')
 		}
+		if (!this.chatModelInstalled && isGgufPath(this.chatModel)) {
+			throw new Error(`No model file at ${this.chatModelPath}. Check LUCA_CHAT_MODEL or the chatModel option.`)
+		}
 		if (!this.chatModelInstalled) {
 			throw new Error(
 				`The local chat model (${this.chatModel}) is not downloaded. Run \`luca setup\` to download it ` +
@@ -688,11 +747,27 @@ export class LlamaServer extends Feature<LlamaServerState, LlamaServerOptions> {
 		return this.chatModelPath
 	}
 
+	/**
+	 * The first healthy listener on the port wins, so a server that is already
+	 * up may hold another model. Someone who named an exact file must not get
+	 * answers from a different one. It is not restarted here, because another
+	 * luca process may be using it.
+	 */
+	private async requireServedModel(): Promise<void> {
+		if (!isGgufPath(this.chatModel)) return
+		const served = await servedModelPath(this.options.chatPort)
+		if (!served || resolve(served) === this.chatModelPath) return
+		throw new Error(
+			`Port ${this.options.chatPort} already serves ${served}, not ${this.chatModelPath}. ` +
+			`Stop it with \`luca eval "container.feature('llamaServer').stopServer()"\`, then retry.`
+		)
+	}
+
 	private pidFilePath(port: number): string {
 		return join(lucaHome(), `llama-server-${port}.pid`)
 	}
 
-	private async ensureServer(opts: { modelPath: string; port: number; embedding: boolean }): Promise<void> {
+	private async ensureServer(opts: { modelPath: string; port: number; embedding: boolean; mmproj?: string }): Promise<void> {
 		await ensureServerProcess({
 			...opts,
 			contextSize: this.options.contextSize,

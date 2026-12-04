@@ -2222,7 +2222,7 @@ export class ModelProviders extends Feature<ModelProvidersState> {
     if (profile.id === 'local') {
       const llama = this.container.feature('llamaServer') as any
       profile.baseURL = await llama.ensureChatServer()
-      profile.defaultModel = llama.chatModel
+      profile.defaultModel = llama.chatModelId
     }
     const providerOptions = { ...(profile.providerOptions ?? {}), ...(options.providerOptions ?? {}) }
     const apiKey = this.resolveApiKey(profile)

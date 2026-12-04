@@ -986,6 +986,9 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 		if (!provider) return undefined
 		const modelProviders = this.container.feature('modelProviders')
 		if (typeof provider === 'string') {
+			// The `local` profile's defaultModel is a static name. The model in use is
+			// the machine's choice, and without it the conversation reports the wrong one.
+			if (provider === 'local') return (this.container.feature('llamaServer') as any).chatModelId
 			return modelProviders.get(provider)?.defaultModel
 		}
 		if (typeof provider === 'object') {
