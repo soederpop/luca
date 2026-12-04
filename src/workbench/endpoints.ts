@@ -360,8 +360,9 @@ export class ServeControl {
 	private async begin(): Promise<ServeView> {
 		if (this.view.status === 'starting' || this.view.status === 'running') return this.view
 		const port = Number(await this.container.feature('networking').findOpenPort(FIRST_PORT))
-		// `--no-open`: serve opens a browser by default.
-		const run = this.runs.start('serve', ['--port', String(port), '--no-open'], (v) => this.exited(v))
+		// `--no-open`: serve opens a browser by default. `--host`: opening a tile
+		// starts this, so it must not put the project on the network.
+		const run = this.runs.start('serve', ['--port', String(port), '--host', '127.0.0.1', '--no-open'], (v) => this.exited(v))
 		this.set({ status: 'starting', port, url: `http://localhost:${port}`, runId: run.runId, error: null })
 		void this.probe(run.runId, port)
 		return this.view

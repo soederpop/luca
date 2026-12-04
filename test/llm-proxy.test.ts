@@ -179,6 +179,18 @@ describe('llmProxy lifecycle', () => {
     expect(proxy.state.get('healthy')).toBe(true)
   })
 
+  it('start() publishes on one address when a host is asked for', async () => {
+    const proxy = c.server('llmProxy', { port: 19417, host: '127.0.0.1' })
+    const spies = mockDocker(proxy)
+    spyOn(proxy, 'checkHealth').mockResolvedValue(true)
+    spyOn(proxy, 'configure').mockImplementation(async () => {
+      proxy.state.set('configured', true)
+      return proxy
+    })
+    await proxy.start()
+    expect(spies.run.mock.calls[0][1].ports).toEqual(['127.0.0.1:19417:4000'])
+  })
+
   it('start() pulls the image when it is not present locally', async () => {
     const proxy = c.server('llmProxy', { port: 19416 })
     const spies = mockDocker(proxy, { images: [] })

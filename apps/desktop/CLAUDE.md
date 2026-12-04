@@ -487,14 +487,14 @@ path outside the receiving project (or the plugins folder, for a link).
   the host does not (`fieldOf`).
 - **One serve child per host** (`ServeControl`). Start picks a free port
   from 3100 (`networking.findOpenPort`) and runs
-  `luca serve --port N --no-open` through `CommandRuns`, so it is a run:
+  `luca serve --port N --host 127.0.0.1 --no-open` through `CommandRuns`, so it is a run:
   its log is `GET /runs/<runId>` and the run frames, it dies on stop, on
   host close and in the host's exit handler, and the app's quit ends the
   host. `starting` until `GET /openapi.json` answers (30 s, then `failed`
   and stopped); an exit that was not a stop is `failed`, `error` = the
   child's last lines. `CommandRuns.start` takes an `onExit`. Closing the
-  endpoints tile does not stop the server; the host's end does. Serve binds
-  `0.0.0.0` (express default); requests go to `127.0.0.1`.
+  endpoints tile does not stop the server; the host's end does. The child
+  listens on `127.0.0.1` only, since opening a tile is enough to start it.
 - **Endpoints tile** `luca://<project>/endpoints` (`Space h`, the palette's
   `<project> endpoints`): routes with a method pill and the path (`:params`
   in the key color), the server card (`ServeBadge`, start/stop) and its log
@@ -1304,7 +1304,8 @@ code, the tools) and `desktopCanvas` (one per tile,
   `GET /canvases/<id>` (`{id, title, open, width, height, evals, createdAt, url}`;
   `url` holds the page key), `GET /canvases/<id>/events?since=`,
   `POST /canvases/<id>/eval` `{code, timeoutMs?, keep?}`, `…/shot` (a PNG
-  as `dataUrl`), `…/snapshot` (the app's answer), `…/reset`, `…/remove`.
+  as `dataUrl`), `…/snapshot` (the app's answer), `…/reset`,
+  `…/replace` `{from, title?}`, `…/remove`.
   Frames: `canvas-open` (`id`, `text` = title), `canvas-snapshot` (`id`,
   `requestId`), `canvas-state`, `canvas-event`, `canvas-closed`.
 - **The page** is `/canvas/<id>/?key=<key>`, the runtime
@@ -1364,12 +1365,16 @@ code, the tools) and `desktopCanvas` (one per tile,
   in it. `LUCA_WORKBENCH_TILE_URL` points the host at a stand-in tile
   server (tests, check runs). No Swift change: the route is on loopback.
 - **Chat assistants** get `createCanvas`, `canvasEval`, `canvasSnapshot`,
-  `canvasEvents`, `listCanvases`, `resetCanvas` from the host
+  `canvasEvents`, `listCanvases`, `resetCanvas`, `replaceCanvas` from the host
   (`ChatSessions.extraTools`), next to the run tools (see Runs). A snapshot is a tool result `images` entry,
   so the model sees it. An assistant on Claude Code or Codex (named, or the
   machine's `default:` that `luca setup` asks about) never sees in-process
   tools: it gets the host's `/mcp/canvas` MCP server instead (its own bearer
   token, `ChatSessions.agentMcpServers`), next to `luca mcp --assistant`.
+- **Replace**: `canvasHost.replace(id, from)` copies another canvas's saved
+  code and title into a canvas and reloads its page: same tile, id and key.
+  Allowed domains are not copied. `stale` marks a page whose saved code
+  changed under it; a page that only reconnects is told to reload.
 - **Opening**: `ProjectHub` turns a `canvas-open` frame into
   `Shell.showCanvas`: beside the tile in focus, keyboard stays there. An
   address with no canvas on the host makes one, so a saved layout reopens.

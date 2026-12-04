@@ -62,6 +62,7 @@ Discovers endpoints from `endpoints/` or `src/endpoints/`, serves static files f
 | `--setup` | string | | Path to a TS module whose default export receives the server instance |
 | `--cors` | boolean | `true` | Enable CORS |
 | `--force` | boolean | `false` | Kill any process currently using the target port |
+| `--host` | string | `0.0.0.0` | Address to listen on. `127.0.0.1` is this machine only |
 | `--any-port` | boolean | `false` | Find an available port starting above 3000 |
 | `--open` | boolean | `true` | Open the server URL in Google Chrome |
 

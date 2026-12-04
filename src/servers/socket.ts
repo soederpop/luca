@@ -88,6 +88,13 @@ export class WebsocketServer<T extends ServerState = ServerState, K extends Sock
     static { Server.register(this, 'websocket') }
     
     _wss?: BaseServer
+    private _startHost?: string
+
+    /** The address to bind. `0.0.0.0` is the base default: it stays unset, so IPv6 `localhost` answers too. */
+    private get _bindHost(): string | undefined {
+      const host = this._startHost ?? this.options.host
+      return host === '0.0.0.0' ? undefined : host
+    }
 
     /**
      * The underlying `ws` WebSocketServer, built lazily on first access. The
@@ -113,7 +120,7 @@ export class WebsocketServer<T extends ServerState = ServerState, K extends Sock
         return this._wss = new BaseServer({ server: httpServer, ...pathOpt })
       }
 
-      return this._wss = new BaseServer({ port: this.port, ...pathOpt })
+      return this._wss = new BaseServer({ port: this.port, ...(this._bindHost ? { host: this._bindHost } : {}), ...pathOpt })
     }
 
     /**
@@ -352,6 +359,11 @@ export class WebsocketServer<T extends ServerState = ServerState, K extends Sock
       }
 
       // Own-port mode honors a runtime port override; attach/noServer bind no port.
+      if (options?.host && !attaching && !manual) {
+        this._startHost = options.host
+        this._wss = undefined
+      }
+
       if (options?.port && !attaching && !manual) {
         this._runtimePort = options.port
         this.state.set('port', options.port)

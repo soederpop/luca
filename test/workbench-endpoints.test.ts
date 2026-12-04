@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildRequest, coerce, fieldOf, fieldsOf, groupRoutes, sizeText, type RouteView } from '../src/workbench/endpoints'
 
@@ -276,6 +276,10 @@ describe('serve and requests', () => {
 		expect(text.bodyKind).toBe('json')
 		expect(text.text).toBe('"fine"')
 
+		// This machine only: the LAN address does not answer.
+		const lan = Object.values(networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address
+		if (lan) expect(await fetch(`http://${lan}:${started.port}/openapi.json`, { signal: AbortSignal.timeout(3000) }).then(() => 'answered', () => 'refused')).toBe('refused')
+
 		const pid = pidOnPort(started.port)
 		expect(pid).not.toBeNull()
 		const stopped: any = await (await api.post('/serve/stop')).json()
@@ -283,7 +287,7 @@ describe('serve and requests', () => {
 		expect(await until(async () => ((await (await api.get('/serve')).json()) as any).status === 'stopped', 10000)).toBe(true)
 		expect(await until(() => !alive(pid!), 5000)).toBe(true)
 		const log: any = await (await api.get(`/runs/${started.runId}`)).json()
-		expect(log.display).toBe(`luca serve --port ${started.port} --no-open`)
+		expect(log.display).toBe(`luca serve --port ${started.port} --host 127.0.0.1 --no-open`)
 		expect(log.chunks.map((c: any) => c.text).join('')).toContain(`listening on http://localhost:${started.port}`)
 		ws.close()
 	}, 120000)

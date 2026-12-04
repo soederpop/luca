@@ -358,10 +358,12 @@ export class LlmProxyServer extends Server<LlmProxyState, LlmProxyOptions> {
       await this.docker.pullImage(this.image)
     }
 
+    // Publish on one address only when one was asked for. Docker's default is every interface.
+    const host = options?.host || this.options.host
     const containerId = await this.docker.runContainer(this.image, {
       detach: true,
       name,
-      ports: [`${this.port}:4000`],
+      ports: [`${host && host !== '0.0.0.0' ? `${host}:` : ''}${this.port}:4000`],
       volumes: [`${configPath}:/app/config.yaml`],
       envFile: this.envFilePath,
       addHostGateway: true,

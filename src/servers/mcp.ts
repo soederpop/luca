@@ -582,7 +582,7 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
    * @param options - Transport configuration. Defaults to stdio.
    * @param options.transport - 'stdio' for CLI integration, 'http' for remote access
    * @param options.port - Port for HTTP transport (default 3001)
-   * @param options.host - Not used by the HTTP transport today
+   * @param options.host - Address the HTTP transport binds, e.g. '127.0.0.1' (default: every interface)
    * @param options.mcpCompat - `'standard'` or `'codex'` (HTTP quirks of the Codex client)
    * @param options.stdioCompat - `'standard'`, `'codex'` or `'auto'`
    * @returns This server
@@ -624,7 +624,7 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
     } else if (transport === 'http') {
       const port = options?.port || this.options.port || 3001
       const compat = this._resolveMCPCompat(options?.mcpCompat)
-      await this._startHTTPTransport(port, compat)
+      await this._startHTTPTransport(port, compat, options?.host || this.options.host)
       this.state.set('transport', 'http')
       this.state.set('port', port)
     }
@@ -849,7 +849,7 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
   }
 
   /** Start an HTTP transport using StreamableHTTPServerTransport. */
-  private async _startHTTPTransport(port: number, compat: MCPCompatMode): Promise<void> {
+  private async _startHTTPTransport(port: number, compat: MCPCompatMode, host?: string): Promise<void> {
     const { createServer } = await import('node:http')
     const handle = await this.requestHandler({ mcpCompat: compat })
 
@@ -868,7 +868,9 @@ export class MCPServer extends Server<MCPServerState, MCPServerOptions> {
     })
 
     await new Promise<void>((resolve) => {
-      httpServer.listen(port, () => resolve())
+      // `0.0.0.0` is the base default: left out, so IPv6 `localhost` answers too.
+      if (host && host !== '0.0.0.0') httpServer.listen(port, host, () => resolve())
+      else httpServer.listen(port, () => resolve())
     })
   }
 

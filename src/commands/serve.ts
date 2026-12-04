@@ -12,6 +12,7 @@ declare module '../command.js' {
 
 export const argsSchema = CommandOptionsSchema.extend({
 	port: z.number().default(3000).describe('Port to listen on'),
+	host: z.string().optional().describe('Address to listen on, e.g. 127.0.0.1 for this machine only (default: 0.0.0.0, every network interface)'),
 	endpointsDir: z.string().optional().describe('Directory to load endpoints from'),
 	staticDir: z.string().optional().describe('Directory to serve static files from'),
 	setup: z.string().optional().describe('Path to a TS module with lifecycle exports: `before(app, server)` (runs ahead of cors/static), `middleware` (handlers mounted before endpoints), `create(app, server)`, `beforeStart(options, server)`, and a default export that receives the server after endpoints mount'),
@@ -114,6 +115,7 @@ export default async function serve(options: z.infer<typeof argsSchema>, context
 
 	const expressServer = container.server('express', {
 		port,
+		...(options.host ? { host: options.host } : {}),
 		cors: options.cors,
 		static: resolvedStaticDir,
 		historyFallback: resolvedStaticDir && !options.staticDir,
@@ -152,7 +154,7 @@ export default async function serve(options: z.infer<typeof argsSchema>, context
 	}
 
 	try {
-		await expressServer.start({ port })
+		await expressServer.start({ port, ...(options.host ? { host: options.host } : {}) })
 	} catch (error: any) {
 		if (error?.code === 'EADDRINUSE') {
 			console.error(`Port ${port} is already in use.`)
