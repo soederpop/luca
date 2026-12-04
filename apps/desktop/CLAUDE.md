@@ -155,8 +155,11 @@ chat's workspace, whatever workspace is in view (`Shell.showCanvas`). The
 host tags each `canvas-open` frame with the chat's `conversationId`: native
 assistants get `canvasHost.toTools({ chat })`, coding agents get
 `/mcp/canvas?chat=<id>`. The chat's space is split in two: canvas right of
-a wide chat, above a tall one. A frame with no chat (a guide) groups with
-the project's chat in focus, else one on this workspace.
+a wide chat, above a tall one. A chat whose tile
+closed may still be replying: its canvas opens on the workspace the tile
+was on (`Shell.chatHomes`), else the project's workspace, never just the
+one in view. A frame with no chat groups with the project's chat in focus,
+else one on this workspace, else one anywhere (`ChatPlace.pick`, pure).
 `Mod-x` (`layout.flip`) swaps the sides of a tile's pair after it opens:
 organized mode flips the split that holds it (sizes kept), free mode
 mirrors the group inside its box (`Workspace.flip`, pure, `GroupTests`).

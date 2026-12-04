@@ -419,7 +419,7 @@ export class Guides {
 	private freshened = new Set<string>()
 	/** Draws on canvases; set by the host. */
 	canvases?: {
-		create(input: { id?: string; title?: string; open?: boolean }): { status: number; body: any }
+		create(input: { id?: string; title?: string; open?: boolean; chat?: string }): { status: number; body: any }
 		get(id: string): { open: boolean } | undefined
 		eval(id: string, code: string, opts?: { timeoutMs?: number; keep?: boolean }): Promise<any>
 		on(event: 'pageEvent', fn: (id: string, name: string, data: unknown) => void): unknown
@@ -784,7 +784,7 @@ export class Guides {
 		if (!guide.canvas || !this.canvases) return
 		if (s.canvasId) return
 		const id = guideCanvasId(guide.id)
-		const made = this.canvases.create({ id, title: guide.title })
+		const made = this.canvases.create({ id, title: guide.title, chat: s.conversationId })
 		if (made.status !== 200) return
 		s.canvasId = id
 	}

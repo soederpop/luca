@@ -33,6 +33,8 @@ final class Shell: ObservableObject {
     @Published private(set) var groupPending = false
     /// The chat tile simple mode is built around (`Shell+Simple.swift`). Nil: simple mode is off.
     @Published var simpleChat: UUID?
+    /// The workspace a closed chat's tile was on, by `ChatPlace.key`.
+    var chatHomes: [String: Int] = [:]
 
     let keymap = KeymapStore.shared
     let palette = PaletteModel()
@@ -185,6 +187,7 @@ final class Shell: ObservableObject {
         let tile = Tile(id: UUID(), content: content)
         let frame = workspaces[ws].frames[id] ?? old.controller?.window.frame ?? newTileFrame(in: ws)
         detachGroupWindows()
+        rememberChatHome(old, workspace: ws)
         attach(tile, frame: frame)
         workspaces[ws].replace(id, with: tile.id)
         if simpleChat == id { simpleChat = tile.id }
@@ -204,6 +207,7 @@ final class Shell: ObservableObject {
     func close(_ id: UUID) {
         guard let tile = tiles[id], let ws = workspaceIndex(of: id) else { return }
         detachGroupWindows()
+        rememberChatHome(tile, workspace: ws)
         tile.content.stop()
         tile.controller?.close()
         tile.controller = nil

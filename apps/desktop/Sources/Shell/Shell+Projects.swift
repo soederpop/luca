@@ -179,25 +179,41 @@ extension Shell {
     }
 
     /// Open a tile an assistant asked for (a canvas, a run) grouped with
-    /// the chat that asked. `replacesSimpleCanvas`: in simple mode it takes
+    /// the chat that asked, or on that chat's workspace when its tile is
+    /// gone (`ChatPlace`). `replacesSimpleCanvas`: in simple mode it takes
     /// the simple chat's canvas's place.
     func showBesideChat(_ uri: TileURI, chat conversationId: String?, replacesSimpleCanvas: Bool = false) {
         guard !tiles.values.contains(where: { $0.uri == uri }) else { return }
-        let isChat = { (id: UUID) -> Bool in
-            guard let tile = self.tiles[id], tile.uri.project == uri.project else { return false }
-            return tile.content is WorkbenchChatContent
+        // In the order of the workspaces: `tiles` has no order.
+        let chats: [ChatPlace.Chat] = workspaces.indices.flatMap { index in
+            workspaces[index].tiles.compactMap { id in
+                guard let tile = tiles[id], tile.uri.project == uri.project,
+                      let chat = tile.content as? WorkbenchChatContent else { return nil }
+                return ChatPlace.Chat(id: id, conversation: chat.conversationId, workspace: index)
+            }
         }
-        // The host names the conversation; with no name (a guide), the
-        // project's chat in focus, else one on this workspace.
-        let asked = conversationId.flatMap { id in
-            tiles.values.first { isChat($0.id) && ($0.content as? WorkbenchChatContent)?.conversationId == id }?.id
+        let place = ChatPlace.pick(
+            conversation: conversationId, chats: chats, focused: focusedId, current: current,
+            left: conversationId.flatMap { chatHomes[ChatPlace.key(project: uri.project, conversation: $0)] },
+            projectHome: workspace(ofOwner: Self.owner(of: uri))
+        )
+        switch place {
+        case .beside(let chat):
+            // Simple mode keeps one canvas: the new one takes the old one's place.
+            if replacesSimpleCanvas, replaceSimpleCanvas(with: uri, chat: chat) { return }
+            open(uri, focus: false, near: chat, group: true, onTop: true)
+        case .on(let index):
+            let focused = workspaces[index].focused
+            open(uri, workspace: index, focus: false)
+            if let focused { workspaces[index].focused = focused }
         }
-        let chat = asked
-            ?? focusedId.flatMap { isChat($0) ? $0 : nil }
-            ?? workspace.tiles.first(where: isChat)
-        // Simple mode keeps one canvas: the new one takes the old one's place.
-        if replacesSimpleCanvas, let chat, replaceSimpleCanvas(with: uri, chat: chat) { return }
-        if let chat { open(uri, focus: false, near: chat, group: true, onTop: true) } else { open(uri, focus: false) }
+    }
+
+    /// A chat tile is going away. Its reply may still run on the host: what
+    /// it opens later goes to the workspace the chat was on.
+    func rememberChatHome(_ tile: Tile, workspace index: Int) {
+        guard let chat = tile.content as? WorkbenchChatContent, chat.conversationId != "new" else { return }
+        chatHomes[ChatPlace.key(project: tile.uri.project, conversation: chat.conversationId)] = index
     }
 
     /// lucaPortfolio sent copies to review: remember the receiving project
@@ -302,5 +318,42 @@ enum ProjectPick {
         var seen: [String] = []
         for uri in workspace { if let p = uri.project, !seen.contains(p) { seen.append(p) } }
         return seen.count == 1 ? seen[0] : nil
+    }
+}
+
+/// Where a tile an assistant asked for opens. Pure.
+enum ChatPlace: Equatable {
+    /// Grouped with this chat tile.
+    case beside(UUID)
+    /// Alone on this workspace.
+    case on(Int)
+
+    /// An open chat tile of the project.
+    struct Chat {
+        let id: UUID
+        let conversation: String
+        let workspace: Int
+    }
+
+    static func key(project: String?, conversation: String) -> String {
+        "\(project ?? "")|\(conversation)"
+    }
+
+    /// The chat that asked, if its tile is open. A named chat never follows
+    /// the user: with no tile it is the workspace its tile `left`, else the
+    /// project's. `current` is last, for a project with no tile anywhere.
+    static func pick(conversation: String?, chats: [Chat], focused: UUID?, current: Int, left: Int?, projectHome: Int?) -> ChatPlace {
+        if let conversation {
+            let open = chats.filter { $0.conversation == conversation }
+            if let chat = open.first(where: { $0.workspace == current }) ?? open.first { return .beside(chat.id) }
+            if let left { return .on(left) }
+            // A guide or a manual asks while its new chat opens: that tile does not know its id yet.
+            let opening = chats.filter { $0.conversation == "new" }
+            if let chat = opening.first(where: { $0.id == focused }) ?? opening.first(where: { $0.workspace == current }) ?? opening.first { return .beside(chat.id) }
+            return .on(projectHome ?? current)
+        }
+        // No chat named: the project's chat in focus, one in view, then one anywhere.
+        let chat = chats.first { $0.id == focused } ?? chats.first { $0.workspace == current } ?? chats.first
+        return chat.map { .beside($0.id) } ?? .on(projectHome ?? current)
     }
 }
