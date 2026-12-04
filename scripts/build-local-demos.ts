@@ -1,16 +1,20 @@
-// Builds the generated parts of the local-inference demo suite:
-//   luca.mjs            the browser bundle (copied from dist, gitignored, publish it with the folder)
+// Builds the generated parts of the browser demos at luca-js.soederpop.com/local/:
+//   luca.mjs            the browser bundle, copied from dist
 //   describe-index.json the corpus the search demo embeds, from the same introspection data as `luca describe`
-//   og.png              the social card, rendered from og.svg with resvg
 //
-//   bun run design/marketing/local/build.ts
-import { Resvg } from '@resvg/resvg-js'
-import container from '../../../src/node'
-import '../../../src/introspection/generated.node.js'
-import { __INTROSPECTION__ } from '../../../src/introspection/index.js'
+// The site's source is a separate project, so pass its local/ folder. Run from the repository root:
+//   bun run scripts/build-local-demos.ts <site>/public/local
+import container from '../src/node'
+import '../src/introspection/generated.node.js'
+import { __INTROSPECTION__ } from '../src/introspection/index.js'
 
 const { fs, paths, proc } = container
-const here = paths.resolve('design/marketing/local')
+const target = process.argv[2]
+if (!target || !fs.existsSync(paths.resolve(target, 'index.html'))) {
+  console.error('Usage: bun run scripts/build-local-demos.ts <site>/public/local (the folder must hold index.html)')
+  process.exit(1)
+}
+const here = paths.resolve(target)
 
 // 1. Browser bundle
 console.log(proc.execSync('bun run build:web').trim())
@@ -34,9 +38,3 @@ for (const [key, helper] of __INTROSPECTION__) {
 }
 fs.writeFile(paths.resolve(here, 'describe-index.json'), JSON.stringify(entries))
 console.log(`describe-index.json: ${entries.length} entries`)
-
-// 3. Social card
-const svg = fs.readFile(paths.resolve(here, 'og.svg'), 'utf8') as string
-const png = new Resvg(svg, { font: { loadSystemFonts: true, defaultFontFamily: 'Helvetica Neue' }, fitTo: { mode: 'width', value: 1200 } }).render().asPng()
-fs.writeFile(paths.resolve(here, 'og.png'), Buffer.from(png))
-console.log(`og.png: ${(png.length / 1024).toFixed(0)} KB`)
