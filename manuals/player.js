@@ -1,6 +1,10 @@
 // Replays a recorded manual build the way Luca Desktop shows it: the booklet
 // on the left, the chat on the right. The booklet is the app's own page code
 // (booklet.js, baked from luca). The chat replays a try-manual run.
+// The site frame (nav, cover, parts box, footer) is drawn here, not in the page
+// shell, because luca bake-manual-demos rewrites every shell.
+
+import { boot, icon } from '/assets/bricks.js'
 
 const EXCALIDRAW = '0.18.1'
 const REACT = '19.2.4'
@@ -48,14 +52,44 @@ const totalSec = steps.reduce((n, s) => n + (s.seconds || 0), 0)
 const totalCost = steps.reduce((n, s) => n + (s.costUsd || 0), 0)
 const model = run.model === 'sonnet' ? 'Claude Sonnet' : run.model
 
+const builtCount = steps.filter((s) => s.built).length
+// Brick colours follow the booklet's colour for each kind of piece.
+const BRICK = { feature: 'blue', client: 'teal', server: 'purple', command: 'green', endpoint: 'orange', assistant: 'yellow', selector: 'pink', file: 'slate' }
+const parts = manual.pieces.map((p) => `<li title="${esc(p.note || '')}">${icon(BRICK[p.kind] || 'grey', 2, 1)}<span class="qty">1x</span><span>${esc(p.label)}</span></li>`).join('')
+
 const app = document.getElementById('app')
 app.innerHTML = `
-<div class="lw">
-  <div class="lw-bar">
-    <span class="lw-dots"><i></i><i></i><i></i></span>
-    <span class="lw-title">Luca Desktop · ${esc(manual.title)}</span>
-    <a class="lw-all" href="/manuals/">All manuals</a>
+<header class="bar">
+  <div class="wrap">
+    <a class="logo" href="/"><i data-logo></i><span>luca</span></a>
+    <nav>
+      <a href="/story/">Story</a>
+      <a href="/cli/">CLI</a>
+      <a href="/sdk/">SDK</a>
+      <a href="/desktop/">Desktop</a>
+      <a href="/manuals/" aria-current="page">Manuals</a>
+      <a href="/gym/">Gym</a>
+      <a href="/local/">Browser AI</a>
+      <a href="https://github.com/soederpop/luca">GitHub</a>
+    </nav>
   </div>
+</header>
+<section class="cover lw-cover">
+  <div class="wrap">
+    <div>
+      <a class="lw-back" href="/manuals/">&larr; All manuals</a>
+      <div class="set-tag"><span class="num">Manual</span><span>${manual.pages.length - 1} steps · ${manual.pieces.length} pieces</span></div>
+      <h1>${esc(manual.title)}</h1>
+      <p class="lede">${esc(manual.description)}</p>
+      <div class="box-facts">
+        <div><b>${builtCount} of ${manual.pages.length - 1}</b>steps built</div>
+        <div><b>${Math.max(1, Math.round(totalSec / 60))} min</b>${esc(model)}</div>
+      </div>
+    </div>
+    <div class="parts"><div class="parts-title"><span>Pieces needed</span><span>${manual.pieces.length}</span></div><ul>${parts}</ul></div>
+  </div>
+</section>
+<div class="lw">
   <div class="lw-body">
     <section class="lw-tile lw-book">
       <header class="lw-head"><span>Manual</span><span class="lw-sub">${esc(manual.id)}</span></header>
@@ -74,7 +108,21 @@ app.innerHTML = `
   <p class="lw-note">A recording, not a live chat. ${esc(model)} built each step in a fresh project with <code>luca try-manual</code>,
   ${steps.filter((s) => s.built).length} of ${manual.pages.length - 1} steps, in ${Math.max(1, Math.round(totalSec / 60))} minutes for $${totalCost.toFixed(2)}.
   ${builtAll ? '' : 'It stops where the next step needs your own sign-in or decision. '}In the app, the lucaArchitect assistant does this work on your machine.</p>
-</div>`
+</div>
+<section class="closing">
+  <div class="wrap">
+    <h2>Build it yourself.</h2>
+    <p>This manual is a recipe in Luca Desktop. Open the app, pick the recipe, and follow the steps.</p>
+    <p><a class="btn" href="/desktop/">Get Luca Desktop</a> <a class="btn ghost" href="/manuals/">All manuals</a></p>
+  </div>
+</section>
+<footer class="foot">
+  <div class="wrap">
+    <span>Luca · Lightweight Universal Conversational Architecture</span>
+    <span><a href="/story/">Story</a> · <a href="/cli/">CLI</a> · <a href="/sdk/">SDK</a> · <a href="/desktop/">Desktop</a> · <a href="/gym/">Gym</a> · <a href="https://github.com/soederpop/luca">GitHub</a></span>
+  </div>
+</footer>`
+boot()
 
 const log = document.getElementById('log')
 const stage = document.getElementById('stage')
