@@ -121,9 +121,26 @@
   "bin": {
     "luca": "src/cli/cli.ts"
   },
+  "files": [
+    "src",
+    "!src/cli/bundles",
+    "!**/.DS_Store",
+    "dist/**/*.d.ts",
+    "dist/**/*.d.ts.map",
+    "dist/browser.mjs",
+    "dist/worker.mjs",
+    "dist/canvas-vendor",
+    "main.py",
+    "pyproject.toml",
+    "uv.lock",
+    "tsconfig.json",
+    "install.sh"
+  ],
   "scripts": {
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true; bun run build:generated",
     "prepack": "bun run build:generated && bun run build:web && bun run build:worker",
+    "prepublishOnly": "bun run scripts/publish-npm.ts --refuse",
+    "release:npm": "bun run scripts/publish-npm.ts",
     "build:generated": "bun run scripts/build-generated.ts",
     "demo:voice": "bun run scripts/examples/telnyx-voice-studio/server.ts",
     "eval:agent-dx": "bun run scripts/agent-dx/cli.ts",
