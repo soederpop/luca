@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Luca: The assistant gym</title>
+<meta name="description" content="A Luca assistant takes written briefs to solid models, shop drawings and finished 3D models. Every run, with its limits." />
+<link rel="canonical" href="https://luca-js.soederpop.com/gym/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Luca" />
+<meta property="og:url" content="https://luca-js.soederpop.com/gym/" />
+<meta property="og:title" content="Luca: The assistant gym" />
+<meta property="og:description" content="From a written brief to a solid, a shop drawing and a finished 3D model." />
+<meta property="og:image" content="https://luca-js.soederpop.com/gym/media/09-hinge-finish.webp" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700&family=Archivo+Black&family=IBM+Plex+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/site.css" />
+<style>
+  .step { padding: 64px 0; scroll-margin-top: 64px; }
+  .step-head h2 { font-size: clamp(28px, 3.6vw, 42px); }
+  .index { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  .index a { border: 2px solid var(--rule); background: var(--card); text-decoration: none; font-weight: 600; font-size: 14px; line-height: 1.25; }
+  .index img { width: 100%; height: auto; }
+  @media (max-width: 480px) { .bar nav a[href="/local/"] { display: none; } }
+  .index a:hover { background: var(--parts); }
+  .index span { display: block; padding: 9px 10px; }
+  .viewer { position: relative; border: 2px solid var(--rule); background: #22252c; box-shadow: 8px 8px 0 var(--rule); aspect-ratio: 1000 / 714; overflow: hidden; }
+  .viewer img, .viewer canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; touch-action: pan-y; }
+  .viewer button { position: absolute; left: 14px; bottom: 14px; font: 600 14px var(--sans); padding: 10px 14px; border: 2px solid #1a1815; background: #f2b705; color: #1a1815; cursor: pointer; }
+  .viewer button small { font-family: var(--mono); margin-left: 6px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 26px; }
+  .pair a { border: 2px solid var(--rule); background: var(--card); text-decoration: none; font-family: var(--mono); font-size: 13px; }
+  .pair img { width: 100%; aspect-ratio: 1000 / 714; height: auto; object-fit: cover; }
+  .pair .paper img { background: #fff; object-fit: contain; }
+  .pair span { display: block; padding: 6px 10px; border-top: 2px solid var(--rule); }
+  .talk { margin: 0 0 34px; border-left: 4px solid var(--blue); padding-left: 16px; }
+  .step-body .talk p { font-size: 16px; margin: 0 0 12px; }
+  .talk b { display: block; font-family: var(--mono); font-size: 12px; text-transform: uppercase; color: var(--muted); }
+  .talk .human { font-weight: 700; }
+  .small { font-size: 13px; margin-top: 18px !important; color: var(--muted); }
+  .bars { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 12px; }
+  .bars li { display: grid; grid-template-columns: 120px 1fr; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .bars i { position: relative; height: 12px; background: var(--paper-2); border: 1.5px solid var(--rule); }
+  .alt .bars i { background: var(--card); }
+  .bars b { position: absolute; top: 0; bottom: 0; background: var(--red); }
+  .pair a { cursor: zoom-in; }
+  dialog.lightbox { padding: 0; border: 2px solid var(--rule); background: var(--card); max-width: min(1400px, 94vw); max-height: 92vh; box-shadow: 8px 8px 0 var(--rule); }
+  dialog.lightbox::backdrop { background: rgba(10, 9, 8, .82); }
+  dialog.lightbox img { display: block; max-width: 100%; max-height: calc(92vh - 50px); width: auto; height: auto; margin: 0 auto; cursor: zoom-out; }
+  dialog.lightbox img.paper { background: #fff; }
+  dialog.lightbox footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 10px; border-top: 2px solid var(--rule); font-family: var(--mono); font-size: 13px; }
+  dialog.lightbox button { font: 600 13px var(--sans); background: var(--ink); color: var(--paper); border: 2px solid var(--rule); padding: 5px 12px; cursor: pointer; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); border: 2px solid var(--rule); }
+  .three div { padding: 22px 20px; background: var(--card); border-right: 2px solid var(--rule); }
+  .three div:last-child { border-right: 0; }
+  .three b { font-family: var(--display); font-size: 22px; font-weight: 400; display: block; margin-bottom: 8px; }
+  .three p { margin: 0; color: var(--muted); font-size: 16px; }
+  @media (max-width: 900px) { .index { grid-template-columns: repeat(2, 1fr); } .three { grid-template-columns: 1fr; } .three div { border-right: 0; border-bottom: 2px solid var(--rule); } .three div:last-child { border-bottom: 0; } }
+</style>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.min.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <a class="logo" href="/"><i data-logo></i><span>luca</span></a>
+  <nav><a href="/story/">Story</a><a href="/cli/">CLI</a><a href="/sdk/">SDK</a><a href="/desktop/">Desktop</a><a href="/manuals/">Manuals</a><a href="/gym/" aria-current="page">Gym</a><a href="/local/">Browser AI</a><a href="https://github.com/soederpop/luca">GitHub</a></nav>
+</div></header>
+
+<section class="cover" style="border-bottom:0"><div class="wrap" style="grid-template-columns:1fr"><div>
+  <div class="set-tag"><span class="num">Gym</span><span>10 runs</span></div>
+  <h1>Brief in. Part out.</h1>
+  <p class="lede" style="max-width:54ch">A Luca assistant reads a written brief and runs real CAD apps. It returns a <strong>solid model, a shop drawing and a finished 3D model</strong>, and code compares the drawing with the solid.</p>
+  <div class="box-facts"><div><b>10</b>challenges passed</div><div><b>142</b>minutes in total</div><div><b>161</b>drawing-to-solid comparisons</div></div>
+</div></div></section>
+
+<section class="step" style="padding-top:0"><div class="wrap"><div class="index">
+<a href="#09-hinge"><img src="media/09-hinge-finish.webp" alt="" loading="lazy" width="1000" height="714"><span>Butt hinge, three parts</span></a>
+<a href="#05-impeller"><img src="media/05-impeller-finish.webp" alt="" loading="lazy" width="1000" height="714"><span>Centrifugal fan impeller</span></a>
+<a href="#07-precision-shaft"><img src="media/07-precision-shaft-finish.webp" alt="" loading="lazy" width="1000" height="714"><span>Precision shaft with GD&amp;T</span></a>
+<a href="#10-chef-knife"><img src="media/10-chef-knife-finish.webp" alt="" loading="lazy" width="1000" height="714"><span>Chef knife with two materials</span></a>
+<a href="#01-wall-bracket"><img src="media/01-wall-bracket-finish.webp" alt="" loading="lazy" width="1000" height="714"><span>Wall-mount bracket</span></a>
+<a href="#02-bit-holder"><img src="media/02-bit-holder-finish.webp" alt="" loading="lazy" width="1000" height="714"><span>Hex-bit holder</span></a>
+<a href="#03-m20-bolt"><img src="media/03-m20-bolt-finish.webp" alt="" loading="lazy" width="1000" height="714"><span>M20 hex bolt with a real thread</span></a>
+<a href="#04-knife-handle"><img src="media/04-knife-handle-finish.webp" alt="" loading="lazy" width="1000" height="714"><span>Ergonomic knife handle</span></a>
+<a href="#06-pipe-flange"><img src="media/06-pipe-flange-finish.webp" alt="" loading="lazy" width="1000" height="714"><span>Flanged pipe fitting with a section view</span></a>
+<a href="#08-snap-enclosure"><img src="media/08-snap-enclosure-finish.webp" alt="" loading="lazy" width="1000" height="714"><span>Snap-fit enclosure, lid and base</span></a>
+</div></div></section>
+
+<section class="step alt" id="how"><div class="wrap">
+  <div class="step-head"><div class="step-no">?</div><div><div class="step-kicker">How it works</div><h2>One crafter. Three specialists.</h2></div></div>
+  <div class="three">
+    <div><b>Solid modeler</b><p>Builds the part in SolidCraft from named parameters.</p></div>
+    <div><b>CAD drafter</b><p>Draws it in CADCraft with dimensions, sections and tolerances.</p></div>
+    <div><b>Asset finisher</b><p>Adds material and texture in MaterialCraft and TextureCraft.</p></div>
+  </div>
+  <p class="mt" style="max-width:64ch">The crafter reads the brief, hands out the work, and sends it back when a check fails. A run passes when all stages are attached and no recorded check fails. These are checked concepts, not manufacturing releases. Many checks read the model's parameters, not measured geometry. Each run below states a known limit.</p>
+</div></section>
+
+<section class="step" id="09-hinge"><div class="wrap">
+  <div class="step-head"><div class="step-no">09</div><div><div class="step-kicker">Tier 4 · 15 min · Rev A</div><h2>Butt hinge, three parts</h2></div></div>
+  <div class="step-body wide-art"><div>
+    <div class="step-kicker">The brief</div><p>A butt hinge: two leaves 50 by 25 by 2 mm, each with three countersunk holes for M4 screws, and a 5 mm steel pin. The knuckles alternate 3 and 2 between the leaves, 0.3 mm clearance on the pin. Deliver every part, an assembly drawing with a parts list, and show the hinge opens to 180 degrees. Brushed brass look.</p>
+    <p class="big">Three separate bodies in one assembly. SolidCraft found no overlap between the parts at 180° or at 90°.</p>
+    <div class="talk"><p class="crafter"><b>Crafter</b>The part re-attached with 31/31 passing, and the materials are now named Brushed Brass and Polished Steel. Sending the finisher back to apply the textures to the new mesh.</p></div>
+    <div class="callout"><p><strong>Known limit.</strong> A 2 mm leaf cannot hold a full M4 countersink, so the screw head sits about 0.2 mm proud. The overlap test is in the review text, not a graded check.</p></div>
+    <p class="mono small">17 of 17 drawing-to-solid comparisons pass.</p>
+    <ul class="bars" aria-label="Recorded specialist session time"><li><span>Solid modeler</span><i><b style="left:6.3%;width:81.8%"></b></i></li><li><span>CAD drafter</span><i><b style="left:32.0%;width:19.8%"></b></i></li><li><span>Asset finisher</span><i><b style="left:55.6%;width:40.9%"></b></i></li></ul>
+  </div><div class="art">
+    <div class="viewer" data-model="media/09-hinge.glb"><img src="media/09-hinge-finish.webp" width="1000" height="714" loading="lazy" alt="Butt hinge, three parts, finished model"><button type="button">Turn it in 3D <small>0.5 MB</small></button></div>
+    <div class="pair"><a href="media/09-hinge-part.webp"><img src="media/09-hinge-part.webp" loading="lazy" width="1000" height="714" alt="Butt hinge, three parts, solid model"><span>Solid</span></a><a class="paper" href="media/09-hinge-drawing.webp"><img src="media/09-hinge-drawing.webp" loading="lazy" alt="Butt hinge, three parts, shop drawing"><span>Drawing</span></a></div>
+  </div></div></div></section>
+<section class="step alt" id="05-impeller"><div class="wrap">
+  <div class="step-head"><div class="step-no">05</div><div><div class="step-kicker">Tier 2 · 16 min · Rev A</div><h2>Centrifugal fan impeller</h2></div></div>
+  <div class="step-body wide-art"><div>
+    <div class="step-kicker">The brief</div><p>A backward-curved centrifugal impeller, 120 mm outside diameter, 8 mm bore with a D-flat. 7 curved blades, 2 mm thick, 25 mm high, on a 3 mm back plate. Blades start at 40 mm diameter and sweep back 35 degrees at the tip. A 20 mm hub boss, 12 mm high. Glass-filled nylon look.</p>
+    <p class="big">The first drawing measured the tip angle at 35.007°, because the crafter gave the drafter rounded arc values. The check caught it. The drafter redrew it from exact geometry.</p>
+    <div class="talk"><p class="human"><b>Human</b>Run it dawg</p><p class="crafter"><b>Crafter</b>Package page is open. Starting the solid model now (several minutes).</p><p class="crafter"><b>Crafter</b>Drawing: 45 of 46 checks pass. The tip angle reads 35.007°, because I gave the drafter arc values rounded to 2 decimals. Sending it back with exact values.</p><p class="crafter"><b>Crafter</b>All 12 drawing-to-solid agreements pass. Putting the shop drawing on its own canvas.</p></div>
+    <div class="callout"><p><strong>Known limit.</strong> No root fillets and no balancing. Six features are checked against the model's parameters, not its measured shape.</p></div>
+    <p class="mono small">12 of 12 drawing-to-solid comparisons pass.</p>
+    <ul class="bars" aria-label="Recorded specialist session time"><li><span>Solid modeler</span><i><b style="left:2.6%;width:30.4%"></b></i></li><li><span>CAD drafter</span><i><b style="left:34.3%;width:36.3%"></b></i></li><li><span>Asset finisher</span><i><b style="left:74.9%;width:22.1%"></b></i></li></ul>
+  </div><div class="art">
+    <div class="viewer" data-model="media/05-impeller.glb"><img src="media/05-impeller-finish.webp" width="1000" height="714" loading="lazy" alt="Centrifugal fan impeller, finished model"><button type="button">Turn it in 3D <small>0.4 MB</small></button></div>
+    <div class="pair"><a href="media/05-impeller-part.webp"><img src="media/05-impeller-part.webp" loading="lazy" width="1000" height="714" alt="Centrifugal fan impeller, solid model"><span>Solid</span></a><a class="paper" href="media/05-impeller-drawing.webp"><img src="media/05-impeller-drawing.webp" loading="lazy" alt="Centrifugal fan impeller, shop drawing"><span>Drawing</span></a></div>
+  </div></div></div></section>
+<section class="step" id="07-precision-shaft"><div class="wrap">
+  <div class="step-head"><div class="step-no">07</div><div><div class="step-kicker">Tier 3 · 11 min · Rev B</div><h2>Precision shaft with GD&amp;T</h2></div></div>
+  <div class="step-body wide-art"><div>
+    <div class="step-kicker">The brief</div><p>A stepped shaft 150 mm long: 20 mm diameter for 40 mm, 25 mm for 70 mm, 20 mm for 40 mm. A 6 mm keyway, 30 mm long, in the middle step. 1 mm chamfers on both ends. The drawing needs tolerances (bearing seats 20 h6), datum A on the left bearing seat, concentricity of the other seat to A of 0.02 mm, and a Ra 0.8 surface finish symbol on both seats. Ground steel look.</p>
+    <p class="big">The drawing carries two h6 bearing seats, datum A, the 0.02 mm concentricity frame and both Ra 0.8 symbols. An earlier run had left a Rev A solid, so this run worked at Rev B.</p>
+    <div class="talk"><p class="human"><b>Human</b>what are you getting into now my g</p><p class="crafter"><b>Crafter</b>We’re getting into the precision details: bearing fits, datum-based concentricity, and a drawing checked against the solid.</p><p class="crafter"><b>Crafter</b>The solid passed all 30 checks, with a measured length of 150 mm and volume of 58,850.209 mm³.</p></div>
+    <div class="callout"><p><strong>Known limit.</strong> Four of the 19 comparisons use measured solid geometry. The rest use parameters. The fits, concentricity and surface finish are not physically verified.</p></div>
+    <p class="mono small">19 of 19 drawing-to-solid comparisons pass.</p>
+    <ul class="bars" aria-label="Recorded specialist session time"><li><span>Solid modeler</span><i><b style="left:6.4%;width:21.8%"></b></i></li><li><span>CAD drafter</span><i><b style="left:31.3%;width:21.7%"></b></i></li><li><span>Asset finisher</span><i><b style="left:62.3%;width:30.0%"></b></i></li></ul>
+  </div><div class="art">
+    <div class="viewer" data-model="media/07-precision-shaft.glb"><img src="media/07-precision-shaft-finish.webp" width="1000" height="714" loading="lazy" alt="Precision shaft with GD&amp;T, finished model"><button type="button">Turn it in 3D <small>0.3 MB</small></button></div>
+    <div class="pair"><a href="media/07-precision-shaft-part.webp"><img src="media/07-precision-shaft-part.webp" loading="lazy" width="1000" height="714" alt="Precision shaft with GD&amp;T, solid model"><span>Solid</span></a><a class="paper" href="media/07-precision-shaft-drawing.webp"><img src="media/07-precision-shaft-drawing.webp" loading="lazy" alt="Precision shaft with GD&amp;T, shop drawing"><span>Drawing</span></a></div>
+  </div></div></div></section>
+<section class="step alt" id="10-chef-knife"><div class="wrap">
+  <div class="step-head"><div class="step-no">10</div><div><div class="step-kicker">Tier 5 · 14 min · Rev A</div><h2>Chef knife with two materials</h2></div></div>
+  <div class="step-body wide-art"><div>
+    <div class="step-kicker">The brief</div><p>A 200 mm chef knife: a 2.5 mm thick steel blade 45 mm tall at the heel with a flat grind to the edge, and a two-piece wooden handle scale with three brass pins. The textured model must show polished steel on the blade, walnut on the handle and brass on the pins, on one model.</p>
+    <p class="big">Steel, walnut and brass on one textured model. The drawing and the solid agree on 29 dimensions.</p>
+    <div class="talk"><p class="human"><b>Human</b>Run challenge 10 ( chef knife )</p><p class="crafter"><b>Crafter</b>I’m treating 200 mm as the blade length. I chose a 120 mm handle, two 8 mm walnut scales, three 5 mm brass pins, and a 0.2 mm edge land for the concept model; the blade will be polished steel.</p><p class="crafter"><b>Crafter</b>The showcase is on screen, and I can see walnut grain, three golden pin heads, and the silver blade. The blade texture looks more pronounced in this viewer than a smooth polish.</p></div>
+    <div class="callout"><p><strong>Known limit.</strong> The tip is faceted, the blade texture reads rougher than a polish, and the pins have no clearance.</p></div>
+    <p class="mono small">29 of 29 drawing-to-solid comparisons pass.</p>
+    <ul class="bars" aria-label="Recorded specialist session time"><li><span>Solid modeler</span><i><b style="left:4.1%;width:21.5%"></b></i></li><li><span>CAD drafter</span><i><b style="left:27.9%;width:18.1%"></b></i></li><li><span>Asset finisher</span><i><b style="left:49.3%;width:44.8%"></b></i></li></ul>
+  </div><div class="art">
+    <div class="viewer" data-model="media/10-chef-knife.glb"><img src="media/10-chef-knife-finish.webp" width="1000" height="714" loading="lazy" alt="Chef knife with two materials, finished model"><button type="button">Turn it in 3D <small>0.7 MB</small></button></div>
+    <div class="pair"><a href="media/10-chef-knife-part.webp"><img src="media/10-chef-knife-part.webp" loading="lazy" width="1000" height="714" alt="Chef knife with two materials, solid model"><span>Solid</span></a><a class="paper" href="media/10-chef-knife-drawing.webp"><img src="media/10-chef-knife-drawing.webp" loading="lazy" alt="Chef knife with two materials, shop drawing"><span>Drawing</span></a></div>
+  </div></div></div></section>
+<section class="step" id="01-wall-bracket"><div class="wrap">
+  <div class="step-head"><div class="step-no">01</div><div><div class="step-kicker">Tier 1 · 21 min · Rev A</div><h2>Wall-mount bracket</h2></div></div>
+  <div class="step-body wide-art"><div>
+    <div class="step-kicker">The brief</div><p>An L-shaped wall bracket in 5 mm plate: 80 mm wall leg, 60 mm shelf leg, 40 mm wide. Two countersunk holes for M5 flat-head screws in the wall leg, 50 mm apart. One triangular gusset, 5 mm thick, centred between the legs. 3 mm inside fillet at the bend. Powder-coated black steel look. The drawing must call out the countersinks.</p>
+    <p class="big">The solid's volume matches the hand calculation, and the drawing carries the countersink callout the brief asked for.</p>
+    
+    <div class="callout"><p><strong>Known limit.</strong> The drafter flagged that the gusset root and the 3 mm fillet overlap. The drawing does not resolve it.</p></div>
+    <p class="mono small">19 of 19 drawing-to-solid comparisons pass.</p>
+    <ul class="bars" aria-label="Recorded specialist session time"><li><span>Solid modeler</span><i><b style="left:3.7%;width:51.3%"></b></i></li><li><span>CAD drafter</span><i><b style="left:56.0%;width:8.9%"></b></i></li><li><span>Asset finisher</span><i><b style="left:66.6%;width:23.1%"></b></i></li></ul>
+  </div><div class="art">
+    <div class="viewer" data-model="media/01-wall-bracket.glb"><img src="media/01-wall-bracket-finish.webp" width="1000" height="714" loading="lazy" alt="Wall-mount bracket, finished model"><button type="button">Turn it in 3D <small>0.1 MB</small></button></div>
+    <div class="pair"><a href="media/01-wall-bracket-part.webp"><img src="media/01-wall-bracket-part.webp" loading="lazy" width="1000" height="714" alt="Wall-mount bracket, solid model"><span>Solid</span></a><a class="paper" href="media/01-wall-bracket-drawing.webp"><img src="media/01-wall-bracket-drawing.webp" loading="lazy" alt="Wall-mount bracket, shop drawing"><span>Drawing</span></a></div>
+  </div></div></div></section>
+<section class="step alt" id="02-bit-holder"><div class="wrap">
+  <div class="step-head"><div class="step-no">02</div><div><div class="step-kicker">Tier 1 · 10 min · Rev A</div><h2>Hex-bit holder</h2></div></div>
+  <div class="step-body wide-art"><div>
+    <div class="step-kicker">The brief</div><p>A block that holds 1/4 inch hex driver bits in a 4 by 6 grid. Hex pockets 6.5 mm across flats, 12 mm deep, 12 mm pitch both ways, 4 mm margin to every edge. The grid size must be a parameter: the part must still pass its checks with a 3 by 8 grid. Matte grey plastic look.</p>
+    <p class="big">The grid is a parameter. The modeler rebuilt it as 3 by 8 and measured 24 pockets and the expected volume.</p>
+    
+    <div class="callout"><p><strong>Known limit.</strong> The published review covers 4 by 6 only. A 6.5 mm pocket may be tight on a 6.35 mm bit, so print one test pocket first.</p></div>
+    <p class="mono small">11 of 11 drawing-to-solid comparisons pass.</p>
+    <ul class="bars" aria-label="Recorded specialist session time"><li><span>Solid modeler</span><i><b style="left:3.7%;width:19.2%"></b></i></li><li><span>CAD drafter</span><i><b style="left:24.9%;width:27.2%"></b></i></li><li><span>Asset finisher</span><i><b style="left:55.1%;width:28.7%"></b></i></li><li><span>Solid modeler</span><i><b style="left:88.5%;width:11.5%"></b></i></li></ul>
+  </div><div class="art">
+    <div class="viewer" data-model="media/02-bit-holder.glb"><img src="media/02-bit-holder-finish.webp" width="1000" height="714" loading="lazy" alt="Hex-bit holder, finished model"><button type="button">Turn it in 3D <small>0.2 MB</small></button></div>
+    <div class="pair"><a href="media/02-bit-holder-part.webp"><img src="media/02-bit-holder-part.webp" loading="lazy" width="1000" height="714" alt="Hex-bit holder, solid model"><span>Solid</span></a><a class="paper" href="media/02-bit-holder-drawing.webp"><img src="media/02-bit-holder-drawing.webp" loading="lazy" alt="Hex-bit holder, shop drawing"><span>Drawing</span></a></div>
+  </div></div></div></section>
+<section class="step" id="03-m20-bolt"><div class="wrap">
+  <div class="step-head"><div class="step-no">03</div><div><div class="step-kicker">Tier 2 · 14 min · Rev A</div><h2>M20 hex bolt with a real thread</h2></div></div>
+  <div class="step-body wide-art"><div>
+    <div class="step-kicker">The brief</div><p>An M20 x 2.5 hex bolt, 80 mm long under the head, with a modelled helical thread (not a cosmetic one) along the last 46 mm. Hex head 30 mm across flats, 12.5 mm high, 1.5 mm chamfer on the head. The drawing shows the thread with a standard thread callout. Zinc-plated steel look.</p>
+    <p class="big">The thread is modelled helical geometry. The drawing uses the standard M20 x 2.5 - 6g callout.</p>
+    
+    <div class="callout"><p><strong>Known limit.</strong> The thread root is flat, not rounded, and the thread stops square at the shank with no run-out.</p></div>
+    <p class="mono small">10 of 10 drawing-to-solid comparisons pass.</p>
+    <ul class="bars" aria-label="Recorded specialist session time"><li><span>Solid modeler</span><i><b style="left:2.1%;width:26.3%"></b></i></li><li><span>CAD drafter</span><i><b style="left:29.8%;width:27.3%"></b></i></li><li><span>Asset finisher</span><i><b style="left:59.4%;width:29.1%"></b></i></li></ul>
+  </div><div class="art">
+    <div class="viewer" data-model="media/03-m20-bolt.glb"><img src="media/03-m20-bolt-finish.webp" width="1000" height="714" loading="lazy" alt="M20 hex bolt with a real thread, finished model"><button type="button">Turn it in 3D <small>0.8 MB</small></button></div>
+    <div class="pair"><a href="media/03-m20-bolt-part.webp"><img src="media/03-m20-bolt-part.webp" loading="lazy" width="1000" height="714" alt="M20 hex bolt with a real thread, solid model"><span>Solid</span></a><a class="paper" href="media/03-m20-bolt-drawing.webp"><img src="media/03-m20-bolt-drawing.webp" loading="lazy" alt="M20 hex bolt with a real thread, shop drawing"><span>Drawing</span></a></div>
+  </div></div></div></section>
+<section class="step alt" id="04-knife-handle"><div class="wrap">
+  <div class="step-head"><div class="step-no">04</div><div><div class="step-kicker">Tier 2 · 10 min · Rev A</div><h2>Ergonomic knife handle</h2></div></div>
+  <div class="step-body wide-art"><div>
+    <div class="step-kicker">The brief</div><p>A knife handle 120 mm long with no flat faces on the grip. The cross-section blends from a 22 by 16 mm oval at the bolster to a 28 by 20 mm oval at the middle and a 24 by 18 mm oval at the butt. A 3 mm wide, 60 mm deep slot at the bolster end for a full-width tang. Two 5 mm pin holes through the side. Dark walnut look.</p>
+    <p class="big">A smooth loft through three ovals, with a tang slot and two pin holes. The crafter chose the 14 mm slot height.</p>
+    
+    <div class="callout"><p><strong>Known limit.</strong> The grip measures 28.05 × 20.08 mm where the drawing says 28 × 20. It passes because the crafter set a 0.05 mm tolerance there.</p></div>
+    <p class="mono small">15 of 15 drawing-to-solid comparisons pass.</p>
+    <ul class="bars" aria-label="Recorded specialist session time"><li><span>Solid modeler</span><i><b style="left:2.8%;width:29.6%"></b></i></li><li><span>CAD drafter</span><i><b style="left:18.4%;width:19.4%"></b></i></li><li><span>Asset finisher</span><i><b style="left:40.4%;width:43.3%"></b></i></li></ul>
+  </div><div class="art">
+    <div class="viewer" data-model="media/04-knife-handle.glb"><img src="media/04-knife-handle-finish.webp" width="1000" height="714" loading="lazy" alt="Ergonomic knife handle, finished model"><button type="button">Turn it in 3D <small>0.9 MB</small></button></div>
+    <div class="pair"><a href="media/04-knife-handle-part.webp"><img src="media/04-knife-handle-part.webp" loading="lazy" width="1000" height="714" alt="Ergonomic knife handle, solid model"><span>Solid</span></a><a class="paper" href="media/04-knife-handle-drawing.webp"><img src="media/04-knife-handle-drawing.webp" loading="lazy" alt="Ergonomic knife handle, shop drawing"><span>Drawing</span></a></div>
+  </div></div></div></section>
+<section class="step" id="06-pipe-flange"><div class="wrap">
+  <div class="step-head"><div class="step-no">06</div><div><div class="step-kicker">Tier 3 · 13 min · Rev A</div><h2>Flanged pipe fitting with a section view</h2></div></div>
+  <div class="step-body wide-art"><div>
+    <div class="step-kicker">The brief</div><p>A weld-neck pipe flange for 2 inch pipe: 150 mm outside diameter, 18 mm flange thickness, 4 bolt holes of 18 mm on a 120.6 mm bolt circle, a 60.3 mm bore through a hub 75 mm in diameter and 45 mm long overall. The drawing must include a full section view through the bolt holes with hatching, and hidden lines on the end view. Cast iron look.</p>
+    <p class="big">The checks passed on a section view with missing edge lines. The crafter saw the fault in the image and sent the drawing back.</p>
+    <div class="talk"><p class="crafter"><b>Crafter</b>The section now reads correctly. I re-ran the comparison against the new drawing review.</p></div>
+    <div class="callout"><p><strong>Known limit.</strong> Hole sizes and positions are checked on parameters. Nobody looked at the PDF.</p></div>
+    <p class="mono small">9 of 9 drawing-to-solid comparisons pass.</p>
+    <ul class="bars" aria-label="Recorded specialist session time"><li><span>Solid modeler</span><i><b style="left:3.5%;width:9.2%"></b></i></li><li><span>CAD drafter</span><i><b style="left:14.5%;width:29.3%"></b></i></li><li><span>Asset finisher</span><i><b style="left:46.1%;width:49.6%"></b></i></li></ul>
+  </div><div class="art">
+    <div class="viewer" data-model="media/06-pipe-flange.glb"><img src="media/06-pipe-flange-finish.webp" width="1000" height="714" loading="lazy" alt="Flanged pipe fitting with a section view, finished model"><button type="button">Turn it in 3D <small>0.5 MB</small></button></div>
+    <div class="pair"><a href="media/06-pipe-flange-part.webp"><img src="media/06-pipe-flange-part.webp" loading="lazy" width="1000" height="714" alt="Flanged pipe fitting with a section view, solid model"><span>Solid</span></a><a class="paper" href="media/06-pipe-flange-drawing.webp"><img src="media/06-pipe-flange-drawing.webp" loading="lazy" alt="Flanged pipe fitting with a section view, shop drawing"><span>Drawing</span></a></div>
+  </div></div></div></section>
+<section class="step alt" id="08-snap-enclosure"><div class="wrap">
+  <div class="step-head"><div class="step-no">08</div><div><div class="step-kicker">Tier 4 · 18 min · Rev A</div><h2>Snap-fit enclosure, lid and base</h2></div></div>
+  <div class="step-body wide-art"><div>
+    <div class="step-kicker">The brief</div><p>A two-part electronics enclosure, 90 by 60 by 30 mm outside, 2 mm walls. The base and the lid are separate parts that snap together with 4 cantilever snap hooks, with 0.2 mm clearance between them. Deliver both parts, a drawing that shows both, and prove the fit. Glossy white ABS look.</p>
+    <p class="big">The crafter chose the snap mechanism. Base and lid overlap by 0 mm³, with 0.200 mm gaps measured on the solid.</p>
+    
+    <div class="callout"><p><strong>Known limit.</strong> The snap action was not simulated and nothing was sliced. The finish reads as satin, not gloss.</p></div>
+    <p class="mono small">20 of 20 drawing-to-solid comparisons pass.</p>
+    <ul class="bars" aria-label="Recorded specialist session time"><li><span>Solid modeler</span><i><b style="left:27.9%;width:21.6%"></b></i></li><li><span>CAD drafter</span><i><b style="left:52.9%;width:15.9%"></b></i></li><li><span>Asset finisher</span><i><b style="left:72.7%;width:14.7%"></b></i></li></ul>
+  </div><div class="art">
+    <div class="viewer" data-model="media/08-snap-enclosure.glb"><img src="media/08-snap-enclosure-finish.webp" width="1000" height="714" loading="lazy" alt="Snap-fit enclosure, lid and base, finished model"><button type="button">Turn it in 3D <small>0.0 MB</small></button></div>
+    <div class="pair"><a href="media/08-snap-enclosure-part.webp"><img src="media/08-snap-enclosure-part.webp" loading="lazy" width="1000" height="714" alt="Snap-fit enclosure, lid and base, solid model"><span>Solid</span></a><a class="paper" href="media/08-snap-enclosure-drawing.webp"><img src="media/08-snap-enclosure-drawing.webp" loading="lazy" alt="Snap-fit enclosure, lid and base, shop drawing"><span>Drawing</span></a></div>
+  </div></div></div></section>
+
+<section class="closing"><div class="wrap">
+  <h2>Build your own crew.</h2>
+  <p>Assistants, tools and checks are Luca components. Install the CLI and start with one.</p>
+  <div class="cmd"><code>curl -fsSL https://luca-js.soederpop.com/install.sh | bash</code><button data-copy="curl -fsSL https://luca-js.soederpop.com/install.sh | bash">Copy</button></div>
+</div></section>
+<footer class="foot"><div class="wrap"><span>Luca · Lightweight Universal Conversational Architecture</span><span><a href="/story/">Story</a> · <a href="/cli/">CLI</a> · <a href="/sdk/">SDK</a> · <a href="/desktop/">Desktop</a> · <a href="https://github.com/soederpop/luca">GitHub</a></span></div></footer>
+
+<dialog class="lightbox" aria-label="Enlarged image"><img alt="" /><footer><span></span><button type="button">Close</button></footer></dialog>
+<script>
+// The links still go to the full image when scripts are off; with scripts the image opens in place.
+const box = document.querySelector('dialog.lightbox'), big = box.querySelector('img'), caption = box.querySelector('span')
+for (const link of document.querySelectorAll('.pair a')) link.addEventListener('click', event => {
+  event.preventDefault()
+  const small = link.querySelector('img')
+  big.src = link.href
+  big.alt = small.alt
+  big.className = link.classList.contains('paper') ? 'paper' : ''
+  caption.textContent = small.alt
+  box.showModal()
+})
+// A click on the image, the button or the backdrop closes it. Esc is handled by the dialog itself.
+box.addEventListener('click', event => { if (event.target !== caption) box.close() })
+box.addEventListener("close", () => big.removeAttribute("src"))
+</script>
+<script type="module">
+import { boot } from '/assets/bricks.js'
+boot()
+</script>
+<script type="module">
+// One viewer at a time: each WebGL context is expensive, and three.js loads only on the first click.
+let stop = null
+async function turn(el) {
+  const button = el.querySelector('button')
+  button.disabled = true; button.textContent = 'Loading…'
+  try {
+    const THREE = await import('three')
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
+    const { OrbitControls } = await import('three/addons/controls/OrbitControls.js')
+    const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js')
+    const model = (await new GLTFLoader().loadAsync(el.dataset.model)).scene
+    stop?.()
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    const scene = new THREE.Scene()
+    scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture
+    const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(3, 5, 4); scene.add(key)
+    const box = new THREE.Box3().setFromObject(model)
+    model.position.sub(box.getCenter(new THREE.Vector3()))
+    const pivot = new THREE.Group(); pivot.add(model); pivot.scale.setScalar(2 / box.getSize(new THREE.Vector3()).length()); scene.add(pivot)
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 100); camera.position.set(1.6, 1.6, 2.9)
+    const controls = new OrbitControls(camera, renderer.domElement)
+    controls.enableZoom = false; controls.enablePan = false; controls.enableDamping = true
+    controls.autoRotate = !matchMedia('(prefers-reduced-motion: reduce)').matches
+    renderer.domElement.style.touchAction = 'pan-y'
+    const fit = () => { renderer.setSize(el.clientWidth, el.clientHeight, false); camera.aspect = el.clientWidth / el.clientHeight; camera.updateProjectionMatrix() }
+    fit()
+    const watch = new ResizeObserver(fit); watch.observe(el)
+    el.append(renderer.domElement)
+    button.hidden = true
+    renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera) })
+    stop = () => { renderer.setAnimationLoop(null); watch.disconnect(); controls.dispose(); renderer.domElement.remove(); renderer.dispose(); renderer.forceContextLoss(); button.hidden = false; button.disabled = false; button.textContent = 'Turn it in 3D' }
+    const img = el.querySelector('img'); img.style.visibility = 'hidden'
+    const end = stop; stop = () => { end(); img.style.visibility = '' }
+  } catch (error) {
+    console.error(error)
+    button.disabled = false; button.textContent = 'Could not load. Try again'
+  }
+}
+for (const el of document.querySelectorAll('.viewer')) el.querySelector('button').addEventListener('click', () => turn(el))
+</script>
+</body>
+</html>

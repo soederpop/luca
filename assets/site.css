@@ -236,8 +236,8 @@ footer.foot .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-cont
 .parts ul.checks li::before { content: "✓"; flex: none; width: 18px; height: 18px; border: 2px solid currentColor; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--card); color: var(--green); border-color: var(--parts-ink); }
 @media (max-width: 520px) { .parts ul.checks { grid-template-columns: 1fr; } }
 
-/* Six nav links do not fit a phone; GitHub is still in the footer. */
-@media (max-width: 480px) { .bar nav { gap: 11px; font-size: 13px; } .bar nav a[href^="https://github"] { display: none; } }
+/* Eight nav links do not fit a phone; GitHub and Browser AI are still in the footer. */
+@media (max-width: 480px) { .bar nav { gap: 11px; font-size: 13px; } .bar nav a[href^="https://github"], .bar nav a[href="/local/"] { display: none; } }
 
 /* ---------- home ---------- */
 .cover.home h1 { font-size: clamp(36px, 4.6vw, 60px); line-height: 1.06; }
