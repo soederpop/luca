@@ -506,7 +506,7 @@ final class Shell: ObservableObject {
     }
 
     /// `Mod-Shift-m`: every hidden tile of this workspace is drawn again.
-    private func showHidden() {
+    func showHidden() {
         let back = workspaces[current].showHidden()
         guard !back.isEmpty else { return flash("No hidden tiles on this workspace") }
         applyLayout(animated: true)

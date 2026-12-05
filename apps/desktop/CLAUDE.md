@@ -598,7 +598,9 @@ path outside the receiving project (or the plugins folder, for a link).
   and its free frame. `Workspace.visibleTiles` and `applyTree` leave it
   out, so every caller does. `Mod-Shift-m` (`:unhide`, `:show`) shows all
   hidden tiles of the current workspace. `focusTile` on a hidden tile
-  shows it. Focus never rests on a hidden tile (`hide`, `remove`).
+  shows it. Focus never rests on a hidden tile (`hide`, `remove`). The
+  status line says `2 HIDDEN` while a workspace has some
+  (`Workspace.hiddenNote`); a click on it shows them.
 - **A tile too small for its body shows a label** (`TileCollapse`, pure):
   under `TileContent.minimumSize` in width, the glyph and the title down
   its side; under it in height, the header alone. The body stays in the

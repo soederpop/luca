@@ -189,6 +189,11 @@ struct Workspace: Codable, Equatable {
 
     // MARK: Hide
 
+    /// The status line's note while tiles are hidden: `2 HIDDEN`.
+    var hiddenNote: String? {
+        hidden.isEmpty ? nil : "\(hidden.count) HIDDEN"
+    }
+
     /// `Mod-m`: stop drawing the tile. It stays open. A zoom it was part of
     /// ends, and focus goes to the newest tile still shown.
     mutating func hide(_ id: UUID) {

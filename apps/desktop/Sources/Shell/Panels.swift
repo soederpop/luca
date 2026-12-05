@@ -150,6 +150,16 @@ struct StatusLineView: View {
                     .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs, weight: .bold))
                     .foregroundStyle(palette.warn.color)
             }
+            if let note = shell.workspace.hiddenNote {
+                // A click shows them, as the key does.
+                Button { shell.showHidden() } label: {
+                    Text(note)
+                        .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs, weight: .bold))
+                        .foregroundStyle(palette.warn.color)
+                }
+                .buttonStyle(.plain)
+                .help("Show this workspace's hidden tiles again" + (shell.keymap.map.keyLabel(for: "layout.unhide").map { " (\($0))" } ?? ""))
+            }
             if !shell.pendingDisplay.isEmpty {
                 Text(shell.pendingDisplay)
                     .font(WorkbenchStyle.ui(KitTokens.TypeScale.sm, weight: .semibold))

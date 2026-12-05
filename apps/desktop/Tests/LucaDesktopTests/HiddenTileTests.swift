@@ -39,8 +39,10 @@ final class HiddenTileTests: XCTestCase {
         ws.hide(b)
         ws.hide(a)
         XCTAssertNil(ws.focused)
+        XCTAssertEqual(ws.hiddenNote, "3 HIDDEN")
         XCTAssertEqual(ws.visibleTiles(), [])
         XCTAssertEqual(ws.showHidden(), [a, b, c])
+        XCTAssertNil(ws.hiddenNote, "the status line says nothing when all tiles show")
     }
 
     func testAFreeTileKeepsItsFrameWhileHidden() {
