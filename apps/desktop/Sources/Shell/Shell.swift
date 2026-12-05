@@ -325,6 +325,8 @@ final class Shell: ObservableObject {
     func focusTile(_ id: UUID) {
         guard let tile = tiles[id], let ws = workspaceIndex(of: id) else { return }
         if ws != current { switchWorkspace(ws) }
+        // Going to a hidden tile shows it.
+        if workspaces[ws].hidden.remove(id) != nil { applyLayout(animated: false) }
         if workspaces[ws].mode == .organized, workspaces[ws].tree?.contains(id) == true {
             // Bring it to the front of its stack.
             workspaces[ws].tree = workspaces[ws].tree?.activating(id)
@@ -480,6 +482,36 @@ final class Shell: ObservableObject {
             for m in ws.members(of: id) { if let frame = ws.frames[m] { tiles[m]?.controller?.setFrame(frame, animated: true) } }
         }
         applyLayout(animated: true)
+        scheduleSave()
+    }
+
+    /// `Mod-m`: the tile stays open but is not drawn; the rest take its space.
+    private func hideFocused() {
+        guard let id = focusedId else { return flash("No tile to hide") }
+        detachGroupWindows()
+        var ws = workspaces[current]
+        let wasFree = ws.mode == .free
+        let mates = ws.members(of: id)
+        ws.hide(id)
+        workspaces[current] = ws
+        // A zoom that ended put the free frames back.
+        if wasFree { for m in mates { if let frame = ws.frames[m] { tiles[m]?.controller?.setFrame(frame, animated: false) } } }
+        applyLayout(animated: true)
+        if let next = ws.focused, visibleTiles.contains(next) { focusTile(next) }
+        else if let next = visibleTiles.last { focusTile(next) }
+        else { focusedId = nil; StatusLineController.shared.takeKeyIfIdle() }
+        let key = keymap.map.keyLabel(for: "layout.unhide").map { " · \($0) shows \(ws.hidden.count == 1 ? "it" : "all \(ws.hidden.count)") again" } ?? ""
+        flash("Hidden\(key)")
+        scheduleSave()
+    }
+
+    /// `Mod-Shift-m`: every hidden tile of this workspace is drawn again.
+    private func showHidden() {
+        let back = workspaces[current].showHidden()
+        guard !back.isEmpty else { return flash("No hidden tiles on this workspace") }
+        applyLayout(animated: true)
+        if focusedId == nil, let first = back.first(where: visibleTiles.contains) { focusTile(first) }
+        flash(back.count == 1 ? "1 tile shown again" : "\(back.count) tiles shown again")
         scheduleSave()
     }
 
@@ -897,6 +929,8 @@ final class Shell: ObservableObject {
                 ])
             }
         case "layout.zoom": zoom()
+        case "layout.hide": hideFocused()
+        case "layout.unhide": showHidden()
         case "layout.close":
             // A group closes one tile at a time, the newest first: a chat's
             // canvas before the chat, a helper's chat before the helper.
@@ -1188,6 +1222,8 @@ final class Shell: ObservableObject {
             }
             flash("Theme: \(ThemeSettings.shared.themeLabel)")
         case "solo": perform("layout.solo", count: nil)
+        case "hide": perform("layout.hide", count: nil)
+        case "unhide", "show": perform("layout.unhide", count: nil)
         case "zoom":
             // `:zoom` says the level; `:zoom in|out|reset|125` sets it.
             guard let scope = focusedTile?.content.zoomScope else { return zoomFocused { $0 } }

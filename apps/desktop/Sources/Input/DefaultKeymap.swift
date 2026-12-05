@@ -35,6 +35,8 @@ bindings:
   layout.stack.prev:    { key: "Mod-[", label: "previous in stack", scope: layout }
   layout.stack.next:    { key: "Mod-]", label: "next in stack", scope: layout }
   layout.zoom:          { key: "Mod-z", label: "zoom", scope: layout }
+  layout.hide:          { key: "Mod-m", label: "hide tile (it stays open)", scope: layout }
+  layout.unhide:        { key: "Mod-Shift-m", label: "show this workspace's hidden tiles", scope: layout }
   layout.close:         { key: "Mod-q", label: "close tile (in a group: the newest one first)", scope: layout }
   layout.resize:        { key: "Mod-r", label: "resize mode", scope: layout }
   layout.half:          { key: "Mod-Shift-r", label: "half width / height", scope: layout }

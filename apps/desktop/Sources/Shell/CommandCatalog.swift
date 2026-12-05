@@ -57,6 +57,8 @@ enum CommandCatalog {
         CommandVerb(name: "mode", args: "[organized | free]", summary: "the workspace's mode", choices: ["organized", "free"]),
         CommandVerb(name: "ws", aliases: ["workspace"], args: "<1-9>", summary: "go to a workspace"),
         CommandVerb(name: "solo", summary: "this tile alone"),
+        CommandVerb(name: "hide", summary: "hide this tile: it stays open, off the screen"),
+        CommandVerb(name: "unhide", aliases: ["show"], summary: "show this workspace's hidden tiles again"),
         CommandVerb(name: "zoom", args: "[in | out | reset | percent]", summary: "text size of this canvas, page, document, source editor or chat", choices: ["in", "out", "reset"]),
         CommandVerb(name: "simple", args: "[on | off]", summary: "simple mode: one chat and its canvas, no keys to learn", choices: ["on", "off"]),
         CommandVerb(name: "blank", summary: "an empty slot"),

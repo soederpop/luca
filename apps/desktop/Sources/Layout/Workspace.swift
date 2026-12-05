@@ -41,6 +41,10 @@ struct Workspace: Codable, Equatable {
     /// at a time, the newest first (`closesFirst`). A tile is in at most one
     /// group, and a group has two or more tiles, in the order they joined.
     var groups: [[UUID]] = []
+    /// `Mod-m`: tiles that stay open but are not drawn. They keep their slot
+    /// in the tree and their frame; the rest share the space until
+    /// `Mod-Shift-m` shows them again.
+    var hidden: Set<UUID> = []
     /// The display this workspace tiles in organized mode (`NSScreenNumber`).
     var display: UInt32?
     /// The saved layout this workspace last loaded, so an edit to that file
@@ -73,7 +77,9 @@ struct Workspace: Codable, Equatable {
     mutating func applyTree(in area: CGRect, gap: CGFloat, visible: ((UUID) -> Bool)? = nil) {
         guard mode == .organized, let tree else { return }
         let shown: LayoutNode?
-        if let visible { shown = tree.filtered(visible) } else { shown = tree }
+        if visible != nil || !hidden.isEmpty {
+            shown = tree.filtered { !hidden.contains($0) && (visible?($0) ?? true) }
+        } else { shown = tree }
         guard let shown else { return }
         if let zoomed, shown.contains(zoomed) {
             // The zoomed tile's group fills the area as the subtree it is.
@@ -86,7 +92,13 @@ struct Workspace: Codable, Equatable {
     }
 
     /// Tiles that should be on screen now.
-    func visibleTiles(_ keep: (UUID) -> Bool = { _ in true }) -> [UUID] {
+    func visibleTiles(_ wanted: (UUID) -> Bool = { _ in true }) -> [UUID] {
+        withoutActuallyEscaping(wanted) { wanted in
+            shownTiles { !hidden.contains($0) && wanted($0) }
+        }
+    }
+
+    private func shownTiles(_ keep: (UUID) -> Bool) -> [UUID] {
         switch mode {
         case .free:
             return tiles.filter(keep)
@@ -133,6 +145,7 @@ struct Workspace: Codable, Equatable {
         if let frame = frames.removeValue(forKey: old) { frames[new] = frame }
         tree = tree?.swapping(old, new)
         if floating.remove(old) != nil { floating.insert(new) }
+        if hidden.remove(old) != nil { hidden.insert(new) }
         if focused == old { focused = new }
         if zoomed == old { zoomed = new }
         if let frame = zoomRestore.removeValue(forKey: old) { zoomRestore[new] = frame }
@@ -160,6 +173,7 @@ struct Workspace: Codable, Equatable {
         tiles.removeAll { $0 == id }
         frames[id] = nil
         floating.remove(id)
+        hidden.remove(id)
         tree = tree?.removing(id)
         if zoomed == id { zoomed = nil; zoomRestore = [:] }
         zoomRestore[id] = nil
@@ -169,6 +183,32 @@ struct Workspace: Codable, Equatable {
         } else if focused == id {
             focused = index.flatMap { tiles.indices.contains($0 - 1) ? tiles[$0 - 1] : tiles.first } ?? tiles.last
         }
+        // Focus never rests on a tile that is not drawn.
+        if let f = focused, hidden.contains(f) { focused = tiles.last { !hidden.contains($0) } }
+    }
+
+    // MARK: Hide
+
+    /// `Mod-m`: stop drawing the tile. It stays open. A zoom it was part of
+    /// ends, and focus goes to the newest tile still shown.
+    mutating func hide(_ id: UUID) {
+        guard tiles.contains(id), !hidden.contains(id) else { return }
+        if let z = zoomed, members(of: z).contains(id) {
+            for (m, frame) in zoomRestore where tiles.contains(m) { frames[m] = frame }
+            zoomed = nil
+            zoomRestore = [:]
+        }
+        hidden.insert(id)
+        if focused == id { focused = tiles.last { !hidden.contains($0) } }
+    }
+
+    /// `Mod-Shift-m`: show every hidden tile again. Returns them in the
+    /// order they opened.
+    @discardableResult
+    mutating func showHidden() -> [UUID] {
+        let back = tiles.filter(hidden.contains)
+        hidden = []
+        return back
     }
 
     // MARK: Groups
@@ -331,7 +371,7 @@ struct Workspace: Codable, Equatable {
         guard mode == .organized, let tree, tree.contains(id) else { return }
         // A drop can split a group's subtree; gather it again after.
         defer { gatherGroups() }
-        let targets = tree.visibleTiles.filter { $0 != id }
+        let targets = tree.visibleTiles.filter { $0 != id && !hidden.contains($0) }
         guard let target = targets.first(where: { frames[$0]?.contains(point) == true }),
               let rect = frames[target] else { return }
         let fx = (point.x - rect.minX) / max(rect.width, 1)
@@ -367,7 +407,7 @@ struct Workspace: Codable, Equatable {
 
     // MARK: Codable: CGRect as [x, y, w, h].
 
-    private enum Keys: String, CodingKey { case mode, tiles, tree, floating, frames, focused, nextSplit, display, groups, layout }
+    private enum Keys: String, CodingKey { case mode, tiles, tree, floating, frames, focused, nextSplit, display, groups, layout, hidden }
 
     init() {}
 
@@ -388,6 +428,7 @@ struct Workspace: Codable, Equatable {
         groups = (try c.decodeIfPresent([[UUID]].self, forKey: .groups) ?? [])
             .map { $0.filter(known.contains) }.filter { $0.count >= 2 }
         layout = try? c.decodeIfPresent(LoadedLayout.self, forKey: .layout)
+        hidden = (try c.decodeIfPresent(Set<UUID>.self, forKey: .hidden) ?? []).intersection(known)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -406,6 +447,7 @@ struct Workspace: Codable, Equatable {
         try c.encodeIfPresent(display, forKey: .display)
         if !groups.isEmpty { try c.encode(groups, forKey: .groups) }
         try c.encodeIfPresent(layout, forKey: .layout)
+        if !hidden.isEmpty { try c.encode(hidden.sorted { $0.uuidString < $1.uuidString }, forKey: .hidden) }
     }
 }
 

@@ -593,6 +593,12 @@ path outside the receiving project (or the plugins folder, for a link).
   before the chat and a helper's chat before the helper. The rest of the
   group takes the space back (`Workspace.remove(_, reclaim:)` in free mode,
   the tree in organized mode) and keeps focus.
+- **A hidden tile stays open but is not drawn** (`Mod-m`, `:hide`;
+  `Workspace.hidden`, saved in `state.json`). It keeps its slot in the tree
+  and its free frame. `Workspace.visibleTiles` and `applyTree` leave it
+  out, so every caller does. `Mod-Shift-m` (`:unhide`, `:show`) shows all
+  hidden tiles of the current workspace. `focusTile` on a hidden tile
+  shows it. Focus never rests on a hidden tile (`hide`, `remove`).
 - **A tile too small for its body shows a label** (`TileCollapse`, pure):
   under `TileContent.minimumSize` in width, the glyph and the title down
   its side; under it in height, the header alone. The body stays in the
