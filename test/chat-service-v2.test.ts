@@ -140,18 +140,20 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-	for (const client of clients) {
+	// About 50 clients and their threads. One at a time this took 3 of the
+	// hook's 5 seconds, and timed out on a busy machine.
+	await Promise.all(clients.map(async (client) => {
 		if (client.sessionId && client.isConnected) await client.clear().catch(() => {})
 		await client.disconnect().catch(() => {})
-	}
-	for (const chat of servers) {
+	}))
+	await Promise.all(servers.map(async (chat) => {
 		// Leave no test threads behind in the conversation history.
-		for (const session of [...chat.sessions.values()]) await chat.deleteThread(session.id, session.assistantName).catch(() => {})
+		await Promise.all([...chat.sessions.values()].map((session) => chat.deleteThread(session.id, session.assistantName).catch(() => {})))
 		await chat.stop()
-	}
+	}))
 	if (savedProvider === undefined) delete process.env.LUCA_DEFAULT_PROVIDER
 	else process.env.LUCA_DEFAULT_PROVIDER = savedProvider
-})
+}, 60_000)
 
 describe('chatService protocol version 2', () => {
 	it('publishes version 2 with the new requests and events', () => {
