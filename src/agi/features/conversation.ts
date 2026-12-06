@@ -237,7 +237,7 @@ export const ConversationEventsSchema = FeatureEventsSchema.extend({
 	turnStart: z.tuple([z.object({ turn: z.number(), isFollowUp: z.boolean() })]).describe('Fired at the start of each completion turn'),
 	turnEnd: z.tuple([z.object({ turn: z.number(), hasToolCalls: z.boolean() })]).describe('Fired at the end of each completion turn'),
 	toolCallsStart: z.tuple([z.any().describe('Array of tool call objects from the model')]).describe('Fired when the model begins a batch of tool calls'),
-	toolCall: z.tuple([z.string().describe('Tool name'), z.any().describe('Parsed arguments object'), z.string().optional().describe('Tool call id from the provider')]).describe('Fired before invoking a single tool handler'),
+	toolCall: z.tuple([z.string().describe('Tool name'), z.any().describe('Parsed arguments object'), z.string().optional().describe('Tool call id from the provider')]).describe('Fired before invoking a single tool handler. Also fired, with no handler run, for each tool a coding agent (claude-code, codex) runs in its own loop'),
 	toolResult: z.tuple([z.string().describe('Tool name'), z.string().describe('Serialized result'), z.string().optional().describe('Tool call id from the provider')]).describe('Fired after a tool handler returns successfully'),
 	toolError: z.tuple([z.string().describe('Tool name'), z.any().describe('Error object or message'), z.string().optional().describe('Tool call id from the provider')]).describe('Fired when a tool handler throws or the tool is unknown'),
 	toolCallsEnd: z.tuple([]).describe('Fired after all tool calls in a turn have been executed'),
@@ -2039,6 +2039,11 @@ export class Conversation extends Feature<ConversationState, ConversationOptions
 						this.emit('reasoning', event.text)
 					} else if (event.type === 'toolCall') {
 						toolCalls.push(event.toolCall)
+					} else if (event.type === 'agentTool') {
+						// A coding agent ran this tool itself. Announce it; do not run it.
+						if (event.phase === 'call') this.emit('toolCall', event.name, event.args ?? {}, event.id)
+						else if (event.phase === 'error') this.emit('toolError', event.name, new Error(String(event.result ?? 'failed')), event.id)
+						else this.emit('toolResult', event.name, String(event.result ?? ''), event.id)
 					} else if (event.type === 'rawEvent') {
 						this.emit('rawEvent', event.event)
 					} else if (event.type === 'response') {

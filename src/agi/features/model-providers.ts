@@ -273,6 +273,12 @@ export type ModelStreamEvent =
   | { type: 'toolCall'; toolCall: ModelToolCall }
   | { type: 'response'; response: ModelResponse }
   | { type: 'rawEvent'; event: any }
+  /**
+   * A tool a coding agent (claude-code, codex) ran in its own loop. The
+   * conversation announces it as toolCall / toolResult / toolError and never
+   * runs it: the agent already did.
+   */
+  | { type: 'agentTool'; phase: 'call' | 'result' | 'error'; id?: string; name: string; args?: any; result?: any }
 
 export interface ModelTransport {
   apiMode: ModelProviderApiMode
@@ -1008,6 +1014,78 @@ export interface ClaudeSessionTransportOptions {
   claudeCode?: { run: (prompt: string, options?: any) => Promise<any> }
 }
 
+/** Events pushed from a callback while a run goes, read as an async stream. */
+class LiveEvents {
+  private queue: ModelStreamEvent[] = []
+  private wake: (() => void) | undefined
+  private ended = false
+
+  push(event: ModelStreamEvent) {
+    this.queue.push(event)
+    this.wake?.()
+  }
+
+  end() {
+    this.ended = true
+    this.wake?.()
+  }
+
+  async *drain(): AsyncIterable<ModelStreamEvent> {
+    while (true) {
+      while (this.queue.length) yield this.queue.shift()!
+      if (this.ended) return
+      await new Promise<void>((resolve) => { this.wake = resolve })
+      this.wake = undefined
+    }
+  }
+}
+
+/** A claude tool_result's content (a string, or text and image blocks) as text. Pure. */
+export function toolResultText(content: any): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return content == null ? '' : JSON.stringify(content)
+  return content.map((part: any) => typeof part === 'string' ? part : part?.type === 'text' ? String(part.text ?? '') : `[${part?.type ?? 'content'}]`).join('\n')
+}
+
+/**
+ * One `codex exec --json` event as stream events: a message is a chunk,
+ * reasoning is reasoning, and each thing codex ran itself (a command, an MCP
+ * tool, a file change, a web search) is an agentTool call and its result.
+ * `afterText` is true once a message went out, so the next one starts a new
+ * paragraph. Pure.
+ */
+export function codexStreamEvents(event: any, afterText = false): ModelStreamEvent[] {
+  const item = event?.item
+  if (!item || (event.type !== 'item.started' && event.type !== 'item.completed')) return []
+  const done = event.type === 'item.completed'
+  const call = (name: string, args: any): ModelStreamEvent => ({ type: 'agentTool', phase: 'call', id: item.id, name, args })
+  const end = (name: string, failed: boolean, result: any): ModelStreamEvent => ({ type: 'agentTool', phase: failed ? 'error' : 'result', id: item.id, name, result })
+  switch (item.type) {
+    case 'agent_message':
+      return done && item.text ? [{ type: 'chunk', text: (afterText ? '\n\n' : '') + item.text.trimEnd() }] : []
+    case 'reasoning':
+      return done && item.text ? [{ type: 'reasoning', text: `${item.text}\n\n` }] : []
+    case 'command_execution': {
+      if (!done) return [call('shell', { command: item.command ?? '' })]
+      const failed = item.status === 'failed' || (typeof item.exit_code === 'number' && item.exit_code !== 0)
+      return [end('shell', failed, item.aggregated_output || `exit ${item.exit_code ?? '?'}`)]
+    }
+    case 'mcp_tool_call': {
+      const name = `mcp__${item.server}__${item.tool}`
+      if (!done) return [call(name, item.arguments ?? {})]
+      const failed = item.status === 'failed' || !!item.error
+      return [end(name, failed, failed ? (item.error?.message ?? item.error ?? 'failed') : toolResultText(item.result?.content ?? item.result))]
+    }
+    // These two arrive once, when they are over.
+    case 'file_change':
+      return done ? [call('apply_patch', { changes: item.changes ?? [] }), end('apply_patch', item.status === 'failed', item.status ?? 'completed')] : []
+    case 'web_search':
+      return done ? [call('web_search', { query: item.query ?? '' }), end('web_search', false, 'done')] : []
+    default:
+      return []
+  }
+}
+
 export class OpenAICodexTransport implements ModelTransport {
   apiMode = 'openai-codex'
 
@@ -1032,7 +1110,20 @@ export class OpenAICodexTransport implements ModelTransport {
       ...(request.reasoningEffort ? { model_reasoning_effort: request.reasoningEffort } : {}),
       ...(developerInstructions ? { developer_instructions: developerInstructions } : {}),
     }
-    const result = await withAbort<any>(codex.run(prompt, {
+    // run() only resolves when codex's whole loop is done, which can take
+    // minutes. Its onEvent hook hands us each CLI event as it lands, so the
+    // messages, reasoning and tool runs are yielded while the run still goes.
+    const live = new LiveEvents()
+    let streamedText = false
+    const onEvent = (event: any) => {
+      for (const out of codexStreamEvents(event, streamedText)) {
+        if (out.type === 'chunk') streamedText = true
+        live.push(out)
+      }
+    }
+    let result: any
+    let failure: unknown
+    const runPromise = withAbort<any>(codex.run(prompt, {
       // An assistant's project folder need not be a git repository codex trusts.
       skipGitRepoCheck: true,
       ...providerOptions,
@@ -1041,7 +1132,14 @@ export class OpenAICodexTransport implements ModelTransport {
       model: codexModel(request.model ?? provider.model),
       ...(previousThreadId ? { resumeSessionId: previousThreadId } : {}),
       ...(request.signal ? { signal: request.signal } : {}),
-    }), request.signal)
+      onEvent,
+    }), request.signal).then(
+      (value) => { result = value },
+      (err) => { failure = err },
+    ).finally(() => live.end())
+    yield* live.drain()
+    await runPromise
+    if (failure) throw failure
     const content = typeof result === 'string' ? result : (result?.result ?? result?.content ?? '')
     const status = typeof result === 'object' ? result?.status : undefined
     if (status === 'error') {
@@ -1049,7 +1147,8 @@ export class OpenAICodexTransport implements ModelTransport {
       throw new Error(`codex session failed: ${typeof errorPayload === 'string' ? errorPayload : JSON.stringify(errorPayload)}`)
     }
     const threadId = typeof result === 'object' ? result?.threadId : undefined
-    if (content) yield { type: 'chunk', text: content }
+    // Backends that never streamed (test fakes) still deliver whole.
+    if (content && !streamedText) yield { type: 'chunk', text: content }
     yield {
       type: 'response',
       response: {
@@ -1142,12 +1241,10 @@ export class ClaudeSessionTransport implements ModelTransport {
     // run() only resolves when claude's whole agentic loop is done, which can
     // take minutes. Its onEvent hook hands us each CLI event as it lands, so we
     // queue the text deltas and yield them while the run is still going.
-    const queue: ModelStreamEvent[] = []
-    let wake: (() => void) | undefined
-    const push = (event: ModelStreamEvent) => {
-      queue.push(event)
-      wake?.()
-    }
+    const live = new LiveEvents()
+    const push = (event: ModelStreamEvent) => live.push(event)
+    // tool_use id -> name: a tool_result names only the id.
+    const toolNames = new Map<string, string>()
     let streamedText = false
     const onEvent = (event: any) => {
       // Subagent output carries a parent_tool_use_id. Keep it out of the reply.
@@ -1165,17 +1262,27 @@ export class ClaudeSessionTransport implements ModelTransport {
           push({ type: 'reasoning', text: inner.delta.thinking })
         }
       } else if (event?.type === 'assistant') {
-        // Claude runs these tools itself. Surface them as raw events only:
-        // a toolCall event would make the conversation loop run them again.
+        // Claude runs these tools itself. A toolCall event would make the
+        // conversation loop run them again, so they go out as agentTool.
         for (const block of event.message?.content ?? []) {
           if (block?.type === 'tool_use') {
+            toolNames.set(block.id, block.name)
             push({ type: 'rawEvent', event: { type: 'claude.tool_use', id: block.id, name: block.name, input: block.input } })
+            push({ type: 'agentTool', phase: 'call', id: block.id, name: block.name, args: block.input ?? {} })
           }
+        }
+      } else if (event?.type === 'user') {
+        const content = event.message?.content
+        for (const block of Array.isArray(content) ? content : []) {
+          if (block?.type !== 'tool_result') continue
+          const name = toolNames.get(block.tool_use_id)
+          if (!name) continue
+          toolNames.delete(block.tool_use_id)
+          push({ type: 'agentTool', phase: block.is_error ? 'error' : 'result', id: block.tool_use_id, name, result: toolResultText(block.content) })
         }
       }
     }
 
-    let settled = false
     let session: any
     let failure: unknown
     const runPromise = withAbort<any>(claudeCode.run(prompt, {
@@ -1186,17 +1293,9 @@ export class ClaudeSessionTransport implements ModelTransport {
     }), request.signal).then(
       (value) => { session = value },
       (err) => { failure = err },
-    ).finally(() => {
-      settled = true
-      wake?.()
-    })
+    ).finally(() => live.end())
 
-    while (true) {
-      while (queue.length) yield queue.shift()!
-      if (settled) break
-      await new Promise<void>((resolve) => { wake = resolve })
-      wake = undefined
-    }
+    yield* live.drain()
     await runPromise
     if (failure) throw failure
 

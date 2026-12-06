@@ -1047,6 +1047,8 @@ export class ChatSessions {
 		})
 		a.on('toolCall', (name: string, args: any) => {
 			if (!s.turn) return
+			// A coding agent reports its call to this chat's own MCP server; mcpHandler announced it already.
+			if (name.startsWith('mcp__luca-chat__')) return
 			const tool: ChatToolView = { id: String(this.container.utils.uuid()).slice(0, 8), name, ...toolView(name, args), status: 'running', resultText: null, ms: null }
 			;(tool as any).startedAt = Date.now()
 			s.turn.tools.push(tool)

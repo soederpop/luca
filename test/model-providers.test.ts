@@ -422,6 +422,7 @@ describe('ModelProviders', () => {
         cwd: '/tmp/repo',
         model: 'gpt-5-codex',
         config: { developer_instructions: 'Be brief.' },
+        onEvent: expect.any(Function),
       },
     })
     expect(events.map(e => e.type)).toEqual(['chunk', 'response'])
@@ -513,6 +514,75 @@ describe('ModelProviders', () => {
     expect(tool.event).toEqual({ type: 'claude.tool_use', id: 't1', name: 'Read', input: { file_path: 'a.ts' } })
     expect(events.some(e => e.type === 'toolCall')).toBe(false)
     expect(events.at(-1).response.content).toBe('Done.')
+  })
+
+  it('reports the tools claude runs itself, each call and its result', async () => {
+    const c = new AGIContainer()
+    const providers = createProviders(c)
+    const fakeClaudeCode = {
+      run: async (_prompt: string, opts: any) => {
+        opts.onEvent({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'a.ts' } }, { type: 'tool_use', id: 't2', name: 'Bash', input: { command: 'false' } }] } })
+        opts.onEvent({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'file body' }] }] } })
+        opts.onEvent({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 't2', is_error: true, content: 'exit 1' }] } })
+        // A subagent's tool belongs to its parent's card.
+        opts.onEvent({ type: 'assistant', parent_tool_use_id: 't9', message: { content: [{ type: 'tool_use', id: 't3', name: 'Grep', input: {} }] } })
+        return { status: 'completed', result: 'ok', sessionId: 's1' }
+      },
+    }
+    providers.registerTransport('claude-session', new ClaudeSessionTransport(c, { claudeCode: fakeClaudeCode }))
+    const resolved = await providers.resolve({ provider: 'claude-code', providerOptions: { assistant: false } })
+
+    const tools: any[] = []
+    for await (const event of resolved.transport.stream({ model: 'claude-code', messages: [{ role: 'user', content: 'hi' }] }, resolved)) {
+      if (event.type === 'agentTool') tools.push(event)
+    }
+    expect(tools).toEqual([
+      { type: 'agentTool', phase: 'call', id: 't1', name: 'Read', args: { file_path: 'a.ts' } },
+      { type: 'agentTool', phase: 'call', id: 't2', name: 'Bash', args: { command: 'false' } },
+      { type: 'agentTool', phase: 'result', id: 't1', name: 'Read', result: 'file body' },
+      { type: 'agentTool', phase: 'error', id: 't2', name: 'Bash', result: 'exit 1' },
+    ])
+  })
+
+  it('streams codex messages, reasoning and commands while the run is still going', async () => {
+    const c = new AGIContainer()
+    const providers = createProviders(c)
+    const seen: string[] = []
+    const item = (type: 'item.started' | 'item.completed', body: any) => ({ type, item: body })
+    const fakeCodex = {
+      run: async (_prompt: string, opts: any) => {
+        opts.onEvent({ type: 'thread.started', thread_id: 'th1' })
+        opts.onEvent(item('item.completed', { id: 'i0', type: 'reasoning', text: 'Look first.' }))
+        opts.onEvent(item('item.completed', { id: 'i1', type: 'agent_message', text: 'I will run ls.' }))
+        opts.onEvent(item('item.started', { id: 'i2', type: 'command_execution', command: 'ls', exit_code: null, status: 'in_progress' }))
+        await new Promise((r) => setTimeout(r, 5))
+        seen.push('before-resolve')
+        opts.onEvent(item('item.completed', { id: 'i2', type: 'command_execution', command: 'ls', aggregated_output: 'a.txt\n', exit_code: 0, status: 'completed' }))
+        opts.onEvent(item('item.started', { id: 'i3', type: 'command_execution', command: 'false', exit_code: null, status: 'in_progress' }))
+        opts.onEvent(item('item.completed', { id: 'i3', type: 'command_execution', command: 'false', aggregated_output: '', exit_code: 1, status: 'failed' }))
+        opts.onEvent(item('item.completed', { id: 'i4', type: 'agent_message', text: 'done' }))
+        return { status: 'completed', result: 'done', threadId: 'th1' }
+      },
+    }
+    ;(c.feature('openaiCodex') as any).run = fakeCodex.run
+    const resolved = await providers.resolve({ provider: 'codex' })
+
+    const events: any[] = []
+    for await (const event of resolved.transport.stream({ model: 'codex', messages: [{ role: 'user', content: 'hi' }] }, resolved)) {
+      if (event.type === 'chunk' && !seen.includes('before-resolve')) seen.push(`early:${event.text}`)
+      events.push(event)
+    }
+
+    expect(seen).toContain('early:I will run ls.')
+    expect(events.filter(e => e.type === 'chunk').map(e => e.text).join('')).toBe('I will run ls.\n\ndone')
+    expect(events.filter(e => e.type === 'reasoning').map(e => e.text).join('')).toBe('Look first.\n\n')
+    expect(events.filter(e => e.type === 'agentTool')).toEqual([
+      { type: 'agentTool', phase: 'call', id: 'i2', name: 'shell', args: { command: 'ls' } },
+      { type: 'agentTool', phase: 'result', id: 'i2', name: 'shell', result: 'a.txt\n' },
+      { type: 'agentTool', phase: 'call', id: 'i3', name: 'shell', args: { command: 'false' } },
+      { type: 'agentTool', phase: 'error', id: 'i3', name: 'shell', result: 'exit 1' },
+    ])
+    expect(events.at(-1).response.providerData).toEqual({ codexThreadId: 'th1' })
   })
 
   it('resumes claude session across turns and skips MCP wiring when assistant is false', async () => {

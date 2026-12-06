@@ -138,6 +138,7 @@ export const OpenAICodexEventsSchema = FeatureEventsSchema.extend({
   'session:exec-start': z.tuple([z.object({ sessionId: z.string(), command: z.string() })]).describe('Fired when a command execution item starts'),
   'session:reasoning': z.tuple([z.object({ sessionId: z.string(), text: z.string() })]).describe('Fired when a reasoning item is received'),
   'session:result': z.tuple([z.object({ sessionId: z.string(), result: z.string() })]).describe('Fired when a session completes with a final result'),
+  'session:warning': z.tuple([z.object({ sessionId: z.string(), message: z.string() })]).describe('Fired when a per-session onEvent handler throws'),
   'session:error': z.tuple([z.object({ sessionId: z.string(), error: z.any(), exitCode: z.number().optional() })]).describe('Fired when a session encounters an error'),
   'session:abort': z.tuple([z.object({ sessionId: z.string() })]).describe('Fired when a session is aborted by the user'),
   'session:parse-error': z.tuple([z.object({ sessionId: z.string(), line: z.string() })]).describe('Fired when a JSON line from the CLI cannot be parsed'),
@@ -178,6 +179,12 @@ export interface CodexRunOptions {
   extraArgs?: string[]
   /** Run in a folder that is not a git repository codex trusts (`--skip-git-repo-check`). */
   skipGitRepoCheck?: boolean
+  /**
+   * Called with every parsed CLI event for this session only, as it arrives.
+   * Saves callers from matching session ids on the feature-wide events when
+   * several sessions run at once.
+   */
+  onEvent?: (event: CodexEvent) => void
 }
 
 /**
@@ -224,6 +231,8 @@ export class OpenAICodex extends Feature<OpenAICodexState, OpenAICodexOptions> {
   }
 
   private _resolvedCodexPath: string | null = null
+
+  private sessionEventHandlers: Map<string, (event: CodexEvent) => void> = new Map()
 
   /** @returns The path to the codex CLI binary, falling back to 'codex' on the PATH. */
   get codexPath(): string {
@@ -374,6 +383,11 @@ export class OpenAICodex extends Feature<OpenAICodexState, OpenAICodexOptions> {
    */
   private handleEvent(sessionId: string, event: CodexEvent): void {
     this.emit('session:event', { sessionId, event })
+    const onEvent = this.sessionEventHandlers.get(sessionId)
+    if (onEvent) {
+      // A throwing caller must not break parsing of the rest of the stream.
+      try { onEvent(event) } catch (err) { this.emit('session:warning', { sessionId, message: `onEvent handler threw: ${err instanceof Error ? err.message : String(err)}` }) }
+    }
 
     switch (event.type) {
       case 'thread.started': {
@@ -490,6 +504,7 @@ export class OpenAICodex extends Feature<OpenAICodexState, OpenAICodexOptions> {
     const activeSessions = [...this.state.current.activeSessions, id]
     this.setState({ sessions, activeSessions })
 
+    if (options.onEvent) this.sessionEventHandlers.set(id, options.onEvent)
     this.emit('session:start', { sessionId: id, prompt })
 
     const proc = this.container.feature('proc').spawn(this.codexPath, args, {
@@ -553,6 +568,7 @@ export class OpenAICodex extends Feature<OpenAICodexState, OpenAICodexOptions> {
     const activeSessions = [...this.state.current.activeSessions, id]
     this.setState({ sessions, activeSessions })
 
+    if (options.onEvent) this.sessionEventHandlers.set(id, options.onEvent)
     this.emit('session:start', { sessionId: id, prompt })
 
     const proc = this.container.feature('proc').spawn(this.codexPath, args, {
@@ -570,6 +586,14 @@ export class OpenAICodex extends Feature<OpenAICodexState, OpenAICodexOptions> {
   }
 
   private async consumeStream(sessionId: string, proc: any): Promise<void> {
+    try {
+      await this.readStream(sessionId, proc)
+    } finally {
+      this.sessionEventHandlers.delete(sessionId)
+    }
+  }
+
+  private async readStream(sessionId: string, proc: any): Promise<void> {
     if (!proc?.stdout || !proc?.stderr) {
       const error = 'Process streams are not available'
       this.updateSession(sessionId, { status: 'error', error })
