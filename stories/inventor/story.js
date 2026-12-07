@@ -139,11 +139,13 @@ function viewer(el) {
 // order), then runs its first recorded drive study through solvePose.
 // Nothing here invents an assembly order or a motion.
 
-async function loadMachine(slug, { xray = [], hide = [], frameWithout = [] } = {}) {
+async function loadMachine(slug, { xray = [], hide = [], frameWithout = [], up = 'z' } = {}) {
   const base = `media/machines/${slug}/`
   const model = await fetch(base + 'model.json').then((r) => r.json())
   const root = new THREE.Group()
-  root.rotation.x = -Math.PI / 2 // machine frame is Z up
+  // Each mechanism doc names its frame's up axis. Plate machines are Z up; upright
+  // ones (the ratchet stands on a foot, the lock's pins drop along Y) are already Y up.
+  root.rotation.x = up === 'z' ? -Math.PI / 2 : 0
   const movers = model.joints.filter((j) => j.type !== 'rigid').map((j) => j.b.part)
   const groups = []
   await Promise.all(model.parts.map(async (p) => {
@@ -451,10 +453,10 @@ let pg = null, roseSvg = null
 // none, and dropping its parts from above would be an animation, not a proof.
 const MACHINES = [
   { slug: 'geneva-drive', label: '#8 · Geneva drive, 4 slots', everyday: 'how a film projector holds a frame still, then jumps to the next', proof: 'motion proof 8 of 8 passed', dir: [0.8, 1.1, 1.2] },
-  { slug: 'ratchet-pawl', label: '#11 · Ratchet and pawl', everyday: 'the click in a socket wrench and a zip tie', proof: 'motion proof passed', dir: [0.6, 0.5, 1.4] },
+  { slug: 'ratchet-pawl', label: '#11 · Ratchet and pawl', everyday: 'the click in a socket wrench and a zip tie', proof: 'motion proof passed', up: 'y', dir: [0.35, 0.3, 1.4] },
   // X-ray the housing and cap, as the inventions page's X-ray mode does, or the pins are hidden.
   // The wrong key waits 100 mm behind the right one; framing it too would shrink the lock.
-  { slug: 'pin-tumbler-lock', label: '#33 · Pin-tumbler lock and key', everyday: 'the lock on almost every front door. Penn drew its key.', proof: 'motion proof passed', dir: [0.5, 0.9, 1.3], xray: ['lock-housing-l56-d24p6', 'pin-chamber-cap-56x12'], frameWithout: ['flat-key-5cut-14132'] },
+  { slug: 'pin-tumbler-lock', label: '#33 · Pin-tumbler lock and key', everyday: 'the lock on almost every front door. Penn drew its key.', proof: 'motion proof passed', up: 'y', dir: [0.25, 0.55, 1.4], pad: 1.4, xray: ['lock-housing-l56-d24p6', 'pin-chamber-cap-56x12'], frameWithout: ['flat-key-5cut-14132'] },
 ]
 scenes.proving = {
   async play(run) {
@@ -471,14 +473,16 @@ scenes.proving = {
     this.shelf(run)
     this.referee(run)
     const hud = $('#pg-hud')
-    for (let round = 0; run.alive; round++) {
+    // ?machine=<slug> starts the loop on that machine, for reviewing one at a time.
+    const first = Math.max(0, MACHINES.findIndex((x) => x.slug === new URLSearchParams(location.search).get('machine')))
+    for (let round = first; run.alive; round++) {
       const m = MACHINES[round % MACHINES.length]
       hud.innerHTML = `<b>${m.label}</b>loading parts from the shelves…`
       const mc = await loadMachine(m.slug, m)
       if (!run.alive) return
       pg.scene.add(mc.root)
       pg.floor.position.y = mc.box.min.y - 0.05
-      pg.frame(mc.box, new THREE.Vector3(...m.dir), 1.15)
+      pg.frame(mc.box, new THREE.Vector3(...m.dir), m.pad || 1.15)
       const head = `<b>${m.label}</b><i class="everyday">${m.everyday}</i>`
       const t0 = performance.now()
       let lastNote = null
