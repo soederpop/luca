@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>The Inventor social card</title>
+<!-- Source for assets/og-inventor.png. Render at 1200 x 630 with any headless browser while the site is served. -->
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,400;0,600;1,800&family=Archivo+Black&family=IBM+Plex+Mono:wght@500;700&display=block" rel="stylesheet" />
+<style>
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  body { background: #f4efe4; color: #1a1815; font-family: "Archivo", sans-serif; position: relative; }
+  .frame { position: absolute; inset: 28px; border: 4px solid #1a1815; }
+  .tag { position: absolute; left: 72px; top: 76px; display: flex; border: 3px solid #1a1815; font: 700 20px "IBM Plex Mono", monospace; letter-spacing: .06em; text-transform: uppercase; }
+  .tag span { padding: 7px 14px; }
+  .tag .num { background: #d7301f; color: #fff; border-right: 3px solid #1a1815; }
+  h1 { position: absolute; left: 68px; top: 146px; margin: 0; font: 400 104px/0.98 "Archivo Black", sans-serif; letter-spacing: -0.035em; width: 560px; }
+  .sub { position: absolute; left: 72px; top: 376px; font: 500 22px/1.35 "IBM Plex Mono", monospace; color: #645d52; width: 500px; }
+  .foot { position: absolute; left: 72px; bottom: 74px; display: flex; align-items: center; gap: 16px; font: 400 30px "Archivo Black", sans-serif; }
+  .foot svg { width: 46px; height: 46px; }
+  .foot .url { font: 500 19px "IBM Plex Mono", monospace; color: #645d52; margin-left: 10px; }
+  /* Penn's real key drawing and the rose-curve machine's real pen trace. */
+  .sheet { position: absolute; right: 70px; top: 70px; width: 520px; height: 250px; background: #fbf8f1; border: 3px solid #1a1815; box-shadow: 8px 8px 0 #1a1815; padding: 12px; }
+  .sheet svg { width: 100%; height: 100%; }
+  .sheet .geo, .sheet .dim { fill: none; stroke: #1a1815; vector-effect: non-scaling-stroke; }
+  .sheet .geo { stroke-width: 2.4; } .sheet .dim { stroke-width: .9; stroke: #645d52; }
+  .sheet .arrow { fill: #645d52; }
+  .sheet text { fill: #1a1815; font-family: "IBM Plex Mono", monospace; }
+  .rose { position: absolute; right: 70px; top: 372px; width: 300px; height: 170px; background: #fbf8f1; border: 3px solid #1a1815; box-shadow: 8px 8px 0 #1a1815; overflow: hidden; }
+  .rose svg { width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+  <div class="frame"></div>
+  <div class="tag"><span class="num">Story</span><span>50 machines · proven</span></div>
+  <h1>The Inventor</h1>
+  <div class="sub">An AI assistant built on Luca tells how he learned to invent.</div>
+  <div class="foot"><i id="logo"></i>luca<span class="url">luca-js.soederpop.com/stories/inventor</span></div>
+  <div class="sheet" id="sheet"></div>
+  <div class="rose" id="rose"></div>
+  <script type="module">
+    import { logo } from '/assets/bricks.js'
+    document.getElementById('logo').outerHTML = logo
+    const [key, rose] = await Promise.all(['/stories/inventor/media/flat-key-5cut-14032-rev-a.svg', '/stories/inventor/media/rose-curve-machine.trace.svg'].map(u => fetch(u).then(r => r.text())))
+    const sheet = document.getElementById('sheet')
+    sheet.innerHTML = key
+    const svg = sheet.querySelector('svg')
+    for (const n of svg.querySelectorAll('.sheetnote')) if (n.textContent.length > 70) n.remove()
+    const bb = svg.getBBox(), pad = bb.width * 0.03
+    svg.setAttribute('viewBox', `${bb.x - pad} ${bb.y - pad} ${bb.width + pad * 2} ${bb.height + pad * 2}`)
+    document.getElementById('rose').innerHTML = rose
+    await document.fonts.ready
+    document.body.dataset.ready = '1'
+  </script>
+</body>
+</html>
