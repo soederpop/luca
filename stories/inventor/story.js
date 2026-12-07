@@ -5,10 +5,10 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { FEATURES, THUMBS } from './data.js'
-import { createMotion } from './kinematics.mjs'
 
 const $ = (s, el = document) => el.querySelector(s)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const ORANGE = 0xee7a1a, BLUE = 0x1d5fc4, GREY = 0xdcd8cc
 
 // A run token: a scene that scrolls away stops at its next await.
@@ -134,57 +134,20 @@ function viewer(el) {
 
 /* ───────────── machine player ───────────── */
 
-// The same player the inventions page uses: createMotion plays the invention's
-// recorded assembly (each part's approach offset and note, in the inventor's
-// order), then runs its first recorded drive study through solvePose.
-// Nothing here invents an assembly order or a motion.
+// The Proving Ground plays machines with the Inventor's library's own player and data
+// (soederpop.github.io/inventor-library): each machine's recorded assembly, then every
+// physics-sim scenario from the trace Godot recorded. One player for the story and the
+// library, so what moves here is what the library shows and what the sim measured.
+// ?lib=<url> points at another copy of the library, for checking before it is published.
+const LIB = new URLSearchParams(location.search).get('lib') || 'https://soederpop.github.io/inventor-library/'
+const library = import(LIB + 'lib.js')
 
-async function loadMachine(slug, { xray = [], hide = [], frameWithout = [], up = 'z' } = {}) {
-  const base = `media/machines/${slug}/`
-  const model = await fetch(base + 'model.json').then((r) => r.json())
-  const root = new THREE.Group()
-  // Each mechanism doc names its frame's up axis. Plate machines are Z up; upright
-  // ones (the ratchet stands on a foot, the lock's pins drop along Y) are already Y up.
-  root.rotation.x = up === 'z' ? -Math.PI / 2 : 0
-  const movers = model.joints.filter((j) => j.type !== 'rigid').map((j) => j.b.part)
-  const groups = []
-  await Promise.all(model.parts.map(async (p) => {
-    if (!p.glb || hide.includes(p.name)) return
-    const mesh = await loadPartMm(base + p.glb)
-    // Colours as printed: keys in green PLA, the first moving part orange, other movers blue, frames grey.
-    const isKey = /^flat-key/.test(p.name)
-    const mi = movers.indexOf(p.name)
-    paint(mesh, isKey ? 0x1f8a52 : mi === 0 ? ORANGE : mi > 0 ? BLUE : GREY,
-      xray.includes(p.name) ? { transparent: true, opacity: 0.22, depthWrite: false } : {})
-    const g = new THREE.Group()
-    g.add(mesh)
-    g.matrixAutoUpdate = false
-    g.userData = { part: p.name, home: new THREE.Matrix4().makeTranslation(...(p.place?.translate || [0, 0, 0])) }
-    root.add(g)
-    groups.push(g)
-  }))
-  // About 14 s of assembly at most, however many steps; no step shorter than 0.9 s.
-  const steps = (model.assembly || []).length || 1
-  const motion = createMotion(model, { step: Math.max(0.9, Math.min(1.8, 14 / steps)), hold: 1.0, pass: 4, passes: 2 })
-  const move = new THREE.Matrix4()
-  // As inventions.html poseGeneral: approach offset, then joint motion, then home place.
-  const pose = (t) => {
-    const f = motion.frame(t)
-    for (const g of groups) {
-      const p = f.parts[g.userData.part]
-      if (!p) continue
-      g.visible = p.visible
-      g.matrix.makeTranslation(...p.offset).multiply(move.fromArray(p.matrix)).multiply(g.userData.home)
-      g.matrixWorldNeedsUpdate = true
-    }
-    return f
-  }
-  // Framed on the finished machine at rest.
-  pose(motion.asmEnd + 0.01)
-  root.updateMatrixWorld(true)
-  const box = new THREE.Box3()
-  for (const g of groups) if (!frameWithout.includes(g.userData.part)) box.expandByObject(g)
-  return { root, motion, pose, box }
+async function machineData(slug) {
+  const url = new URL(`machines/${slug}/machine.json`, LIB)
+  const d = await fetch(url).then((r) => r.json())
+  // Part paths in machine.json are relative to it; make them absolute for this page.
+  for (const p of d.parts) if (p.glb) p.glb = new URL(p.glb, url).href
+  return d
 }
 
 /* ───────────── scenes ───────────── */
@@ -448,27 +411,19 @@ scenes.crew = {
 }
 
 let pg = null, roseSvg = null
-// `everyday` says where a reader has met the mechanism; most have never heard its name.
-// Only machines whose motion test records an assembly order: the gear pair has
-// none, and dropping its parts from above would be an animation, not a proof.
+// The Proving Ground is the physics sim, so these are machines that went through it:
+// each plays its recorded assembly, then every sim scenario Godot recorded, with the
+// scenario's own checks. `everyday` says where a reader has met the mechanism.
+// `up` comes from each mechanism doc's machine frame; `xray` shows parts inside a housing.
 const MACHINES = [
-  { slug: 'geneva-drive', label: '#8 · Geneva drive, 4 slots', everyday: 'how a film projector holds a frame still, then jumps to the next', proof: 'motion proof 8 of 8 passed', dir: [0.8, 1.1, 1.2] },
-  { slug: 'ratchet-pawl', label: '#11 · Ratchet and pawl', everyday: 'the click in a socket wrench and a zip tie', proof: 'motion proof passed', up: 'y', dir: [0.35, 0.3, 1.4] },
-  // X-ray the housing and cap, as the inventions page's X-ray mode does, or the pins are hidden.
-  // The wrong key waits 100 mm behind the right one; framing it too would shrink the lock.
-  { slug: 'pin-tumbler-lock', label: '#33 · Pin-tumbler lock and key', everyday: 'the lock on almost every front door. Penn drew its key.', proof: 'motion proof passed', up: 'y', dir: [0.25, 0.55, 1.4], pad: 1.4, xray: ['lock-housing-l56-d24p6', 'pin-chamber-cap-56x12'], frameWithout: ['flat-key-5cut-14132'] },
+  { slug: 'push-latch-drawer', label: '#37 · Secret drawer with a push latch', everyday: 'the push-to-open drawer in a modern kitchen', up: 'z' },
+  { slug: 'spring-padlock', label: '#32 · Spring padlock', everyday: 'the padlock on a gym locker: push it shut and it stays shut', up: 'y' },
+  { slug: 'pin-tumbler-lock', label: '#33 · Pin-tumbler lock and key', everyday: 'the lock on almost every front door. Penn drew its key.', up: 'y', xray: true },
 ]
 scenes.proving = {
   async play(run) {
-    if (!pg) {
-      pg = viewer($('#v-pg'))
-      const floor = new THREE.Mesh(new THREE.CircleGeometry(400, 64), new THREE.ShadowMaterial({ opacity: 0.35 }))
-      floor.rotation.x = -Math.PI / 2
-      floor.receiveShadow = true
-      pg.scene.add(floor)
-      pg.floor = floor
-    }
-    pg.start()
+    const lib = await library
+    if (!pg) pg = lib.viewer($('#v-pg'))
     this.rose(run)
     this.shelf(run)
     this.referee(run)
@@ -477,26 +432,15 @@ scenes.proving = {
     const first = Math.max(0, MACHINES.findIndex((x) => x.slug === new URLSearchParams(location.search).get('machine')))
     for (let round = first; run.alive; round++) {
       const m = MACHINES[round % MACHINES.length]
-      hud.innerHTML = `<b>${m.label}</b>loading parts from the shelves…`
-      const mc = await loadMachine(m.slug, m)
-      if (!run.alive) return
-      pg.scene.add(mc.root)
-      pg.floor.position.y = mc.box.min.y - 0.05
-      pg.frame(mc.box, new THREE.Vector3(...m.dir), m.pad || 1.15)
       const head = `<b>${m.label}</b><i class="everyday">${m.everyday}</i>`
-      const t0 = performance.now()
-      let lastNote = null
-      const tick = () => {
-        const t = Math.min(mc.motion.total - 0.01, (performance.now() - t0) / 1000)
-        const f = mc.pose(t)
-        const note = f.step ? `assembly ${f.step.index} of ${f.step.count} · ${f.step.note}` : `${m.proof} · ${f.phase === 'run' ? 'running the recorded drive' : 'assembled'}`
-        if (note !== lastNote) { hud.innerHTML = head + `<span class="hstep">${note}</span>`; lastNote = note }
-      }
-      pg.ticks.add(tick)
-      try { await run.wait(mc.motion.total * 1000 + 600) } finally {
-        pg.ticks.delete(tick)
-        pg.scene.remove(mc.root)
-      }
+      hud.innerHTML = head + '<span class="hstep">loading parts from the shelves…</span>'
+      const d = await machineData(m.slug)
+      if (!run.alive) return
+      const machine = await lib.loadMachine(pg, d, { up: m.up })
+      if (!run.alive) return
+      machine.xray(!!m.xray)
+      const play = machine.start('sim', { onHud: (lines) => { hud.innerHTML = head + `<span class="hstep">${lines.map(esc).join('<br>')}</span>` } })
+      try { await run.wait(play.total * 1000 + 600) } catch (e) { pg.clear(); throw e }
     }
   },
   async rose(run) {
@@ -536,7 +480,7 @@ scenes.proving = {
       ref.classList.remove('on')
     } catch {}
   },
-  stop() { pg?.stop() },
+  stop() { pg?.clear() },
 }
 
 // Escalation questions, as Luca wrote them, cut short. docs/escalations/<invention>/001.md
