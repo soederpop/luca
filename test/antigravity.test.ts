@@ -175,7 +175,7 @@ describe('Antigravity feature', () => {
       expect(seenDuringRun.mcpServers['luca-helper']).toEqual({ command: 'luca', args: ['mcp', '--assistant', 'helper'] })
       expect(String(fs.readFile(configPath, 'utf-8'))).toBe(original)
     } finally {
-      fs.rm(tmpDir)
+      await fs.rm(tmpDir, { recursive: true })
     }
   })
 })
