@@ -32,6 +32,8 @@ export const argsSchema = CommandOptionsSchema.extend({
 	'env-vars': z.boolean().default(false).describe('Show the envVars section'),
 	envvars: z.boolean().default(false).describe('Show the envVars section'),
 	examples: z.boolean().default(false).describe('Show the examples section'),
+	dependencies: z.boolean().default(false).describe('Show which helpers this one uses through the container, and which use it'),
+	deps: z.boolean().default(false).describe('Alias for --dependencies'),
 	// Legacy --only-* flags
 	'only-methods': z.boolean().default(false).describe('Show only the methods section'),
 	'only-getters': z.boolean().default(false).describe('Show only the getters section'),

@@ -51,6 +51,8 @@ const SECTION_FLAGS: Record<string, IntrospectionSection | 'description'> = {
 	'env-vars': 'envVars',
 	'envvars': 'envVars',
 	'examples': 'examples',
+	'dependencies': 'dependencies',
+	'deps': 'dependencies',
 	'only-methods': 'methods',
 	'only-getters': 'getters',
 	'only-events': 'events',
@@ -59,6 +61,7 @@ const SECTION_FLAGS: Record<string, IntrospectionSection | 'description'> = {
 	'only-env-vars': 'envVars',
 	'only-envvars': 'envVars',
 	'only-examples': 'examples',
+	'only-dependencies': 'dependencies',
 }
 
 /**
@@ -247,7 +250,7 @@ export class ContainerDescriber {
 	 */
 	toTools(): ToolsBundle {
 		const registryEnum = this.registryNames as [string, ...string[]]
-		const sectionEnum = ['description', 'usage', 'methods', 'getters', 'events', 'state', 'options', 'envVars', 'examples'] as const
+		const sectionEnum = ['description', 'usage', 'methods', 'getters', 'events', 'state', 'options', 'envVars', 'examples', 'dependencies'] as const
 		const platformEnum = ['browser', 'server', 'all'] as const
 
 		const schemas: Record<string, z.ZodType> = {

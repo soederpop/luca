@@ -3,6 +3,7 @@ import { commands } from '../command.js'
 import { CommandOptionsSchema } from '../schemas/base.js'
 import type { ContainerContext } from '../container.js'
 import '../introspection/scan.js'
+import { findDependencyCycles } from '../introspection/dependencies.js'
 
 declare module '../command.js' {
 	interface AvailableCommands {
@@ -63,6 +64,17 @@ function lintResults(results: any[]) {
 	}
 
 	return warnings
+}
+
+/**
+ * Prints dependency cycles as a warning. A cycle is not an error, but it is
+ * a sign two helpers should be split or merged, so it should stay visible.
+ */
+function printDependencyCycles(results: any[], label?: string) {
+	const cycles = findDependencyCycles(results)
+	if (cycles.length === 0) return
+	console.log(`\n  ${label ? label + ': ' : ''}${cycles.length} dependency cycle(s) between helpers:`)
+	for (const cycle of cycles) console.log(`    - ${cycle.join(' -> ')}`)
 }
 
 function printLintReport(warnings: ReturnType<typeof lintResults>, label?: string) {
@@ -151,6 +163,7 @@ async function introspect(options: z.infer<typeof argsSchema>, context: Containe
 			}
 
 			const scanResults = scanner.state.get('scanResults') || []
+			printDependencyCycles(scanResults, target.name)
 			for (const result of scanResults) {
 				if (!result.stability) {
 					missingStability.set(result.id, result.className || result.id)
@@ -232,6 +245,8 @@ async function introspect(options: z.infer<typeof argsSchema>, context: Containe
 	} else {
 		console.log(`Wrote ${outputPath}`)
 	}
+
+	printDependencyCycles(scanner.state.get('scanResults') || [])
 
 	if (options.lint) {
 		const scanResults = scanner.state.get('scanResults') || []

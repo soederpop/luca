@@ -1,6 +1,6 @@
 import type { HelperIntrospection, IntrospectionSection, ExampleIntrospection, ContainerIntrospection } from "./index.js";
 
-export const INTROSPECTION_SECTIONS: IntrospectionSection[] = ['methods', 'getters', 'events', 'state', 'options', 'envVars', 'examples', 'usage']
+export const INTROSPECTION_SECTIONS: IntrospectionSection[] = ['methods', 'getters', 'events', 'state', 'options', 'envVars', 'examples', 'usage', 'dependencies']
 
 export function filterIntrospection(data: HelperIntrospection, section: IntrospectionSection): HelperIntrospection {
   const filtered: HelperIntrospection = {
@@ -20,6 +20,9 @@ export function filterIntrospection(data: HelperIntrospection, section: Introspe
     filtered.examples = data.examples
     filtered.methods = data.methods
     filtered.getters = data.getters
+  } else if (section === 'dependencies') {
+    if (data.uses) filtered.uses = data.uses
+    if (data.usedBy) filtered.usedBy = data.usedBy
   } else if (section === 'usage') {
     // Usage is derived from options + shortcut, so pass those through
     filtered.options = data.options
@@ -227,6 +230,28 @@ function renderUsageSection(introspection: HelperIntrospection, heading: (level:
   return sections
 }
 
+function renderDependenciesSection(introspection: HelperIntrospection, heading: (level: number) => string): string[] {
+  const uses = introspection.uses || []
+  const usedBy = introspection.usedBy || []
+  if (uses.length === 0 && usedBy.length === 0) return []
+
+  const lines: string[] = [`${heading(2)} Dependencies`]
+
+  if (uses.length > 0) {
+    const items = uses.map((dep) => {
+      const name = dep.dynamic ? `${dep.kind} chosen at runtime: \`${dep.expression}\`` : `\`${dep.id}\``
+      return `- ${name}${dep.from ? ` (in \`${dep.from}\`)` : ''}`
+    })
+    lines.push(`**Uses** (reached through the container):\n\n${items.join('\n')}`)
+  }
+
+  if (usedBy.length > 0) {
+    lines.push(`**Used by:**\n\n${usedBy.map((id) => `- \`${id}\``).join('\n')}`)
+  }
+
+  return lines
+}
+
 function renderEnvVarsSection(introspection: HelperIntrospection, heading: (level: number) => string): string[] {
   const sections: string[] = []
   if (!introspection.envVars || introspection.envVars.length === 0) return sections
@@ -301,6 +326,7 @@ export function presentIntrospectionAsMarkdown(introspection: HelperIntrospectio
     events: () => renderEventsSection(introspection, heading),
     state: () => renderStateSection(introspection, heading),
     envVars: () => renderEnvVarsSection(introspection, heading),
+    dependencies: () => renderDependenciesSection(introspection, heading),
     examples: () => renderExamplesSection(introspection, heading),
   }
 

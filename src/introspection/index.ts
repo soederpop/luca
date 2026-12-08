@@ -47,7 +47,23 @@ export type MethodIntrospection = {
 }
 
 /** Sections that can be requested individually from introspect / inspect */
-export type IntrospectionSection = 'methods' | 'getters' | 'events' | 'state' | 'options' | 'envVars' | 'examples' | 'usage'
+export type IntrospectionSection = 'methods' | 'getters' | 'events' | 'state' | 'options' | 'envVars' | 'examples' | 'usage' | 'dependencies'
+
+/**
+ * One helper that another helper reaches for through the container,
+ * found at build time by the introspection scanner.
+ */
+export type HelperDependency = {
+	/** registry id, e.g. "features.fs". For a lookup whose id is computed at runtime: "features.*" */
+	id: string
+	kind: 'feature' | 'client' | 'server'
+	/** true when the id is not a string literal, so the scanner cannot know it */
+	dynamic?: boolean
+	/** the source text of a dynamic id, e.g. "spec.feature" */
+	expression?: string
+	/** set when the lookup was found in an imported module, not the helper's own file */
+	from?: string
+}
 
 export type GetterIntrospection = {
 	description: string
@@ -95,6 +111,10 @@ export type HelperIntrospection = {
 		description: string;
 		properties: Record<string, { type: string; description: string; optional?: boolean }>
 	}>
+	// helpers this one reaches for through the container, found at build time
+	uses?: HelperDependency[]
+	// helpers whose `uses` include this one, computed at runtime from every loaded entry
+	usedBy?: string[]
 }
 
 export type RegistryIntrospection = {
@@ -157,7 +177,25 @@ const INTERNAL_OPTION_KEYS = new Set(['name', '_cacheKey', 'cached', 'enable'])
 const INTERNAL_EVENT_NAMES = new Set(['stateChange', 'enabled'])
 
 export function introspect(id: string) : HelperIntrospection | undefined {
-	return __INTROSPECTION__.get(id)
+	const data = __INTROSPECTION__.get(id)
+	if (!data) return data
+	const usedBy = dependentsOf(id)
+	return usedBy.length > 0 ? { ...data, usedBy } : data
+}
+
+/**
+ * Lists the helpers whose build-time `uses` include the given id.
+ * Computed at runtime so it spans every loaded source: core, plugins and project helpers.
+ *
+ * @param id - registry id, e.g. "features.fs"
+ */
+export function dependentsOf(id: string): string[] {
+	const result: string[] = []
+	for (const [key, entry] of __INTROSPECTION__) {
+		if (key === id || !entry.uses) continue
+		if (entry.uses.some((dep) => !dep.dynamic && dep.id === id)) result.push(key)
+	}
+	return result.sort()
 }
 
 /**
@@ -286,6 +324,7 @@ export function interceptRegistration(registry: any, helperConstructor: any) {
 			: (existing?.envVars || []),
 		examples: existing?.examples,
 		types: existing?.types,
+		...(existing?.uses ? { uses: existing.uses } : {}),
 	}
 
 	// Always populate state and options from Zod schemas at runtime

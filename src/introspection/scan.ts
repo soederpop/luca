@@ -1,6 +1,7 @@
 import { Feature } from '../feature.js';
 import type { HelperIntrospection, MethodIntrospection, GetterIntrospection, EventIntrospection, ContainerIntrospection, ExampleIntrospection } from './index.js';
 import { isHelperCategory } from './categories.js';
+import { DependencyCollector } from './dependencies.js';
 import * as ts from 'typescript';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -20,6 +21,7 @@ export const IntrospectionScannerOptionsSchema = FeatureOptionsSchema.extend({
   outputPath: z.string().optional(),
   includePrivate: z.boolean().optional(),
   importSource: z.string().optional(),
+  dependencies: z.boolean().optional().describe('Record which helpers each helper reaches for through the container (default true)'),
 })
 
 export type IntrospectionScannerState = z.infer<typeof IntrospectionScannerStateSchema>
@@ -71,6 +73,8 @@ export class IntrospectionScannerFeature extends Feature<IntrospectionScannerSta
       const results: HelperIntrospection[] = [];
       const containerResults: Partial<ContainerIntrospection>[] = [];
       const scannedFiles: string[] = [];
+      this.dependencyCollector = new DependencyCollector(process.cwd());
+      this.rawLookups = new Map();
 
       for (const srcDir of this.options.src || []) {
         const files = await this.findTypeScriptFiles(srcDir);
@@ -82,6 +86,8 @@ export class IntrospectionScannerFeature extends Feature<IntrospectionScannerSta
           containerResults.push(...containers);
         }
       }
+
+      if (this.options.dependencies !== false) this.resolveDependencies(results);
 
       this.setState({
         scanResults: results,
@@ -124,6 +130,29 @@ export class IntrospectionScannerFeature extends Feature<IntrospectionScannerSta
     }
 
     return script;
+  }
+
+  private dependencyCollector: DependencyCollector | null = null;
+  private rawLookups = new Map<HelperIntrospection, ReturnType<DependencyCollector['collect']>>();
+
+  /**
+   * Turns the raw container lookups found during the scan into `uses` lists.
+   * Runs after every file is scanned, so feature names defined anywhere in
+   * this scan count, along with every feature the running container knows.
+   */
+  private resolveDependencies(results: HelperIntrospection[]) {
+    const featureNames = new Set<string>()
+    for (const name of (this.container as any).features?.available || []) featureNames.add(String(name).split('.').pop()!)
+    for (const result of results) {
+      if (result.id.startsWith('features.')) featureNames.add(result.id.slice('features.'.length))
+    }
+
+    for (const result of results) {
+      const lookups = this.rawLookups.get(result)
+      if (!lookups) continue
+      const uses = DependencyCollector.resolveLookups(lookups, result.id, featureNames)
+      if (uses.length > 0) result.uses = uses
+    }
   }
 
   private async findTypeScriptFiles(srcPath: string): Promise<string[]> {
@@ -199,7 +228,7 @@ export class IntrospectionScannerFeature extends Feature<IntrospectionScannerSta
 
     // state and options are derived at runtime from Zod schemas
     // via interceptRegistration — no need to extract them at build time
-    return {
+    const result: HelperIntrospection = {
       id: shortcut,
       description: description || `${className} helper`,
       shortcut,
@@ -215,6 +244,12 @@ export class IntrospectionScannerFeature extends Feature<IntrospectionScannerSta
       ...(examples.length > 0 ? { examples } : {}),
       ...(Object.keys(types).length > 0 ? { types } : {}),
     };
+
+    if (this.options.dependencies !== false && this.dependencyCollector) {
+      this.rawLookups.set(result, this.dependencyCollector.collect(classNode, sourceFile));
+    }
+
+    return result;
   }
 
   private extendsHelper(classNode: ts.ClassDeclaration): boolean {

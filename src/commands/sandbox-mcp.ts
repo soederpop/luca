@@ -143,11 +143,11 @@ export default async function mcpSandbox(options: z.infer<typeof argsSchema>, co
 			'',
 			'Returns a markdown overview of the container. Optionally filter to a specific section.',
 			'',
-			'Sections: "methods", "getters", "events", "state", "options", "envVars"',
+			'Sections: "methods", "getters", "events", "state", "options", "envVars", "dependencies"',
 			'Leave section empty for the full overview.',
 		].join('\n'),
 		schema: z.object({
-			section: z.enum(['methods', 'getters', 'events', 'state', 'options', 'envVars']).optional()
+			section: z.enum(['methods', 'getters', 'events', 'state', 'options', 'envVars', 'dependencies']).optional()
 				.describe('Optional section to filter to. Omit for full overview.'),
 		}),
 		handler: async (args) => {
@@ -191,7 +191,7 @@ export default async function mcpSandbox(options: z.infer<typeof argsSchema>, co
 		].join('\n'),
 		schema: z.object({
 			name: z.string().describe('Name of the helper (e.g. "fs", "rest", "express", "serve")'),
-			section: z.enum(['methods', 'getters', 'events', 'state', 'options', 'envVars']).optional()
+			section: z.enum(['methods', 'getters', 'events', 'state', 'options', 'envVars', 'dependencies']).optional()
 				.describe('Optional section to filter to. Omit for full documentation.'),
 		}),
 		handler: async (args) => {
@@ -216,7 +216,7 @@ export default async function mcpSandbox(options: z.infer<typeof argsSchema>, co
 			type: z.enum(['feature', 'client', 'server'])
 				.describe('What kind of helper to inspect'),
 			name: z.string().describe('Name of the helper (e.g. "fs", "rest", "express")'),
-			section: z.enum(['methods', 'getters', 'events', 'state', 'options', 'envVars']).optional()
+			section: z.enum(['methods', 'getters', 'events', 'state', 'options', 'envVars', 'dependencies']).optional()
 				.describe('Optional section to filter to. Omit for full introspection.'),
 		}),
 		handler: async (args) => {
