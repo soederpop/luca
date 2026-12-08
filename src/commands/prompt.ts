@@ -42,15 +42,17 @@ function normalizeTarget(raw: string): string {
 	if (/claude/.test(lower)) return 'claude'
 	if (/codex/.test(lower) || /openai/.test(lower)) return 'codex'
 	if (/hermes/.test(lower)) return 'hermes'
+	if (/antigravity/.test(lower) || lower === 'agy' || /gemini/.test(lower)) return 'antigravity'
 	return raw
 }
 
-const CLI_TARGETS = new Set(['claude', 'codex', 'hermes'])
+const CLI_TARGETS = new Set(['claude', 'codex', 'hermes', 'antigravity'])
 
 const CLI_TARGET_FEATURES: Record<string, string> = {
 	claude: 'claudeCode',
 	codex: 'openaiCodex',
 	hermes: 'hermesAgent',
+	antigravity: 'antigravity',
 }
 
 function formatSessionMarkdown(events: any[], includeOutput: boolean): string {
@@ -117,7 +119,7 @@ function createEventsWriter(container: any, path?: string): (record: any) => voi
 	}
 }
 
-async function runClaudeOrCodex(target: 'claude' | 'codex' | 'hermes', promptContent: string, container: any, options: z.infer<typeof argsSchema>, agentOptions: Record<string, any> = {}): Promise<RunStats> {
+async function runClaudeOrCodex(target: 'claude' | 'codex' | 'hermes' | 'antigravity', promptContent: string, container: any, options: z.infer<typeof argsSchema>, agentOptions: Record<string, any> = {}): Promise<RunStats> {
 	const ui = container.feature('ui')
 	const featureName = CLI_TARGET_FEATURES[target]!
 	const feature = container.feature(featureName)
@@ -220,6 +222,22 @@ async function runClaudeOrCodex(target: 'claude' | 'codex' | 'hermes', promptCon
 		delete runOptions.streaming // hermes streams by default; no such option
 	}
 
+	if (target === 'antigravity') {
+		const mode = options['permission-mode']
+		if (mode === 'bypassPermissions') {
+			runOptions.dangerouslySkipPermissions = true
+		} else if (mode === 'acceptEdits') {
+			runOptions.mode = 'accept-edits'
+		} else if (mode === 'plan') {
+			runOptions.mode = 'plan'
+		}
+		delete runOptions.streaming
+		feature.on('session:tool-start', ({ name, parameters }: { name: string; parameters: any }) => {
+			const argsStr = JSON.stringify(parameters ?? {}).slice(0, 120)
+			process.stdout.write(ui.colors.dim(`\n  ⟳ ${name}`) + ui.colors.dim(`(${argsStr})\n`))
+		})
+	}
+
 	// CLI flags override agentOptions from frontmatter
 	if (options.model) runOptions.model = options.model
 
@@ -263,6 +281,7 @@ async function runAssistant(name: string, promptContent: string, options: z.infe
 		console.error(ui.colors.yellow(`Warning: skillsFolders is only supported by the claude target; ignoring it for assistant "${name}"`))
 		delete createOptions.skillsFolders
 	}
+
 	// CLI flags override agentOptions from frontmatter
 	if (options.model) createOptions.model = options.model
 
@@ -620,7 +639,7 @@ async function runParallel(
 			if (input === 'q' || (key.ctrl && input === 'c')) {
 				userAborted = true
 				if (isCli) {
-					const featureName = target === 'claude' ? 'claudeCode' : 'openaiCodex'
+					const featureName = CLI_TARGET_FEATURES[target] ?? 'openaiCodex'
 					const feature = container.feature(featureName)
 					for (const [sid] of sessionMap) {
 						try {
@@ -1101,7 +1120,7 @@ export default async function prompt(options: z.infer<typeof argsSchema>, contex
 	if (target) target = normalizeTarget(target)
 
 	if (!target || allPaths.length === 0) {
-		console.error('Usage: luca prompt [claude|codex|hermes|assistant-name] <path/to/prompt.md> [more paths...]')
+		console.error('Usage: luca prompt [claude|codex|hermes|antigravity|assistant-name] <path/to/prompt.md> [more paths...]')
 		process.exit(1)
 	}
 
@@ -1207,7 +1226,7 @@ export default async function prompt(options: z.infer<typeof argsSchema>, contex
 	let stats: RunStats
 
 	if (CLI_TARGETS.has(target)) {
-		stats = await runClaudeOrCodex(target as 'claude' | 'codex' | 'hermes', p.promptContent, container, options, p.agentOptions)
+		stats = await runClaudeOrCodex(target as 'claude' | 'codex' | 'hermes' | 'antigravity', p.promptContent, container, options, p.agentOptions)
 	} else {
 		stats = await runAssistant(target, p.promptContent, options, container, p.agentOptions)
 	}

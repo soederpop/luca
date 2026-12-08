@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { AGIContainer } from '../src/agi/container.server'
-import { ClaudeSessionTransport, ModelProviders } from '../src/agi/features/model-providers'
+import { AntigravityTransport, ClaudeSessionTransport, ModelProviders } from '../src/agi/features/model-providers'
 import { PINNED_LLAMA_RELEASE } from '../src/node/features/llama-server'
 
 // Every instance here is hermetic: `useConfigFiles: false` keeps the developer's
@@ -617,6 +617,93 @@ describe('ModelProviders', () => {
     expect(runs[0].options.mcpServers).toBeUndefined()
     expect(runs[0].options.resumeSessionId).toBeUndefined()
     expect(runs[1].options.resumeSessionId).toBe('sess-abc')
+  })
+
+  it('resolves antigravity, agy, and gemini profiles as agent providers defaulting to gemini-4-neon', async () => {
+    const c = new AGIContainer()
+    const providers = createProviders(c)
+
+    for (const id of ['antigravity', 'agy', 'gemini']) {
+      const resolved = await providers.resolve({ provider: id })
+      expect(resolved.id).toBe(id)
+      expect(resolved.apiMode).toBe('antigravity')
+      expect(resolved.auth).toBe('antigravity')
+      expect(resolved.model).toBe('gemini-4-neon')
+      expect(providers.isAgentProvider(id)).toBe(true)
+    }
+  })
+
+  it('streams antigravity text deltas, reasoning, and tool calls live and resumes conversations across turns', async () => {
+    const c = new AGIContainer()
+    const providers = createProviders(c)
+
+    const runs: any[] = []
+    const seen: string[] = []
+    const fakeAgy = {
+      run: async (prompt: string, opts: any) => {
+        runs.push({ prompt, opts })
+        if (runs.length === 1) {
+          opts.onEvent({ event: 'init', conversation_id: 'agy-conv-1', init: { model: 'gemini-4-neon' } })
+          opts.onEvent({ event: 'step_update', step_update: { conversation_id: 'agy-conv-1', step_index: 1, state: 'ACTIVE', step_type: 'agent_response', thought_delta: 'Thinking...' } })
+          opts.onEvent({ event: 'step_update', step_update: { conversation_id: 'agy-conv-1', step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'Checking files.' } })
+          opts.onEvent({ event: 'step_update', step_update: { conversation_id: 'agy-conv-1', step_index: 2, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'ls' } } } })
+          await new Promise((r) => setTimeout(r, 5))
+          seen.push('before-resolve')
+          opts.onEvent({ event: 'step_update', step_update: { conversation_id: 'agy-conv-1', step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', output: 'README.md\n' } } })
+          opts.onEvent({ event: 'step_update', step_update: { conversation_id: 'agy-conv-1', step_index: 3, state: 'DONE', step_type: 'agent_response', text_delta: 'Done.' } })
+          return { status: 'completed', result: 'Checking files.\n\nDone.', conversationId: 'agy-conv-1', usage: { input_tokens: 100, output_tokens: 20 } }
+        }
+        return { status: 'completed', result: 'turn 2', conversationId: 'agy-conv-1' }
+      },
+    }
+
+    providers.registerTransport('antigravity', new AntigravityTransport(c, { antigravity: fakeAgy }))
+    const resolved = await providers.resolve({
+      provider: 'gemini',
+      providerOptions: { assistant: 'writer', cwd: '/tmp/repo' },
+    })
+
+    const events: any[] = []
+    for await (const event of resolved.transport.stream({
+      model: 'gemini-4-neon',
+      reasoningEffort: 'minimal',
+      messages: [
+        { role: 'system', content: 'You are concise.' },
+        { role: 'user', content: 'Check the repo' },
+      ],
+    }, resolved)) {
+      if (event.type === 'chunk' && !seen.includes('before-resolve')) seen.push(`early:${event.text}`)
+      events.push(event)
+    }
+
+    expect(seen).toContain('early:Checking files.')
+    expect(events.filter(e => e.type === 'chunk').map(e => e.text).join('')).toBe('Checking files.\n\nDone.')
+    expect(events.filter(e => e.type === 'reasoning').map(e => e.text).join('')).toBe('Thinking...')
+    expect(events.filter(e => e.type === 'agentTool')).toEqual([
+      { type: 'agentTool', phase: 'call', id: 'agy-step-2', name: 'run_command', args: { CommandLine: 'ls' } },
+      { type: 'agentTool', phase: 'result', id: 'agy-step-2', name: 'run_command', result: 'README.md\n' },
+    ])
+    expect(events.at(-1).response.providerData).toEqual({ antigravityConversationId: 'agy-conv-1' })
+    expect(runs[0].opts.model).toBe('gemini-4-neon')
+    expect(runs[0].opts.effort).toBe('low')
+    expect(runs[0].opts.systemPrompt).toBe('You are concise.')
+    expect(runs[0].opts.mcpServers?.['luca-writer']?.args).toContain('writer')
+
+    // Turn 2 resumes using antigravityConversationId and omits systemPrompt
+    for await (const _e of resolved.transport.stream({
+      model: 'gemini-4-neon',
+      messages: [
+        { role: 'system', content: 'You are concise.' },
+        { role: 'user', content: 'Check the repo' },
+        { role: 'assistant', content: 'Checking files.\n\nDone.' },
+        { role: 'user', content: 'Follow up' },
+      ],
+      providerOptions: { previousProviderData: { antigravityConversationId: 'agy-conv-1' } },
+    }, resolved)) { /* drain */ }
+
+    expect(runs[1].prompt).toBe('Follow up')
+    expect(runs[1].opts.resumeSessionId).toBe('agy-conv-1')
+    expect(runs[1].opts.systemPrompt).toBeUndefined()
   })
 })
 

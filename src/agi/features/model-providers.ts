@@ -15,9 +15,11 @@ export type ModelProviderApiMode =
   | 'openai-chat-completions'
   | 'anthropic-messages'
   | 'claude-session'
+  | 'openai-codex'
+  | 'antigravity'
   | string
 
-export type ModelProviderAuth = 'apiKey' | 'codex' | 'claudeSessionController' | 'none' | string
+export type ModelProviderAuth = 'apiKey' | 'codex' | 'claudeSessionController' | 'antigravity' | 'none' | string
 
 export interface ModelProviderProfile {
   id: string
@@ -231,6 +233,12 @@ export function clampEffortToClaudeCode(effort: ReasoningEffort): 'low' | 'mediu
   return effort
 }
 
+/** Fit an effort to the levels the Antigravity CLI (`agy --effort`) accepts. */
+export function clampEffortToAntigravity(effort: ReasoningEffort): 'low' | 'medium' | 'high' | 'xhigh' {
+  if (effort === 'minimal') return 'low'
+  return effort
+}
+
 export interface ModelRequest {
   model?: string
   /** How hard a thinking model should reason on this request. Omitted = the model's default. */
@@ -381,6 +389,27 @@ const BUILTIN_PROFILES: ModelProviderProfile[] = [
     apiMode: 'claude-session',
     auth: 'claudeSessionController',
     defaultModel: 'claude-code',
+  },
+  {
+    id: 'antigravity',
+    label: 'Antigravity (Gemini)',
+    apiMode: 'antigravity',
+    auth: 'antigravity',
+    defaultModel: 'gemini-4-neon',
+  },
+  {
+    id: 'agy',
+    label: 'Antigravity (Gemini)',
+    apiMode: 'antigravity',
+    auth: 'antigravity',
+    defaultModel: 'gemini-4-neon',
+  },
+  {
+    id: 'gemini',
+    label: 'Antigravity (Gemini)',
+    apiMode: 'antigravity',
+    auth: 'antigravity',
+    defaultModel: 'gemini-4-neon',
   },
 ]
 
@@ -1364,6 +1393,179 @@ export class ClaudeSessionTransport implements ModelTransport {
   }
 }
 
+export interface AntigravityTransportOptions {
+  /** Inject an antigravity-like backend (with a `run()` method) — used by tests. */
+  antigravity?: { run: (prompt: string, options?: any) => Promise<any> }
+}
+
+/** The `--model` for agy: none for placeholder ids (`antigravity`, `agy`, `gemini`), so agy uses its own default. Pure. */
+export function antigravityModel(model: string | undefined): string | undefined {
+  if (!model || model === 'antigravity' || model === 'agy' || model === 'gemini') return undefined
+  return model
+}
+
+/**
+ * One `agy --output-format stream-json` event as stream events: text deltas
+ * become chunks (with paragraph breaks between distinct response steps),
+ * thought deltas become reasoning, and tool steps become agentTool call/result
+ * events. Pure apart from updating the passed-in step state tracker.
+ */
+export function antigravityStreamEvents(
+  event: any,
+  state: { activeTextStep?: number; streamedText: boolean } = { streamedText: false },
+): ModelStreamEvent[] {
+  if (event?.event !== 'step_update') return []
+  const step = event.step_update
+  if (!step) return []
+
+  const out: ModelStreamEvent[] = []
+  if (step.step_type === 'agent_response') {
+    if (step.thought_delta) {
+      out.push({ type: 'reasoning', text: step.thought_delta })
+    }
+    if (step.text_delta) {
+      if (state.streamedText && state.activeTextStep !== undefined && state.activeTextStep !== step.step_index) {
+        out.push({ type: 'chunk', text: '\n\n' })
+      }
+      state.activeTextStep = step.step_index
+      state.streamedText = true
+      out.push({ type: 'chunk', text: step.text_delta })
+    }
+  } else if (step.step_type === 'tool') {
+    const id = `agy-step-${step.step_index}`
+    const name = step.tool_name ?? step.tool_info?.name ?? 'tool'
+    if (step.state === 'ACTIVE') {
+      out.push({ type: 'agentTool', phase: 'call', id, name, args: step.tool_info?.parameters ?? {} })
+    } else if (step.state === 'DONE') {
+      const rawErr = step.tool_info?.error
+      const failed = !!rawErr
+      const result = failed
+        ? (typeof rawErr === 'string' ? rawErr : rawErr.message ?? JSON.stringify(rawErr))
+        : (step.tool_info?.output ?? '')
+      out.push({ type: 'agentTool', phase: failed ? 'error' : 'result', id, name, result })
+    }
+  }
+  return out
+}
+
+export class AntigravityTransport implements ModelTransport {
+  apiMode = 'antigravity'
+
+  constructor(private container: any, private options: AntigravityTransportOptions = {}) {}
+
+  /**
+   * Drive the Antigravity CLI (`agy`) headlessly via `antigravity.run()`.
+   * Antigravity runs its own agentic loop with its own tools and MCP servers,
+   * streaming text deltas, reasoning, and tool runs live while the turn runs.
+   * Multi-turn continuity is handled by resuming agy's conversation ID,
+   * captured as `providerData.antigravityConversationId`.
+   */
+  async *stream(request: ModelRequest, provider: ResolvedModelProvider): AsyncIterable<ModelStreamEvent> {
+    const providerOptions = { ...(provider.providerOptions ?? {}), ...(request.providerOptions ?? {}) }
+    const agy = this.options.antigravity ?? (this.container.feature('antigravity') as any)
+
+    const previousConversationId = providerOptions.previousProviderData?.antigravityConversationId
+    const systemText = this.systemInstructions(request.messages)
+    const systemPrompt = combineInstructions(
+      previousConversationId ? undefined : systemText,
+      request.instructions,
+    )
+    const prompt = previousConversationId
+      ? this.lastUserMessage(request.messages)
+      : this.promptFromMessages(request.messages)
+    const mcpServers = agentMcpServers(providerOptions)
+    const model = antigravityModel(request.model ?? provider.model)
+
+    const runOptions: Record<string, any> = {
+      cwd: providerOptions.cwd ?? this.container.cwd ?? process.cwd(),
+      ...(model ? { model } : {}),
+      ...(systemPrompt ? { systemPrompt } : {}),
+      ...(Object.keys(mcpServers).length ? { mcpServers } : {}),
+      ...(previousConversationId ? { resumeSessionId: previousConversationId } : {}),
+      ...(providerOptions.mode ? { mode: providerOptions.mode } : {}),
+      ...(providerOptions.agent ? { agent: providerOptions.agent } : {}),
+      ...(providerOptions.sandbox != null ? { sandbox: providerOptions.sandbox } : {}),
+      ...(providerOptions.dangerouslySkipPermissions != null ? { dangerouslySkipPermissions: providerOptions.dangerouslySkipPermissions } : {}),
+      ...(providerOptions.settings ? { settings: providerOptions.settings } : {}),
+      ...(request.reasoningEffort ? { effort: clampEffortToAntigravity(request.reasoningEffort) } : {}),
+      ...(request.responseFormat ? { jsonSchema: request.responseFormat.schema } : {}),
+      ...(providerOptions.runOptions ?? {}),
+    }
+
+    const live = new LiveEvents()
+    const streamState: { activeTextStep?: number; streamedText: boolean } = { streamedText: false }
+    const onEvent = (event: any) => {
+      for (const out of antigravityStreamEvents(event, streamState)) {
+        live.push(out)
+      }
+    }
+
+    let session: any
+    let failure: unknown
+    const runPromise = withAbort<any>(agy.run(prompt, {
+      ...runOptions,
+      onEvent,
+      ...(request.signal ? { signal: request.signal } : {}),
+    }), request.signal).then(
+      (value) => { session = value },
+      (err) => { failure = err },
+    ).finally(() => live.end())
+
+    yield* live.drain()
+    await runPromise
+    if (failure) throw failure
+
+    if (session?.status === 'error') {
+      throw new Error(`antigravity session failed: ${session.error ?? session.result ?? 'unknown error'}`)
+    }
+
+    const content = typeof session === 'string' ? session : (session?.result ?? session?.content ?? '')
+    if (content && !streamState.streamedText) yield { type: 'chunk', text: content }
+    const conversationId = typeof session === 'object' ? session?.conversationId : undefined
+    yield {
+      type: 'response',
+      response: {
+        content,
+        toolCalls: [],
+        usage: typeof session === 'object' ? session?.usage : undefined,
+        providerData: {
+          ...(conversationId ? { antigravityConversationId: conversationId } : {}),
+        },
+      },
+    }
+  }
+
+  private systemInstructions(messages: ModelMessage[]): string {
+    return messages
+      .filter(message => message.role === 'system' || message.role === 'developer')
+      .map(message => this.contentToText(message.content))
+      .filter(Boolean)
+      .join('\n\n')
+  }
+
+  private promptFromMessages(messages: ModelMessage[]): string {
+    return messages
+      .filter(message => message.role !== 'assistant' && message.role !== 'tool' && message.role !== 'system' && message.role !== 'developer')
+      .map(message => this.contentToText(message.content))
+      .filter(Boolean)
+      .join('\n\n')
+  }
+
+  private lastUserMessage(messages: ModelMessage[]): string {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]
+      if (m && m.role === 'user') return this.contentToText(m.content)
+    }
+    return ''
+  }
+
+  private contentToText(content: any): string {
+    if (typeof content === 'string') return content
+    if (Array.isArray(content)) return content.map(part => typeof part === 'string' ? part : part?.text ?? part?.content ?? '').filter(Boolean).join('\n')
+    return String(content ?? '')
+  }
+}
+
 /**
  * Registry of model provider profiles (OpenAI, Anthropic, Codex, local
  * OpenAI-compatible servers, …) plus the transports that speak each wire
@@ -1479,6 +1681,7 @@ export class ModelProviders extends Feature<ModelProvidersState> {
     this.registerTransport('openai-responses', new OpenAIResponsesTransport())
     this.registerTransport('openai-codex', new OpenAICodexTransport(this.container))
     this.registerTransport('claude-session', new ClaudeSessionTransport(this.container))
+    this.registerTransport('antigravity', new AntigravityTransport(this.container))
     // Opt-out exists because this reads the developer's home directory: a unit
     // test that skips it asserts against the built-ins alone, not against
     // whatever providers happen to be configured on the machine running it.
@@ -1537,7 +1740,7 @@ export class ModelProviders extends Feature<ModelProvidersState> {
   isAgentProvider(id: string | undefined): boolean {
     if (!id) return false
     const mode = this.get(id)?.apiMode
-    return mode === 'claude-session' || mode === 'openai-codex'
+    return mode === 'claude-session' || mode === 'openai-codex' || mode === 'antigravity'
   }
 
   /** Config files that existed and parsed on the last `loadConfigFiles()`. */
@@ -2361,7 +2564,7 @@ export class ModelProviders extends Feature<ModelProvidersState> {
   }
 
   private resolveApiKey(profile: ModelProviderProfile): string | undefined {
-    if (profile.auth === 'none' || profile.auth === 'claudeSessionController') return undefined
+    if (profile.auth === 'none' || profile.auth === 'claudeSessionController' || profile.auth === 'antigravity' || profile.auth === 'codex') return undefined
     if (profile.apiKey) return profile.apiKey
     if (profile.apiKeyEnv) return process.env[profile.apiKeyEnv]
     return undefined

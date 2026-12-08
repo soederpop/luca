@@ -10,6 +10,7 @@
  */
 
 import { Memory } from "./features/agent-memory";
+import { Antigravity } from "./features/antigravity";
 import { AssistantDelegator } from "./features/assistant-delegator";
 import { Assistant } from "./features/assistant";
 import { AssistantsManager } from "./features/assistants-manager";
@@ -33,6 +34,8 @@ import { VoiceProviders } from "./features/voice-providers";
 
 export { Memory } from "./features/agent-memory";
 export type { MemoryState, MemoryOptions, MemoryNamespaceSummary, MemoryLegacyNamespaceStatus, MemoryNamespaceMigrationOptions, MemoryNamespaceMigrationReport, MemoryRecord, MemorySearchResult, MemoryConsolidateOptions, MemoryConsolidateAction, MemoryConsolidateReport } from "./features/agent-memory";
+export { Antigravity } from "./features/antigravity";
+export type { AntigravityUsage, AntigravityInitEvent, AntigravityToolInfo, AntigravityStepUpdate, AntigravityStepUpdateEvent, AntigravityResultPayload, AntigravityResultEvent, AntigravityEvent, AntigravityMessageEvent, AntigravityToolEvent, AntigravityModelInfo, AntigravitySession, AntigravityEffort, AntigravityMode, AntigravityState, AntigravityOptions, AntigravityRunOptions } from "./features/antigravity";
 export { AssistantDelegator } from "./features/assistant-delegator";
 export type { AssistantDelegatorOptions, DelegationResult, DelegationTask, DelegationTaskOptions, DelegationResearchOptions, DelegationSynthesisOptions } from "./features/assistant-delegator";
 export { Assistant } from "./features/assistant";
@@ -58,7 +61,7 @@ export type { HermesSessionUpdate, HermesMessageEvent, HermesUsage, HermesSessio
 export { McpBridge } from "./features/mcp-bridge";
 export type { McpServerConfig, McpBridgeOptions, McpBridgeState, McpAuthRequiredError } from "./features/mcp-bridge";
 export { ModelProviders } from "./features/model-providers";
-export type { ModelProviderApiMode, ModelProviderAuth, ModelProviderProfile, ModelProviderSummary, ModelProviderInlineInput, ModelProviderInput, LocalProviderOptions, ModelProviderConfigSource, DiscoveredModelServer, ModelProviderConfigSuggestion, ModelProvidersState, ModelProviderDiscoverOptions, ModelProviderResolveOptions, ModelMessage, ModelToolCall, ModelTool, ReasoningEffort, ModelRequest, ModelResponse, ModelStreamEvent, ModelTransport, ResolvedModelProvider, ThinkTagSplitter, OpenAIChatCompletionsTransport, OpenAIResponsesTransport, ClaudeSessionTransportOptions, OpenAICodexTransport, ClaudeSessionTransport } from "./features/model-providers";
+export type { ModelProviderApiMode, ModelProviderAuth, ModelProviderProfile, ModelProviderSummary, ModelProviderInlineInput, ModelProviderInput, LocalProviderOptions, ModelProviderConfigSource, DiscoveredModelServer, ModelProviderConfigSuggestion, ModelProvidersState, ModelProviderDiscoverOptions, ModelProviderResolveOptions, ModelMessage, ModelToolCall, ModelTool, ReasoningEffort, ModelRequest, ModelResponse, ModelStreamEvent, ModelTransport, ResolvedModelProvider, ThinkTagSplitter, OpenAIChatCompletionsTransport, OpenAIResponsesTransport, ClaudeSessionTransportOptions, OpenAICodexTransport, ClaudeSessionTransport, AntigravityTransportOptions, AntigravityTransport } from "./features/model-providers";
 export { OpenAICodex } from "./features/openai-codex";
 export type { CodexItem, CodexItemEvent, CodexTurnEvent, CodexThreadEvent, CodexMessageEvent, CodexExecEvent, CodexEvent, CodexSession, CodexHistorySession, CodexPromptHistoryEntry, OpenAICodexState, OpenAICodexOptions, CodexRunOptions } from "./features/openai-codex";
 export { OpenAPI } from "./features/openapi";
@@ -73,6 +76,7 @@ export { VoiceProviders } from "./features/voice-providers";
 export type { SpeechToTextEngine, TextToSpeechEngine, VoiceEngineSummary, VoiceEngineGuide, VoicePreferences, VoiceEngineStatus, VoiceSetupView, VoiceProvidersOptions } from "./features/voice-providers";
 
 export interface GeneratedAGIFeatures {
+  antigravity: typeof Antigravity;
   assistant: typeof Assistant;
   assistantDelegator: typeof AssistantDelegator;
   assistantsManager: typeof AssistantsManager;
@@ -98,6 +102,7 @@ export interface GeneratedAGIFeatures {
 
 /** Every registered feature class, keyed by class name — for use() loops and VM module seeding. */
 export const generatedAgiFeatureExports = {
+  Antigravity,
   Assistant,
   AssistantDelegator,
   AssistantsManager,

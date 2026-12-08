@@ -79,6 +79,7 @@ const AGENTS: Array<{ id: string; label: string; feature: string; path: string }
 	{ id: 'claude', label: 'Claude Code', feature: 'claudeCode', path: 'claudePath' },
 	{ id: 'codex', label: 'OpenAI Codex', feature: 'openaiCodex', path: 'codexPath' },
 	{ id: 'hermes', label: 'Hermes Agent', feature: 'hermesAgent', path: 'hermesPath' },
+	{ id: 'antigravity', label: 'Antigravity (Gemini)', feature: 'antigravity', path: 'agyPath' },
 ]
 
 const KEY_LABELS: Record<string, string> = { OPENAI_API_KEY: 'OpenAI', ANTHROPIC_API_KEY: 'Anthropic' }
@@ -252,6 +253,8 @@ export class AiEnvironment {
 				else { status = 'needs key'; statusText = p.apiKeyEnv ? `needs ${p.apiKeyEnv}` : 'needs an API key' }
 			} else if (p.auth === 'codex') {
 				status = 'login'; statusText = 'uses your codex login'
+			} else if (p.auth === 'antigravity') {
+				status = 'login'; statusText = 'uses your agy login'
 			} else if (server) {
 				status = 'ready'; statusText = `answers with ${server.models.length} model${server.models.length === 1 ? '' : 's'}`
 			} else if (p.id === 'local') {

@@ -315,10 +315,13 @@ const KNOWN_MODELS: Record<string, string[]> = {
 	openai: ['gpt-5.4-mini', 'gpt-5.4'],
 	'openai-responses': ['gpt-5.4-mini', 'gpt-5.4'],
 	'claude-code': ['opus', 'sonnet', 'haiku'],
+	antigravity: ['gemini-4-neon-high', 'gemini-4-neon-medium', 'gemini-4-neon-low', 'gemini-4-neon-xhigh', 'gemini-4-carbon-high', 'gemini-4-carbon-medium', 'gemini-4-hydrogen-medium'],
+	agy: ['gemini-4-neon-high', 'gemini-4-neon-medium', 'gemini-4-neon-low', 'gemini-4-neon-xhigh', 'gemini-4-carbon-high', 'gemini-4-carbon-medium', 'gemini-4-hydrogen-medium'],
+	gemini: ['gemini-4-neon-high', 'gemini-4-neon-medium', 'gemini-4-neon-low', 'gemini-4-neon-xhigh', 'gemini-4-carbon-high', 'gemini-4-carbon-medium', 'gemini-4-hydrogen-medium'],
 }
 
 /** Which coding agent check stands for a provider id. */
-const AGENT_FOR: Record<string, string> = { 'claude-code': 'claude', codex: 'codex', 'openai-codex': 'codex' }
+const AGENT_FOR: Record<string, string> = { 'claude-code': 'claude', codex: 'codex', 'openai-codex': 'codex', antigravity: 'antigravity', agy: 'antigravity', gemini: 'antigravity' }
 
 /**
  * The model picker's rows, from the AI view: per provider its default
