@@ -83,3 +83,6 @@ scripts/lib/export-identity.swift
 .claude/launch.json
 
 tmp/
+
+/workbench/
+assistants/dev_*
