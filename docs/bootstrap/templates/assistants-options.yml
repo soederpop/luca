@@ -54,8 +54,8 @@
 #   # providerOptions:
 #   #   cwd: .                    # forwarded to the model provider transport
 
-# default:
-#   # Overrides for the assistant in assistants/default/. Only the keys you
+# lucaDocs:
+#   # Overrides for the assistant in assistants/lucaDocs/. Only the keys you
 #   # set are changed — everything else falls through to CORE.md + defaults.
 #   #
 #   # model: gpt-5.4-mini         # or any id your provider serves

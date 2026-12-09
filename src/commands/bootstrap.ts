@@ -125,11 +125,11 @@ async function bootstrap(options: z.infer<typeof argsSchema>, context: Container
 	await fs.ensureFolder(mkPath('public'))
 	await writeFile(fs, ui, mkPath('public', 'index.html'), bootstrapTemplates['public-index'] || '', 'public/index.html')
 
-	// ── 7c. assistants/default/ (chat via `luca chat`) ─────────────
-	const assistantDir = mkPath('assistants', 'default')
+	// ── 7c. assistants/lucaDocs/ (chat via `luca chat lucaDocs`) ─────────────
+	const assistantDir = mkPath('assistants', 'lucaDocs')
 	await fs.ensureFolder(assistantDir)
-	await writeFile(fs, ui, container.paths.resolve(assistantDir, 'CORE.md'), bootstrapTemplates['assistant-core'] || '', 'assistants/default/CORE.md')
-	await writeFile(fs, ui, container.paths.resolve(assistantDir, 'tools.ts'), bootstrapTemplates['assistant-tools'] || '', 'assistants/default/tools.ts')
+	await writeFile(fs, ui, container.paths.resolve(assistantDir, 'CORE.md'), bootstrapTemplates['assistant-core'] || '', 'assistants/lucaDocs/CORE.md')
+	await writeFile(fs, ui, container.paths.resolve(assistantDir, 'tools.ts'), bootstrapTemplates['assistant-tools'] || '', 'assistants/lucaDocs/tools.ts')
 
 	// lucaArchitect goes to ~/.luca/assistants, not the project: a project copy
 	// would win the name and hide every later update.
