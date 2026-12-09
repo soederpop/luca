@@ -89,7 +89,10 @@ final class TileCapture: NSObject, ObservableObject {
     private let frames = FrameSink()
 
     struct Target {
+        /// The tile windows to capture. With `wholeScreen`, only which
+        /// display (the one under the first window, else the main one).
         let windows: [NSWindow]
+        var wholeScreen = false
         /// The tile's project folder on this Mac, nil for app tiles and ssh projects.
         let project: String?
         let label: String
@@ -117,12 +120,23 @@ final class TileCapture: NSObject, ObservableObject {
 
     // MARK: ScreenCaptureKit
 
-    private func filter(for windows: [NSWindow]) async throws -> (SCContentFilter, CGRect) {
+    private func filter(for target: Target) async throws -> (SCContentFilter, CGRect) {
+        let windows = target.windows
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         } catch {
             throw Failure.message("Screen capture needs the Screen Recording permission: System Settings > Privacy & Security > Screen Recording, then restart the app")
+        }
+        if target.wholeScreen {
+            // Everything on the display, other apps too.
+            let mainHeight = NSScreen.screens.first?.frame.height ?? 0
+            let center = windows.first.map { CapturePlan.box([$0.frame], mainHeight: mainHeight) }.map { CGPoint(x: $0.midX, y: $0.midY) }
+            guard let display = center.flatMap({ c in content.displays.first { $0.frame.contains(c) } }) ?? content.displays.first else {
+                throw Failure.message("No display to capture")
+            }
+            let filter = SCContentFilter(display: display, excludingWindows: [])
+            return (filter, CGRect(x: 0, y: 0, width: display.frame.width, height: display.frame.height))
         }
         let numbers = Set(windows.map { CGWindowID($0.windowNumber) })
         let shareable = content.windows.filter { numbers.contains($0.windowID) }
@@ -151,7 +165,7 @@ final class TileCapture: NSObject, ObservableObject {
 
     /// A PNG of the windows. Returns where it went.
     func image(_ target: Target) async throws -> URL {
-        let (filter, rect) = try await filter(for: target.windows)
+        let (filter, rect) = try await filter(for: target)
         let config = configuration(filter, rect: rect, clear: true)
         let picture = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         let url = try destination(target, ext: "png")
@@ -168,7 +182,7 @@ final class TileCapture: NSObject, ObservableObject {
     /// Start a movie of the windows. The box is fixed when it starts.
     func startMovie(_ target: Target) async throws -> URL {
         guard stream == nil else { throw Failure.message("Already recording") }
-        let (filter, rect) = try await filter(for: target.windows)
+        let (filter, rect) = try await filter(for: target)
         let config = configuration(filter, rect: rect, clear: false)
         config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
         config.queueDepth = 6

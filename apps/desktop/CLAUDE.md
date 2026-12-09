@@ -757,8 +757,10 @@ prebuilt page names its own font) and web tiles (`--al-font-mono` in
 Pictures and movies of tiles (`Shell+Capture.swift`, `TileCapture.swift`,
 tests `TileCaptureTests`). `Space i` (`capture.image`) is a PNG of the tile
 in focus and its group, `Space I` (`capture.tile`) the tile alone, `Space V`
-(`capture.video`) starts a movie of the group and stops it. `:capture
-image|tile|video|stop`. The status line shows `● REC m:ss` while one
+(`capture.video`) starts a movie of the group and stops any movie.
+`:capture image|tile|video|stop`; `:capture screen` and `:capture
+screen-video` take the whole display the tile in focus is on, other apps
+included (`Space V` stops that movie too). The status line shows `● REC m:ss` while one
 records; a click stops it.
 
 - **Native, not the luca `screenCapture` feature.** ScreenCaptureKit
