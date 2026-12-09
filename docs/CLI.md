@@ -46,10 +46,10 @@ Resolves the file by trying the path as-is, then appending `.ts`, `.js`, `.md` i
 
 ### serve
 
-Start the API server with file-based endpoints.
+Start the API server with file-based endpoints, or any registered server by name.
 
 ```
-luca serve [options]
+luca serve [server] [options]
 ```
 
 Discovers endpoints from `endpoints/` or `src/endpoints/`, serves static files from `public/` or the current directory (if `index.html` exists), and starts an Express server.
@@ -59,16 +59,34 @@ Discovers endpoints from `endpoints/` or `src/endpoints/`, serves static files f
 | `--port` | number | `3000` | Port to listen on |
 | `--endpoints-dir` | string | auto | Directory to load endpoints from |
 | `--static-dir` | string | auto | Directory to serve static files from |
-| `--setup` | string | | Path to a TS module whose default export receives the server instance |
+| `--setup` | string | `luca.serve.ts` | Path to a TS module that customizes the server. `luca.serve.ts` loads on its own when it exists |
 | `--cors` | boolean | `true` | Enable CORS |
 | `--force` | boolean | `false` | Kill any process currently using the target port |
 | `--host` | string | `0.0.0.0` | Address to listen on. `127.0.0.1` is this machine only |
 | `--any-port` | boolean | `false` | Find an available port starting above 3000 |
 | `--open` | boolean | `true` | Open the server URL in Google Chrome |
 
+#### Named servers
+
+Pass a server name to start any registered server instead of the express app. Every flag the server declares in its options goes to it. `--port`, `--host`, `--force`, `--any-port`, `--public`, `--tailnet` and `--funnel` work for any server that listens on a port.
+
+```
+luca serve websocket --port 9000
+luca serve chatService --ui --token secret --public
+```
+
+The endpoint, static, watch and Tailscale auth flags only work with express. `mcp` is excluded, start it with `luca mcp`.
+
 #### Setup scripts
 
-The `--setup` flag lets you customize the Express server before it starts. The module is loaded through the VM, so `container` and all features are in the global scope. The default export receives the server helper instance.
+When `luca.serve.ts` exists in the project folder, `luca serve` loads it, and says so at startup. `--setup <path>` loads another file instead. Any server can use these exports:
+
+- `export const options = {...}`: constructor options, for things a flag cannot carry, like functions. Flags win over them.
+- `export default function (server)`: receives the server before it starts.
+
+The express server also gets `before(app, server)`, `middleware`, `create(app, server)` and `beforeStart(options, server)`.
+
+The setup module lets you customize the Express server before it starts. The module is loaded through the VM, so `container` and all features are in the global scope. The default export receives the server helper instance.
 
 ```ts
 // setup.ts

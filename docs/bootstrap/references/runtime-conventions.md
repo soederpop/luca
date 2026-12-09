@@ -8,6 +8,8 @@ The CLI discovers **all** project helper folders before dispatching a command â€
 
 Discovery registers endpoint modules; `luca serve` mounts their routes when the server starts. `luca eval` also performs discovery internally.
 
+`luca serve <name>` starts any registered server, a project one from `servers/` included, with its options as flags. `luca.serve.ts` in the project folder loads on its own to customize the server: `export const options` for what a flag cannot carry, and a default export that receives the server before it starts.
+
 Opt-outs via the `LUCA_COMMAND_DISCOVERY` env var: `commands-only` (only discover `commands/`, the pre-auto-discovery behavior), `no-local` (skip the project), `no-home` (skip `~/.luca`), `disable` (skip both). These flags govern discovery; they do not suppress global/project CLI startup hooks or environment-configured plugins.
 
 **Non-CLI entry points** (embedding the container in your own script or service) don't get this for free â€” discover explicitly:

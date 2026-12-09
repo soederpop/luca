@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { commands } from '../command.js'
+import { commands, schemaShape, zodBaseType } from '../command.js'
 import { CommandOptionsSchema } from '../schemas/base.js'
 import type { ContainerContext } from '../container.js'
 import type { ExpressServer } from '../servers/express.js'
@@ -10,16 +10,39 @@ declare module '../command.js' {
 	}
 }
 
+/** The setup file `luca serve` loads on its own when it exists and --setup is not passed. */
+const SETUP_CONVENTION = 'luca.serve.ts'
+
+/** Servers that have their own command and must not start through serve. */
+const EXCLUDED_SERVERS: Record<string, string> = {
+	mcp: 'Start MCP servers with `luca mcp` instead.',
+}
+
+/** Flags that only mean something to the default express app. */
+const EXPRESS_ONLY_FLAGS = ['endpointsDir', 'staticDir', 'watch', 'tailscaleAuth', 'cors'] as const
+
+/** Flags serve owns. They are never passed on to a named server as options. */
+const SERVE_FLAGS = new Set(['_', '_cacheKey', 'server', 'setup', 'force', 'anyPort', 'open', 'tailnet', 'funnel', 'tailnetPort', 'public', 'port', 'host', ...EXPRESS_ONLY_FLAGS])
+
+export const positionals = ['server']
+
+export const examples = [
+	'luca serve',
+	{ command: 'luca serve websocket --port 9000', description: 'Start any registered server by name' },
+	{ command: 'luca serve chatService --ui --tailnet', description: 'Server options are flags, and --tailnet/--public work for any server with a port' },
+]
+
 export const argsSchema = CommandOptionsSchema.extend({
-	port: z.number().default(3000).describe('Port to listen on'),
+	server: z.string().optional().describe('Name of a registered server to start, e.g. websocket or chatService. Default: the express app with endpoints and static files. Any other flag the server declares in its options is passed to it'),
+	port: z.number().optional().describe('Port to listen on (default: 3000 for express, else the server\'s own default)'),
 	host: z.string().optional().describe('Address to listen on, e.g. 127.0.0.1 for this machine only (default: 0.0.0.0, every network interface)'),
 	endpointsDir: z.string().optional().describe('Directory to load endpoints from'),
 	staticDir: z.string().optional().describe('Directory to serve static files from'),
-	setup: z.string().optional().describe('Path to a TS module with lifecycle exports: `before(app, server)` (runs ahead of cors/static), `middleware` (handlers mounted before endpoints), `create(app, server)`, `beforeStart(options, server)`, and a default export that receives the server after endpoints mount'),
+	setup: z.string().optional().describe(`Path to a TS module that customizes the server. Default: ${SETUP_CONVENTION} in the project folder, when it exists. Any server: \`export const options\` (constructor options, flags win) and a default export that receives the server before start. Express also gets \`before(app, server)\` (runs ahead of cors/static), \`middleware\` and \`create(app, server)\` (before endpoints mount), \`beforeStart(options, server)\`, and its default export runs after endpoints mount`),
 	cors: z.boolean().default(true).describe('Enable CORS'),
 	force: z.boolean().default(false).describe('Kill any process currently using the target port'),
 	anyPort: z.boolean().default(false).describe('Find an available port starting above 3000'),
-	open: z.boolean().default(true).describe('Open the server URL in Google Chrome'),
+	open: z.boolean().default(true).describe('Open the server URL in Google Chrome (named servers: only when --open is passed)'),
 	watch: z.boolean().default(false).describe('Watch endpoint files and hot-reload handlers on change'),
 	tailnet: z.boolean().default(false).describe('Also expose the server over HTTPS on your tailnet with tailscale serve'),
 	funnel: z.boolean().default(false).describe('Expose the server on the public internet with Tailscale Funnel'),
@@ -28,49 +51,23 @@ export const argsSchema = CommandOptionsSchema.extend({
 	public: z.boolean().default(false).describe('Put the server on a public https URL with a Cloudflare quick tunnel. Needs cloudflared, no account. For demos: the URL changes every run and Server-Sent Events do not pass'),
 })
 
-export default async function serve(options: z.infer<typeof argsSchema>, context: ContainerContext) {
+type ServeOptions = z.infer<typeof argsSchema>
+
+export default async function serve(options: ServeOptions, context: ContainerContext) {
 	const container = context.container as any
-	const { fs, paths, manifest, networking, proc } = container
 
-	let port = options.port
+	if (options.server && options.server !== 'express') {
+		return serveNamedServer(options.server, options, container)
+	}
+
+	return serveExpress(options, container)
+}
+
+async function serveExpress(options: ServeOptions, container: any) {
+	const { fs, paths, manifest } = container
+
+	const port = await claimPort(options.port ?? 3000, options, container)
 	const staticDir = options.staticDir ? paths.resolve(options.staticDir) : paths.resolve('public')
-
-	if (options.anyPort) {
-		port = await networking.findOpenPort(3001)
-	}
-
-	const isPortAvailable = await networking.isPortOpen(port)
-	if (!isPortAvailable) {
-		if (!options.force) {
-			console.error(`Port ${port} is already in use.`)
-			console.error(`Use --force to kill the process on this port, or --any-port to find another port.`)
-			process.exit(1)
-		}
-
-		const pids = proc.findPidsByPort(port)
-		if (!pids.length) {
-			console.error(`Port ${port} is in use, but no PID could be discovered for termination.`)
-			process.exit(1)
-		}
-
-		for (const pid of pids) {
-			proc.kill(pid)
-		}
-
-		let portFreed = false
-		for (let i = 0; i < 10; i++) {
-			if (await networking.isPortOpen(port)) {
-				portFreed = true
-				break
-			}
-			await new Promise((resolve) => setTimeout(resolve, 100))
-		}
-
-		if (!portFreed) {
-			console.error(`Failed to free port ${port} after terminating process(es): ${pids.join(', ')}`)
-			process.exit(1)
-		}
-	}
 
 	// Discover the endpoints directory from the project root.
 	// Checks explicit flag, then common conventions, then skips if absent.
@@ -114,6 +111,7 @@ export default async function serve(options: z.infer<typeof argsSchema>, context
 	}
 
 	const expressServer = container.server('express', {
+		...setup.options,
 		port,
 		...(options.host ? { host: options.host } : {}),
 		cors: options.cors,
@@ -236,6 +234,7 @@ export default async function serve(options: z.infer<typeof argsSchema>, context
 }
 
 type SetupHooks = {
+	options?: Record<string, any>
 	before?: (app: any, server: ExpressServer) => any
 	create?: (app: any, server: ExpressServer) => any
 	beforeStart?: (options: any, server: ExpressServer) => any
@@ -243,8 +242,10 @@ type SetupHooks = {
 }
 
 /**
- * Resolve a `--setup` module into the three lifecycle slots serve knows about.
+ * Resolve the setup module (`--setup`, else `luca.serve.ts` when it exists) into
+ * the lifecycle slots serve knows about.
  *
+ * - `export const options = {...}` become constructor options. Flags win over them.
  * - `export function before(app, server)` runs first, ahead of cors, body parsing and
  *   static. Use it for guards that must cover static files.
  * - `export const middleware = [...]` and `export function create(app, server)` both
@@ -255,12 +256,19 @@ type SetupHooks = {
  *   mount, before start. Use it for routes that should sit alongside endpoints.
  */
 function loadSetupModule(options: { setup?: string }, container: any): SetupHooks {
-	if (!options.setup) return {}
 	const { fs, paths } = container
-	const setupPath = paths.resolve(options.setup)
-	if (!fs.exists(setupPath)) {
-		console.error(`Setup module not found: ${setupPath}`)
-		process.exit(1)
+	let setupPath: string
+	if (options.setup) {
+		setupPath = paths.resolve(options.setup)
+		if (!fs.exists(setupPath)) {
+			console.error(`Setup module not found: ${setupPath}`)
+			process.exit(1)
+		}
+	} else {
+		setupPath = paths.resolve(SETUP_CONVENTION)
+		if (!fs.exists(setupPath)) return {}
+		// Loading a file the user did not name changes what the server does, so say so.
+		console.log(`Using setup from ${SETUP_CONVENTION}`)
 	}
 	const mod = container.feature('vm').loadModule(setupPath, { container })
 
@@ -270,6 +278,7 @@ function loadSetupModule(options: { setup?: string }, container: any): SetupHook
 	const userCreate = typeof mod.create === 'function' ? mod.create : undefined
 
 	const hooks: SetupHooks = {}
+	if (mod.options && typeof mod.options === 'object') hooks.options = mod.options
 	if (middleware.length || userCreate) {
 		hooks.create = (app: any, server: ExpressServer) => {
 			for (const handler of middleware) app.use(handler)
@@ -280,6 +289,153 @@ function loadSetupModule(options: { setup?: string }, container: any): SetupHook
 	if (typeof mod.beforeStart === 'function') hooks.beforeStart = mod.beforeStart
 	if (typeof defaultFn === 'function') hooks.afterEndpoints = defaultFn
 	return hooks
+}
+
+/**
+ * Start any registered server by name. Flags the server declares in its optionsSchema
+ * become constructor options; the setup module's `options` export fills in what a
+ * flag cannot carry (functions, nested objects).
+ */
+async function serveNamedServer(name: string, options: ServeOptions, container: any) {
+	const { servers } = container
+
+	if (EXCLUDED_SERVERS[name]) {
+		console.error(`luca serve can't start the ${name} server. ${EXCLUDED_SERVERS[name]}`)
+		process.exit(1)
+	}
+
+	if (!servers.has(name)) {
+		const available = servers.available.filter((id: string) => !EXCLUDED_SERVERS[id])
+		console.error(`No server named "${name}". Available: ${available.join(', ')}`)
+		process.exit(1)
+	}
+
+	const ServerClass: any = servers.lookup(name)
+	const shape = schemaShape(ServerClass.optionsSchema) || {}
+	const argv = container.argv || {}
+
+	const misplaced = EXPRESS_ONLY_FLAGS.filter((flag) => flagPassed(flag, container) && !(flag in shape))
+	if (misplaced.length) {
+		const flags = misplaced.map((f) => `--${container.utils.stringUtils.kebabCase(f)}`).join(', ')
+		console.error(`${flags} ${misplaced.length > 1 ? "only work" : "only works"} with the default express server, not ${name}.`)
+		process.exit(1)
+	}
+
+	const serverOptions: Record<string, any> = {}
+	for (const [key, value] of Object.entries(argv)) {
+		if (key in shape && (!SERVE_FLAGS.has(key) || (EXPRESS_ONLY_FLAGS.includes(key as any) && flagPassed(key, container)))) {
+			serverOptions[key] = coerceFlag(shape[key], value)
+		}
+	}
+
+	// No --port means the server picks its own default (and drifts off a busy one).
+	let port = options.port
+	if (port !== undefined || options.anyPort) port = await claimPort(port ?? 3001, options, container)
+
+	const setup = loadSetupModule(options, container)
+	const server = container.server(name, {
+		...setup.options,
+		...serverOptions,
+		...(port !== undefined ? { port } : {}),
+		...(options.host ? { host: options.host } : {}),
+	})
+
+	if (setup.afterEndpoints) await setup.afterEndpoints(server)
+
+	try {
+		await server.start({ ...(port !== undefined ? { port } : {}), ...(options.host ? { host: options.host } : {}) })
+	} catch (error: any) {
+		if (error?.code === 'EADDRINUSE') {
+			console.error(`Port ${error.port ?? port} is already in use.`)
+			console.error(`Use --force to kill the process on this port, or --any-port to find another port.`)
+			process.exit(1)
+		}
+		throw error
+	}
+
+	// Register before any tunnel so the server stops last (cleanups run LIFO).
+	void container.runUntilShutdown(async () => { await server.stop() })
+
+	// A websocket in noServer mode binds nothing, so there is no port to share.
+	const listeningPort = serverOptions.noServer ? undefined : server.port
+	console.log(listeningPort ? `\n${name} listening on http://localhost:${listeningPort}` : `\n${name} started`)
+
+	if (options.open && flagPassed('open', container) && listeningPort) {
+		try {
+			await container.feature('opener').open(`http://localhost:${listeningPort}`)
+		} catch (error) {
+			console.warn(`Could not open browser automatically: ${(error as Error).message}`)
+		}
+	}
+
+	if ((options.public || options.tailnet || options.funnel) && !listeningPort) {
+		console.error(`\n--public/--tailnet/--funnel need a port, and ${name} is not listening on one.`)
+	} else {
+		if (options.public) await publishOnQuickTunnel(container, listeningPort!)
+		if (options.tailnet || options.funnel) await publishOnTailnet(container, listeningPort!, options)
+	}
+
+	console.log()
+	await container.runUntilShutdown()
+}
+
+/**
+ * Make sure the port is free. With --force, kill whatever holds it.
+ * Exits the process when the port stays busy.
+ */
+async function claimPort(port: number, options: ServeOptions, container: any): Promise<number> {
+	const { networking, proc } = container
+
+	if (options.anyPort) {
+		port = await networking.findOpenPort(3001)
+	}
+
+	if (await networking.isPortOpen(port)) return port
+
+	if (!options.force) {
+		console.error(`Port ${port} is already in use.`)
+		console.error(`Use --force to kill the process on this port, or --any-port to find another port.`)
+		process.exit(1)
+	}
+
+	const pids = proc.findPidsByPort(port)
+	if (!pids.length) {
+		console.error(`Port ${port} is in use, but no PID could be discovered for termination.`)
+		process.exit(1)
+	}
+
+	for (const pid of pids) {
+		proc.kill(pid)
+	}
+
+	for (let i = 0; i < 10; i++) {
+		if (await networking.isPortOpen(port)) return port
+		await new Promise((resolve) => setTimeout(resolve, 100))
+	}
+
+	console.error(`Failed to free port ${port} after terminating process(es): ${pids.join(', ')}`)
+	process.exit(1)
+}
+
+/**
+ * Whether the user typed this flag. argv cannot tell: the parser fills every boolean
+ * flag with false, and the schema fills defaults, so look at the raw command line.
+ */
+function flagPassed(key: string, container: any): boolean {
+	const kebab = container.utils.stringUtils.kebabCase(key)
+	const names = new Set([key, kebab, `no-${kebab}`, `no${key[0]!.toUpperCase()}${key.slice(1)}`])
+	return process.argv.some((arg) => arg.startsWith('--') && names.has(arg.slice(2).split('=')[0]!))
+}
+
+/**
+ * Fit a minimist value to the server option's schema type. minimist turns `--token 1234`
+ * into a number and a single `--assistants a,b` into one string.
+ */
+function coerceFlag(field: any, value: any): any {
+	const type = zodBaseType(field)
+	if (type === 'string' && typeof value === 'number') return String(value)
+	if (type === 'array' && !Array.isArray(value)) return String(value).split(',').map((v) => v.trim()).filter(Boolean)
+	return value
 }
 
 /**
@@ -353,7 +509,9 @@ function resolveEndpointsDir(options: any, fs: any, paths: any): string | null {
 }
 
 commands.registerHandler('serve', {
-	description: 'Start the API server with file-based endpoints',
+	description: 'Start the API server with file-based endpoints, or any registered server by name',
 	argsSchema,
+	positionals,
+	examples,
 	handler: serve,
 })

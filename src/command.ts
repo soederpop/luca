@@ -74,7 +74,7 @@ export function positionalNames(positionals: PositionalSpec[]): string[] {
 export type CommandArgs<S extends z.ZodType> = z.infer<S> & { _: string[] }
 
 /** Get the field shape of a Zod object schema, tolerating Zod v4 internals. Returns null for non-object schemas. */
-function schemaShape(schema: any): Record<string, any> | null {
+export function schemaShape(schema: any): Record<string, any> | null {
 	try {
 		const shape = typeof schema?._def?.shape === 'function' ? schema._def.shape() : schema?._def?.shape
 		return shape || null
@@ -84,7 +84,7 @@ function schemaShape(schema: any): Record<string, any> | null {
 }
 
 /** Walk through Zod wrapper types (optional/default/nullable/...) to the base type name ('string', 'boolean', 'number', 'array', 'enum', ...). */
-function zodBaseType(field: any): string | undefined {
+export function zodBaseType(field: any): string | undefined {
 	let current = field
 	for (let i = 0; current && i < 12; i++) {
 		const t = current._def?.type || current.type
