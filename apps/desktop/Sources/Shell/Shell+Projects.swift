@@ -143,17 +143,28 @@ extension Shell {
                 let list = try await host.files()
                 guard !list.files.isEmpty || !list.quiet.isEmpty else { self?.flash("No files in this project"); return }
                 let choice = { (path: String, when: [String]) in
-                    PaletteChoice(title: (path as NSString).lastPathComponent, detail: path, onlyWhenTyped: when) { [weak self] in
+                    PaletteChoice(title: (path as NSString).lastPathComponent, detail: path, onlyWhenTyped: when,
+                                  penalty: Self.fileDepthPenalty(path)) { [weak self] in
                         self?.openOrFocus(FileContent.address(project: project, path: path))
                     }
                 }
                 let count = list.files.count + list.quiet.count
+                // Shallow files first, also before anything is typed.
+                let byDepth = { (paths: [String]) in paths.enumerated()
+                    .sorted { (Self.fileDepthPenalty($0.element), $0.offset) < (Self.fileDepthPenalty($1.element), $1.offset) }
+                    .map(\.element) }
                 PaletteController.shared.choose("open a file" + (list.truncated ? " (first \(count))" : ""),
-                                                list.files.map { choice($0, []) } + list.quiet.map { choice($0, list.quietWhen) })
+                                                byDepth(list.files).map { choice($0, []) } + byDepth(list.quiet).map { choice($0, list.quietWhen) })
             } catch {
                 self?.flash(ErrorText.message(error))
             }
         }
+    }
+
+    /// Ranks a root file above an equal match deeper in the tree
+    /// (`README.md` before `docs/a/README.md`). 10 a folder level.
+    nonisolated static func fileDepthPenalty(_ path: String) -> Int {
+        path.split(separator: "/").count.advanced(by: -1) * 10
     }
 
     /// `Space g`, `:page`: a path on the project's `luca serve`, or a full URL.

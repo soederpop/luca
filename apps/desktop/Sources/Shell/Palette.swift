@@ -11,6 +11,9 @@ struct PaletteItem: Identifiable {
     var keys: String?
     /// The tile kind this row opens (`luca-docs`), for its glyph and hue.
     var kind: String? = nil
+    /// Subtracted from the match score, so of two equal matches the one with
+    /// the smaller penalty ranks first (a file's folder depth).
+    var penalty: Int = 0
     let run: @MainActor () -> Void
 
     /// The row's glyph: its kind's, else one per group.
@@ -49,6 +52,8 @@ struct PaletteChoice {
     var detail: String = ""
     /// When set, the choice is listed only while the query has one of these in it.
     var onlyWhenTyped: [String] = []
+    /// See `PaletteItem.penalty`.
+    var penalty: Int = 0
     let run: @MainActor () -> Void
 
     /// Whether `query` lets this choice show.
@@ -359,7 +364,7 @@ final class PaletteModel: ObservableObject {
         }
         if mode == .choose {
             all = choices.enumerated().filter { $0.element.shows(for: query) }.map { index, choice in
-                PaletteItem(id: "choice:\(index)", group: .choice, title: choice.title, detail: choice.detail, run: choice.run)
+                PaletteItem(id: "choice:\(index)", group: .choice, title: choice.title, detail: choice.detail, penalty: choice.penalty, run: choice.run)
             }
         }
         if isLineOnly {
@@ -381,7 +386,7 @@ final class PaletteModel: ObservableObject {
             let title = score(q, in: item.title.lowercased())
             let detail = score(q, in: item.detail.lowercased()).map { $0 - 30 }
             guard let best = [title, detail].compactMap({ $0 }).max() else { return nil }
-            return (item, best)
+            return (item, best - item.penalty)
         }
         return scored.sorted { $0.1 > $1.1 }.prefix(200).map(\.0)
     }
