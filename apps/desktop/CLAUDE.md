@@ -248,9 +248,7 @@ owner colors). Colors are kit tokens only, so every theme (`Space T`) and
   address that does not parse (another scheme) lands in `skipped` and is
   logged (`state.json: skipped …`); a parsed address with no kind is logged
   and dropped in `Shell.restore`. A workspace left empty starts fresh. With
-  nothing restored, the projects tile opens. `LayoutFile.resolve` returns
-  `[TileURI?]`: a slot that does not parse is nil and `Shell.apply` skips it
-  with a log line; a layout of only unknown tiles changes nothing.
+  nothing restored, the projects tile opens.
 - First launch (no `state.json`): one tile, the welcome canvas
   (`PortfolioProject.firstTimeUser`, `luca://luca-portfolio/canvas/guide-first-time-user`),
   in the middle of the screen at 80% of its width and height
@@ -1581,15 +1579,24 @@ desktop sdk` writes the files; `luca/web/desktop` exports them.
 
 ## Layouts
 
-- Layouts are `layouts/<name>.yml` in the app folder. `LayoutFile` (pure,
-  tested) parses with Yams, captures a workspace, fills `{params}` and builds
-  a `Workspace`. Organized: `root` tree plus `floating`; free: `tiles` with
-  `frame: [x, y, w, h]`, fractions of the screen from the top left. The one
-  param the tile in focus gives is `{project}` (`LayoutParams`); the palette
-  asks for others. A workspace remembers the layout it loaded; saving the
-  file in an app file tile re-applies it there. `:layout save|load|edit
-  <name>`, `Space l` picks. `:layout edit` on an empty workspace starts from
-  an example (project, console, terminal).
+- **A layout is a shape for N tiles, not a list of tiles.** Loading one
+  rearranges the tiles already on the workspace, in reading order (the
+  tree, then floating tiles; free: tile order), and only when the counts
+  match: no tile opens or closes. Hidden tiles are not counted and stay
+  hidden. Groups and focus stay with their tiles.
+- Files are `layouts/<name>.yml` in the app folder. `LayoutFile` (pure,
+  `LayoutFileTests`) parses with Yams, captures a workspace's shape and
+  arranges ids into it (`arrange`, nil when the count differs).
+  Organized: `root`, a tree of `slot`, `split` and `stack: <n>`, plus
+  `floating` frames; free: `tiles`, each a `frame: [x, y, w, h]`, fractions
+  of the screen from the top left.
+- Old files named tiles (`tile: luca://…`), `params` and `group`s. They
+  still load: addresses, params and groups are ignored, the shape is kept.
+- `:layout save|load|edit <name>`, `Space l` picks (layouts that fit the
+  workspace's count first; the others say how many they need). A
+  workspace remembers the layout it loaded; saving the file in an app
+  file tile re-applies it there. `:layout edit` on an empty workspace
+  starts from a 3-slot example.
 
 ## Projects on other machines (ssh)
 

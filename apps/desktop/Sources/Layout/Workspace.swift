@@ -150,10 +150,6 @@ struct Workspace: Codable, Equatable {
         if zoomed == old { zoomed = new }
         if let frame = zoomRestore.removeValue(forKey: old) { zoomRestore[new] = frame }
         groups = groups.map { $0.map { $0 == old ? new : $0 } }
-        if var loaded = layout {
-            loaded.slots = loaded.slots.mapValues { $0 == old ? new : $0 }
-            layout = loaded
-        }
     }
 
     /// `reclaim`: the tile is closing, so in free mode the rest of its group
@@ -164,10 +160,6 @@ struct Workspace: Codable, Equatable {
         if mode == .free, !mates.isEmpty, let box = Neighbors.bounds(members(of: id).compactMap { frames[$0] }) {
             let rest = Dictionary(uniqueKeysWithValues: mates.compactMap { m in frames[m].map { (m, $0) } })
             for (m, rect) in Neighbors.fit(rest, into: box) { frames[m] = rect }
-        }
-        if var loaded = layout {
-            loaded.slots = loaded.slots.filter { $0.value != id }
-            layout = loaded
         }
         let index = tiles.firstIndex(of: id)
         tiles.removeAll { $0 == id }
@@ -456,12 +448,8 @@ struct Workspace: Codable, Equatable {
     }
 }
 
-/// Which layout a workspace loaded, with what params, and which tile took
-/// each slot (`<index>|<address>`), so applying it again keeps those tiles.
+/// Which layout a workspace loaded, so saving the file re-applies it there.
+/// (Old state also holds `params` and `slots`; they are ignored.)
 struct LoadedLayout: Codable, Equatable {
     var name: String
-    var params: [String: String] = [:]
-    var slots: [String: UUID] = [:]
-
-    static func slotKey(_ index: Int, _ uri: TileURI) -> String { "\(index)|\(uri)" }
 }
