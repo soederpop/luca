@@ -47,6 +47,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         modeTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
             MainActor.assumeIsolated { Shell.shared.syncTextMode() }
         }
+        // The keys panel waits while the app is in the background (see update).
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { KeysPanelController.shared.update() }
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
                 Shell.shared.applyLayout(animated: false)

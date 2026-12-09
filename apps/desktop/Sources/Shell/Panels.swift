@@ -274,7 +274,13 @@ struct StatusLineView: View {
 @MainActor
 final class KeysPanelController {
     static let shared = KeysPanelController()
-    private lazy var panel = ShellPanel(keyable: false, level: .floating) { KeysPanelView() }
+    private lazy var panel: ShellPanel = {
+        let panel = ShellPanel(keyable: false, level: .floating) { KeysPanelView() }
+        // As the status line: it goes away with the app, so it never
+        // floats over another app. AppKit shows it again on reactivation.
+        panel.hidesOnDeactivate = !AppFocus.quiet
+        return panel
+    }()
 
     static let width: CGFloat = 460
     static let margin: CGFloat = 12
@@ -290,6 +296,8 @@ final class KeysPanelController {
         let size = CGSize(width: Self.width, height: height)
         let frame = CGRect(x: screen.visibleFrame.maxX - size.width - Self.margin, y: screen.visibleFrame.maxY - size.height - Self.margin, width: size.width, height: size.height)
         if panel.frame != frame { panel.setFrame(frame, display: true) }
+        // While another app is in front, wait: activation calls update again.
+        guard NSApp.isActive || AppFocus.quiet else { return }
         panel.orderFrontRegardless()
     }
 }
@@ -437,7 +445,11 @@ struct KeysPanelView: View {
 @MainActor
 final class WhichKeyController {
     static let shared = WhichKeyController()
-    private lazy var panel = ShellPanel(keyable: false, level: .floating) { WhichKeyView() }
+    private lazy var panel: ShellPanel = {
+        let panel = ShellPanel(keyable: false, level: .floating) { WhichKeyView() }
+        panel.hidesOnDeactivate = !AppFocus.quiet
+        return panel
+    }()
 
     func update() {
         let rows = Shell.shared.whichKey
