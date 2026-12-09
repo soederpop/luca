@@ -995,6 +995,9 @@ final class Shell: ObservableObject {
         case "luca.page": withProject("a web page of which project") { [weak self] in self?.askPage(in: $0) }
         case "luca.tools": withProject("tools of which project") { [weak self] in self?.pickTool(in: $0) }
         case "layouts.pick": pickLayout()
+        case "capture.image": capture(.image)
+        case "capture.tile": capture(.tile)
+        case "capture.video": capture(.video)
         case "theme.pick": pickTheme()
         case "layout.blank": confirmBlankSlate()
 
@@ -1297,6 +1300,9 @@ final class Shell: ObservableObject {
             withProject("edit a file of which project") { [weak self] project in
                 if rest.isEmpty { self?.pickFile(in: project) } else { self?.openOrFocus(FileContent.address(project: project, path: rest)) }
             }
+        case "capture":
+            guard let what = CaptureWhat(rawValue: rest.isEmpty ? "image" : rest) else { return flash("Usage: capture [image | tile | video | stop]") }
+            capture(what)
         case "layout":
             runLayoutCommand(rest)
         default:

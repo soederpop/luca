@@ -754,6 +754,32 @@ prebuilt page names its own font) and web tiles (`--al-font-mono` in
       fonts:
         mono: Operator Mono
 
+## Tile capture
+
+Pictures and movies of tiles (`Shell+Capture.swift`, `TileCapture.swift`,
+tests `TileCaptureTests`). `Space i` (`capture.image`) is a PNG of the tile
+in focus and its group, `Space I` (`capture.tile`) the tile alone, `Space V`
+(`capture.video`) starts a movie of the group and stops it. `:capture
+image|tile|video|stop`. The status line shows `● REC m:ss` while one
+records; a click stops it.
+
+- **Native, not the luca `screenCapture` feature.** ScreenCaptureKit
+  captures only the tile windows asked for (`SCContentFilter(display:including:)`
+  over the box around them), so no other app, panel or the status line is
+  in the shot, and a group's gaps are clear in the PNG. Movies use
+  `SCRecordingOutput` (H.264 `.mov`), which stops cleanly: the feature's
+  ⌃⌘Esc stop needs Accessibility and cannot run for an ssh project. The
+  box is fixed when a movie starts. It needs the Screen Recording
+  permission; macOS asks the first time.
+- **Where** (`CapturePlan`, pure): the project's own `screen-captures/`
+  when it has one, else `screenCaptures.dir`, else `~/Desktop/screen-captures`.
+  Files are `<project>-<kind or group>-<yyyy-MM-dd-HHmmss>.png|mov`.
+  Read on each capture:
+
+      screenCaptures:
+        dir: ~/Desktop/screen-captures
+        projectFolder: true    # false: always use dir
+
 ## Voice
 
 Talk to a chat and hear the reply. `, v` in a chat tile (`lucaChat.voice`,

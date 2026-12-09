@@ -77,6 +77,7 @@ struct StatusLineView: View {
     @EnvironmentObject private var shell: Shell
     @EnvironmentObject private var hub: ProjectHub
     @EnvironmentObject private var keymap: KeymapStore
+    @ObservedObject private var capture = TileCapture.shared
 
     private var palette: KitPalette { Theme.palette }
 
@@ -166,6 +167,20 @@ struct StatusLineView: View {
                     .foregroundStyle(palette.accent.color)
             }
             Spacer(minLength: KitTokens.Space.s4)
+            if let since = capture.recordingSince {
+                // A click stops it, as the key does.
+                Button { shell.capture(.stop) } label: {
+                    TimelineView(.periodic(from: since, by: 1)) { context in
+                        let seconds = Int(context.date.timeIntervalSince(since))
+                        Text(String(format: "● REC %d:%02d", seconds / 60, seconds % 60))
+                            .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs, weight: .bold))
+                            .foregroundStyle(palette.bad.color)
+                            .monospacedDigit()
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("Stop the movie" + (keymap.map.keyLabel(for: "capture.video").map { " (\($0))" } ?? ""))
+            }
             if let message = shell.message {
                 Text(message)
                     .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs))

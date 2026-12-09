@@ -53,6 +53,7 @@ enum CommandCatalog {
         CommandVerb(name: "guide", aliases: ["tour"], args: "[id]", summary: "a scripted guide"),
         CommandVerb(name: "first-time-user", aliases: ["welcome"], summary: "the welcome: set up your AI, the docs, recipes"),
         CommandVerb(name: "open", aliases: ["o"], args: "<luca:// or app:// address>", summary: "open any tile by address"),
+        CommandVerb(name: "capture", args: "[image | tile | video | stop]", summary: "a picture or movie of this tile and its group", choices: ["image", "tile", "video", "stop"]),
         CommandVerb(name: "layout", args: "<save | load | edit> <name>", summary: "save, load or edit a layout", choices: ["save", "load", "edit", "list"]),
         CommandVerb(name: "mode", args: "[organized | free]", summary: "the workspace's mode", choices: ["organized", "free"]),
         CommandVerb(name: "ws", aliases: ["workspace"], args: "<1-9>", summary: "go to a workspace"),
