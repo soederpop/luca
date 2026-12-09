@@ -445,6 +445,8 @@ struct WorkbenchServers: Decodable, Equatable {
         let optionsText: String
         let state: [Pair]
         let error: String?
+        /// The `luca serve` child's run, for its log. Nil for the project's own server.
+        var runId: String? = nil
     }
 
     let kinds: [Kind]

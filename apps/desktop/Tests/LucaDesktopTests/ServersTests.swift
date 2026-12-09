@@ -44,7 +44,7 @@ final class ServersTests: XCTestCase {
         XCTAssertEqual(TileURI("luca://shop/servers")?.kindKey, "luca-servers")
         let map = Keymap.merged(defaults: DefaultKeymap.file, user: nil)
         XCTAssertEqual(map.binding(for: "luca.servers")?.scope, .leader)
-        for action in ["lucaServers.down", "lucaServers.up", "lucaServers.toggle", "lucaServers.options", "lucaServers.open", "lucaServers.inspect", "lucaServers.reload", "lucaServers.restart"] {
+        for action in ["lucaServers.down", "lucaServers.up", "lucaServers.toggle", "lucaServers.options", "lucaServers.open", "lucaServers.inspect", "lucaServers.log", "lucaServers.reload", "lucaServers.restart"] {
             XCTAssertEqual(map.binding(for: action)?.kind, "luca-servers", action)
         }
         XCTAssertEqual(map.binding(for: "lucaRegistry.servers")?.kind, "luca-registry")

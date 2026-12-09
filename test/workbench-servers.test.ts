@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseServerOptions } from '../src/workbench/servers'
+import { parseServerOptions, serverOptionFlags } from '../src/workbench/servers'
 
 const CLI = join(join(import.meta.dir, '..'), 'src/cli/cli.ts')
 type Proc = ReturnType<typeof Bun.spawn>
@@ -43,6 +43,9 @@ const reachable = async (url: string) => { try { await fetch(url); return true }
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'luca-workbench-servers-'))
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'wb-servers', version: '0.0.0' }))
+  // The tile starts `luca serve express`, which needs something to serve.
+  mkdirSync(join(dir, 'public'))
+  writeFileSync(join(dir, 'public', 'index.html'), '<h1>hi</h1>')
   proc = Bun.spawn(['bun', 'run', CLI, 'workbench'], { cwd: dir, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' })
   const info = JSON.parse(await firstLine(proc))
   base = `http://127.0.0.1:${info.port}`
@@ -65,6 +68,14 @@ describe('parseServerOptions', () => {
     expect(() => parseServerOptions('{bad')).toThrow('not valid JSON')
     expect(() => parseServerOptions('[1]')).toThrow()
     expect(() => parseServerOptions('fast')).toThrow('Cannot read "fast"')
+  })
+})
+
+describe('serverOptionFlags', () => {
+  it('turns typed options into the flags luca serve reads', () => {
+    expect(serverOptionFlags({ noServer: true, cors: false, assistants: ['a', 'b'], token: 12 }))
+      .toEqual(['--no-server', '--no-cors', '--assistants', 'a,b', '--token', '12'])
+    expect(() => serverOptionFlags({ ui: { a: 1 } })).toThrow('luca.serve.ts')
   })
 })
 
@@ -98,6 +109,10 @@ describe('servers', () => {
     expect(row.port).toBeGreaterThan(0)
     expect(row.url).toBe(`http://localhost:${row.port}`)
     expect(row.title).toBe(`express :${row.port}`)
+    // It is a `luca serve express` child, so the project's public/ is served.
+    expect(row.runId).toStartWith('run-')
+    expect(row.state[0].value).toContain('serve express')
+    expect(await (await fetch(`http://127.0.0.1:${row.port}/`)).text()).toContain('<h1>hi</h1>')
     expect(v.kinds.find((k: any) => k.id === 'express').running).toBe(1)
     expect(v.text).toBe('1 listening')
     expect(await reachable(`http://127.0.0.1:${row.port}/`)).toBe(true)
@@ -124,6 +139,18 @@ describe('servers', () => {
     expect((await view()).instances).toEqual([])
   })
 
+  it('starts any registered server by name through luca serve', async () => {
+    const started = await post('/servers/start', { id: 'websocket', options: '' })
+    expect(started.status).toBe(200)
+    const v = await until(view, (x) => x.instances[0]?.status !== 'starting')
+    const row = v.instances[0]
+    expect(row.status).toBe('listening')
+    expect(row.url).toBe(`ws://localhost:${row.port}`)
+    expect(row.state[0].value).toContain('serve websocket')
+    expect((await post(`/servers/${row.key}/stop`)).status).toBe(200)
+    expect((await view()).instances).toEqual([])
+  }, 30000)
+
   it('refuses what it cannot run', async () => {
     expect((await post('/servers/start', { id: 'nope' })).status).toBe(404)
     expect((await post('/servers/start', {})).status).toBe(400)
@@ -131,6 +158,7 @@ describe('servers', () => {
     const stdio = await post('/servers/start', { id: 'mcp', options: 'transport=stdio' })
     expect(stdio.status).toBe(400)
     expect(stdio.body.error).toContain('stdio')
+    expect((await post('/servers/start', { id: 'express', options: '{"cors":{"origin":"*"}}' })).status).toBe(400)
   })
 
   it('sees a server the console started, and can stop it', async () => {

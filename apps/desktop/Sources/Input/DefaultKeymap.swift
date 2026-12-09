@@ -252,6 +252,7 @@ bindings:
   lucaServers.options:  { key: "S", label: "start this server with options (port, host…)", scope: kind.luca-servers }
   lucaServers.open:     { key: "Enter", label: "open its page, or its inspector", scope: kind.luca-servers }
   lucaServers.inspect:  { key: "o", label: "open the server's inspector", scope: kind.luca-servers }
+  lucaServers.log:      { key: "l", label: "show the server's output", scope: kind.luca-servers }
   lucaServers.reload:   { key: "r", label: "reload", scope: kind.luca-servers }
   lucaServers.restart:  { key: "R", label: "restart the workbench host", scope: kind.luca-servers }
 

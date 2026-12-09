@@ -1,13 +1,18 @@
 /**
  * The servers of the project's `servers` registry, started and stopped
- * inside the workbench host's own container. `luca serve` (the endpoints
- * tile) is a child process; these are live helper instances, so the
- * inspector and the console see them too.
+ * from the servers tile. Each start is a child `luca serve <name>` (or
+ * `luca mcp --transport http`), the same way the CLI starts it, so the
+ * project's luca.serve.ts, endpoints/ and public/ apply, and a crash in
+ * the server never takes the host down.
+ *
+ * Servers the project's own code started inside the host's container are
+ * listed too, and can be stopped from here.
  *
  * A server the workbench starts binds 127.0.0.1 unless a host is given,
  * and every one of them stops when the host closes.
  */
 import { allHelperInstances } from '../container.js'
+import type { CommandRuns, RunView } from './runs.js'
 import type { Origins } from './views.js'
 
 export type ServerOption = { name: string; type: string; description: string }
@@ -40,6 +45,8 @@ export type ServerInstance = {
 	url: string | null
 	/** `workbench`: started from this tile. `project`: the project's own code made it. */
 	by: 'workbench' | 'project'
+	/** The run of the child process, for its log. Null for a project's own server. */
+	runId: string | null
 	/** The options it was made with, as one line. */
 	optionsText: string
 	/** Its state, as short `key value` pairs. */
@@ -50,9 +57,45 @@ export type ServerInstance = {
 
 export type ServersView = { kinds: ServerKind[]; instances: ServerInstance[]; text: string }
 
-type Tracked = { instance: any; id: string; options: Record<string, any>; status: ServerInstance['status']; error: string | null; startedAt: number; off?: () => void }
+type Tracked = {
+	key: string
+	id: string
+	options: Record<string, any>
+	port: number | null
+	host: string
+	runId: string | null
+	display: string | null
+	status: ServerInstance['status']
+	error: string | null
+	startedAt: number
+	/** Hears the child's exit, for a stop that waits on it. */
+	exited?: () => void
+}
 
 const START_TIMEOUT_MS = 120_000
+const STOP_WAIT_MS = 5000
+
+/** Servers `luca serve` refuses, and the command that starts them instead. */
+const OWN_COMMAND: Record<string, string> = { mcp: 'mcp' }
+
+/**
+ * The options as command-line flags: `cors=false` is `--no-cors`, an array
+ * is one comma list. An object has no flag form; it belongs in the setup
+ * module's `options` export. Throws with a line to show.
+ */
+export function serverOptionFlags(options: Record<string, any>, kebab: (s: string) => string = (s) => s.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()): string[] {
+	const out: string[] = []
+	for (const [key, value] of Object.entries(options)) {
+		if (value === undefined || value === null) continue
+		const flag = `--${kebab(key)}`
+		if (value === true) out.push(flag)
+		else if (value === false) out.push(`--no-${kebab(key)}`)
+		else if (Array.isArray(value)) out.push(flag, value.map(String).join(','))
+		else if (typeof value === 'object') throw new Error(`${key} is an object, and a command line cannot carry it. Put it in luca.serve.ts as export const options`)
+		else out.push(flag, String(value))
+	}
+	return out
+}
 
 function firstLine(text: unknown, max = 220): string {
 	const s = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : ''
@@ -103,7 +146,7 @@ export class ServerControl {
 	private tracked = new Map<string, Tracked>()
 	private notifyTimer: any
 
-	constructor(private container: any, private emit: (frame: any) => void, private origins?: () => Origins) {}
+	constructor(private container: any, private runs: CommandRuns, private emit: (frame: any) => void, private origins?: () => Origins) {}
 
 	private introspection(id: string): any {
 		try { return this.container.servers.introspect(id) } catch { return undefined }
@@ -115,42 +158,62 @@ export class ServerControl {
 		this.notifyTimer = setTimeout(() => { try { this.emit({ type: 'servers', at: Date.now() }) } catch {} }, 60)
 	}
 
-	private urlOf(id: string, instance: any, port: number | null, host: string | null): string | null {
+	private urlOf(id: string, port: number | null, host: string | null, transport?: unknown): string | null {
 		if (!port) return null
 		const name = !host || host === '0.0.0.0' || host === '127.0.0.1' || host === '::' ? 'localhost' : host
 		if (id === 'websocket') return `ws://${name}:${port}`
-		if (id === 'mcp') {
-			let transport: any
-			try { transport = instance.state.get('transport') } catch {}
-			return transport === 'http' ? `http://${name}:${port}/mcp` : null
-		}
+		if (id === 'mcp') return transport === 'http' ? `http://${name}:${port}/mcp` : null
 		return `http://${name}:${port}`
 	}
 
-	private row(instance: any, id: string, t?: Tracked): ServerInstance {
+	private optionsText(options: Record<string, any>): string {
+		const shown = { ...options }
+		for (const key of ['cached', '_cacheKey', 'name']) delete shown[key]
+		return Object.keys(shown).length ? Object.entries(shown).map(([k, v]) => `${k}=${short(v)}`).join('  ') : 'default options'
+	}
+
+	/** A child the servers tile started. */
+	private trackedRow(t: Tracked): ServerInstance {
+		const shown = t.status === 'listening' || t.status === 'starting'
+		return {
+			key: t.key,
+			id: t.id,
+			title: `${t.id}${shown && t.port ? ` :${t.port}` : ''}`,
+			status: t.status,
+			port: shown ? t.port : null,
+			host: t.host,
+			url: t.status === 'listening' ? this.urlOf(t.id, t.port, t.host, 'http') : null,
+			by: 'workbench',
+			runId: t.runId,
+			optionsText: this.optionsText(t.options),
+			state: t.display ? [{ name: 'command', value: t.display }] : [],
+			error: t.error,
+			startedAt: t.startedAt,
+		}
+	}
+
+	/** A server instance the project's own code made in the host's container. */
+	private projectRow(instance: any, id: string): ServerInstance {
 		let state: Record<string, any> = {}
 		try { state = { ...(instance.state?.current ?? {}) } } catch {}
 		let options: Record<string, any> = {}
-		try { options = { ...(t?.options ?? instance.options ?? {}) } } catch {}
-		for (const key of ['cached', '_cacheKey', 'name']) delete options[key]
-		const listening = !!state.listening
-		const status: ServerInstance['status'] = t && (t.status === 'starting' || t.status === 'failed') ? t.status : listening ? 'listening' : 'stopped'
+		try { options = { ...(instance.options ?? {}) } } catch {}
 		const port = typeof state.port === 'number' ? state.port : typeof options.port === 'number' ? options.port : null
 		const host = typeof options.host === 'string' ? options.host : null
-		const shown = status === 'listening' || status === 'starting'
 		return {
 			key: String(instance.uuid),
 			id,
-			title: `${id}${shown && port ? ` :${port}` : ''}`,
-			status,
-			port: shown ? port : null,
+			title: `${id}${port ? ` :${port}` : ''}`,
+			status: 'listening',
+			port,
 			host,
-			url: status === 'listening' ? this.urlOf(id, instance, port, host) : null,
-			by: t ? 'workbench' : 'project',
-			optionsText: Object.keys(options).length ? Object.entries(options).map(([k, v]) => `${k}=${short(v)}`).join('  ') : 'default options',
+			url: this.urlOf(id, port, host, state.transport),
+			by: 'project',
+			runId: null,
+			optionsText: this.optionsText(options),
 			state: Object.entries(state).filter(([k]) => !['port', 'listening'].includes(k)).slice(0, 8).map(([name, value]) => ({ name, value: short(value) })),
-			error: t?.error ?? null,
-			startedAt: t?.startedAt ?? null,
+			error: null,
+			startedAt: null,
 		}
 	}
 
@@ -162,7 +225,7 @@ export class ServerControl {
 		for (const h of all) {
 			try {
 				const shortcut = String(h?.shortcut ?? '')
-				if (!shortcut.startsWith('servers.') || this.tracked.has(String(h.uuid))) continue
+				if (!shortcut.startsWith('servers.')) continue
 				if (h.context?.container && h.context.container !== this.container) continue
 				if (!h.state?.get?.('listening')) continue
 				out.push({ instance: h, id: shortcut.slice('servers.'.length) })
@@ -173,8 +236,8 @@ export class ServerControl {
 
 	get view(): ServersView {
 		const instances: ServerInstance[] = [
-			...[...this.tracked.values()].map((t) => this.row(t.instance, t.id, t)),
-			...this.others().map((o) => this.row(o.instance, o.id)),
+			...[...this.tracked.values()].map((t) => this.trackedRow(t)),
+			...this.others().map((o) => this.projectRow(o.instance, o.id)),
 		]
 		const ids: string[] = [...(this.container.servers?.available ?? [])].sort()
 		const origins = this.origins?.()
@@ -200,73 +263,114 @@ export class ServerControl {
 		return { kinds, instances, text: up ? `${up} listening` : 'none listening' }
 	}
 
-	/** Make an instance and start it. Answers at once; the start goes on and a `servers` frame follows. */
+	/** Start a child for this server. Answers at once; the start goes on and a `servers` frame follows. */
 	start(id: string, optionsInput: unknown): { status: number; body: any } {
 		if (!this.container.servers?.has?.(id)) return { status: 404, body: { error: `unknown server: ${id}` } }
 		let options: Record<string, any>
 		try { options = parseServerOptions(optionsInput) } catch (err: any) { return { status: 400, body: { error: String(err?.message ?? err) } } }
+		const command = OWN_COMMAND[id] ?? 'serve'
 		// The host's stdin and stdout are its line to the app. A stdio MCP server would take them.
 		if (id === 'mcp') {
-			if (options.transport === 'stdio') return { status: 400, body: { error: 'The workbench cannot start an MCP server on stdio. Use transport=http.' } }
-			options.transport = 'http'
+			if (options.transport !== undefined && options.transport !== 'http') return { status: 400, body: { error: 'The workbench cannot start an MCP server on stdio. Use transport=http.' } }
+			delete options.transport
 		}
-		const known = Object.keys(this.introspection(id)?.options ?? {})
-		// Local only, unless a host is asked for.
-		if (options.host === undefined && (known.length === 0 || known.includes('host'))) options.host = '127.0.0.1'
-		let instance: any
-		try {
-			instance = this.container.server(id, { ...options, cached: false })
-		} catch (err: any) {
-			return { status: 400, body: { error: String(err?.message ?? err) } }
+		const { port, host = '127.0.0.1', ...rest } = options
+		if (port !== undefined && typeof port !== 'number') return { status: 400, body: { error: 'port must be a number' } }
+		let flags: string[]
+		try { flags = serverOptionFlags(rest, this.container.utils?.stringUtils?.kebabCase) } catch (err: any) { return { status: 400, body: { error: String(err?.message ?? err) } } }
+
+		const t: Tracked = {
+			key: String(this.container.utils?.uuid?.() ?? `${Date.now()}-${Math.random()}`),
+			id, options, port: port ?? null, host: String(host),
+			runId: null, display: null, status: 'starting', error: null, startedAt: Date.now(),
 		}
-		const t: Tracked = { instance, id, options, status: 'starting', error: null, startedAt: Date.now() }
-		const onState = () => this.changed()
-		try { instance.on?.('stateChange', onState); t.off = () => instance.off?.('stateChange', onState) } catch {}
-		this.tracked.set(String(instance.uuid), t)
-		let timer: any
-		const startOptions: Record<string, any> = {}
-		if (typeof options.port === 'number') startOptions.port = options.port
-		if (typeof options.host === 'string') startOptions.host = options.host
-		if (id === 'mcp') startOptions.transport = 'http'
-		// No port asked for: the first free one from the server's default, so
-		// a second instance, or a port something else holds, is not an error.
-		const begin = async () => {
-			if (startOptions.port === undefined) {
-				try {
-					const free = await this.container.feature('networking').findOpenPort(Number(instance.port) || 3000)
-					if (typeof free === 'number' && free > 0) startOptions.port = free
-				} catch {}
-			}
-			return instance.start(startOptions)
-		}
-		Promise.race([
-			begin(),
-			new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer after ${START_TIMEOUT_MS / 1000}s`)), START_TIMEOUT_MS) }),
-		]).then(() => {
-			t.status = 'listening'
-		}).catch((err: any) => {
-			t.status = 'failed'
-			t.error = String(err?.message ?? err)
-		}).finally(() => {
-			clearTimeout(timer)
-			this.changed()
-		})
+		this.tracked.set(t.key, t)
+		void this.begin(t, command, flags).catch((err: any) => this.fail(t, String(err?.message ?? err)))
 		this.changed()
-		return { status: 200, body: { ok: true, instance: this.row(instance, id, t) } }
+		return { status: 200, body: { ok: true, instance: this.trackedRow(t) } }
 	}
 
-	/** Stop an instance. One the workbench started leaves the list. */
+	private async begin(t: Tracked, command: string, flags: string[]) {
+		const networking = this.container.feature('networking')
+		// A port someone holds fails here, not after a child starts and the probe
+		// mistakes the other process for it.
+		if (t.port !== null) {
+			if (!await networking.isPortOpen(t.port)) return this.fail(t, `Port ${t.port} is already in use.`)
+		} else {
+			// No port asked for: the first free one, so a second instance is not an error.
+			t.port = Number(await networking.findOpenPort(command === 'mcp' ? 3001 : 3000))
+		}
+		if (!this.tracked.has(t.key)) return
+		const args = command === 'mcp'
+			? ['--transport', 'http', '--port', String(t.port), '--host', t.host, ...flags]
+			: [t.id, '--port', String(t.port), '--host', t.host, '--no-open', ...flags]
+		const run = this.runs.start(command, args, (v) => this.exited(t, v))
+		t.runId = run.runId
+		t.display = run.display
+		this.changed()
+		await this.probe(t, run.runId)
+	}
+
+	/** Listening once the port is taken while the child still runs. */
+	private async probe(t: Tracked, runId: string) {
+		const networking = this.container.feature('networking')
+		const deadline = Date.now() + START_TIMEOUT_MS
+		while (Date.now() < deadline) {
+			if (t.runId !== runId || t.status !== 'starting') return
+			if (t.port && !await networking.isPortOpen(t.port)) {
+				if (t.status === 'starting') { t.status = 'listening'; this.changed() }
+				return
+			}
+			await new Promise((r) => setTimeout(r, 150))
+		}
+		if (t.status === 'starting') {
+			this.fail(t, `no answer on :${t.port} after ${START_TIMEOUT_MS / 1000}s`)
+			this.runs.stop(runId)
+		}
+	}
+
+	private fail(t: Tracked, error: string) {
+		t.status = 'failed'
+		t.error = error
+		this.changed()
+	}
+
+	private exited(t: Tracked, v: RunView) {
+		const wait = t.exited
+		t.exited = undefined
+		if (v.stopped) {
+			this.tracked.delete(t.key)
+			this.changed()
+		} else if (t.status !== 'failed') {
+			this.fail(t, this.runs.tail(v.runId) || v.statusText)
+		}
+		wait?.()
+	}
+
+	/** Stop an instance. One the workbench started leaves the list once its child is gone. */
 	async stop(key: string): Promise<{ status: number; body: any }> {
 		const t = this.tracked.get(key)
-		const other = t ? undefined : this.others().find((o) => String(o.instance.uuid) === key)
-		const instance = t?.instance ?? other?.instance
-		if (!instance) return { status: 404, body: { error: 'no such server instance' } }
+		if (t) {
+			const running = t.runId ? this.runs.get(t.runId)?.status === 'running' : false
+			if (!running) {
+				this.tracked.delete(key)
+				this.changed()
+				return { status: 200, body: { ok: true } }
+			}
+			const gone = new Promise<void>((resolve) => { t.exited = resolve })
+			this.runs.stop(t.runId!)
+			await Promise.race([gone, new Promise((r) => setTimeout(r, STOP_WAIT_MS))])
+			this.tracked.delete(key)
+			this.changed()
+			return { status: 200, body: { ok: true } }
+		}
+		const other = this.others().find((o) => String(o.instance.uuid) === key)
+		if (!other) return { status: 404, body: { error: 'no such server instance' } }
 		try {
-			if (!t || t.status !== 'failed') await instance.stop()
+			await other.instance.stop()
 		} catch (err: any) {
 			return { status: 500, body: { error: String(err?.message ?? err) } }
 		} finally {
-			if (t) { try { t.off?.() } catch {}; this.tracked.delete(key) }
 			this.changed()
 		}
 		return { status: 200, body: { ok: true } }
@@ -277,9 +381,6 @@ export class ServerControl {
 		clearTimeout(this.notifyTimer)
 		const all = [...this.tracked.values()]
 		this.tracked.clear()
-		await Promise.all(all.map(async (t) => {
-			try { t.off?.() } catch {}
-			try { await Promise.race([t.instance.stop(), new Promise((r) => setTimeout(r, 3000))]) } catch {}
-		}))
+		for (const t of all) if (t.runId) this.runs.stop(t.runId)
 	}
 }

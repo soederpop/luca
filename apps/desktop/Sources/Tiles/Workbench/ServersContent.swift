@@ -57,6 +57,7 @@ final class ServersContent: WorkbenchContent {
         case "lucaServers.options": startFocusedWithOptions()
         case "lucaServers.open": openFocused()
         case "lucaServers.inspect": inspectFocused()
+        case "lucaServers.log": logFocused()
         case "lucaServers.reload": reload()
         case "lucaServers.restart": restartHost()
         default: return false
@@ -155,6 +156,17 @@ final class ServersContent: WorkbenchContent {
         case .kind(let kind): inspect(kind.id)
         case nil: Shell.shared.flash("No server in focus")
         }
+    }
+
+    /// `l`: the output of the `luca serve` child behind this instance.
+    func logFocused() {
+        guard case .instance(let instance) = focused else { Shell.shared.flash("No running server in focus"); return }
+        openLog(instance)
+    }
+
+    func openLog(_ instance: WorkbenchServers.Instance) {
+        guard let runId = instance.runId else { Shell.shared.flash("The project started this one; it has no log here"); return }
+        Shell.shared.open(RunContent.address(project: projectId, runId: runId))
     }
 
     func inspectFocused() {
@@ -275,7 +287,8 @@ struct ServersView: View {
             ForEach(Array(view.instances.enumerated()), id: \.element.key) { index, instance in
                 ServerInstanceCard(instance: instance, focused: model.cursor == index,
                                    onStop: { model.stop(instance) },
-                                   onOpen: { model.select(.instance(instance)); model.openFocused() })
+                                   onOpen: { model.select(.instance(instance)); model.openFocused() },
+                                   onLog: { model.openLog(instance) })
                     .id(index)
                     .onTapGesture { model.select(.instance(instance)) }
             }
@@ -325,6 +338,7 @@ private struct ServerInstanceCard: View {
     let focused: Bool
     let onStop: () -> Void
     let onOpen: () -> Void
+    let onLog: () -> Void
 
     private var p: KitPalette { Theme.palette }
 
@@ -356,6 +370,10 @@ private struct ServerInstanceCard: View {
                     if instance.url?.hasPrefix("http") == true {
                         ServerButton(title: "Open", symbol: "globe", color: p.info.color, action: onOpen)
                             .modifier(FocusedKey(action: "lucaServers.open", on: focused))
+                    }
+                    if instance.runId != nil {
+                        ServerButton(title: "Log", symbol: "text.alignleft", color: p.textMuted.color, action: onLog)
+                            .modifier(FocusedKey(action: "lucaServers.log", on: focused))
                     }
                     ServerButton(title: instance.status == "failed" ? "Clear" : "Stop",
                                  symbol: instance.status == "failed" ? "xmark" : "stop.fill", color: p.bad.color, action: onStop)

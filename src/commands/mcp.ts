@@ -18,6 +18,7 @@ function bridgeSchema(params: Record<string, any>) {
 export const argsSchema = CommandOptionsSchema.extend({
 	transport: z.enum(['stdio', 'http']).default('stdio').describe('Transport type (stdio or http)'),
 	port: z.number().default(3001).describe('Port for HTTP transport'),
+	host: z.string().optional().describe('Address the HTTP transport binds, e.g. 127.0.0.1 for this machine only (default: every interface)'),
 	name: z.string().optional().describe('Server name reported to MCP clients'),
 	version: z.string().optional().describe('Server version reported to MCP clients'),
 	mcpCompat: z.enum(['standard', 'codex']).optional()
@@ -206,6 +207,7 @@ export default async function mcp(options: z.infer<typeof argsSchema>, context: 
 	await mcpServer.start({
 		transport: options.transport,
 		port: options.port,
+		...(options.host ? { host: options.host } : {}),
 		mcpCompat: options.mcpCompat,
 		stdioCompat: options.stdioCompat,
 	})
