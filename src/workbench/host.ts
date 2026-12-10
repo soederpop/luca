@@ -63,6 +63,8 @@ const MAX_KEYS = 100
 const MAX_ARRAY = 200
 const MAX_STRING = 20_000
 const MAX_BODY = 1_000_000
+/** A chat send with attachments: base64 grows bytes by a third. */
+const MAX_SEND_BODY = 700_000_000
 /** A method call from the inspector gives up after this long. The call itself keeps running. */
 const CALL_TIMEOUT_MS = 30_000
 
@@ -774,7 +776,10 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 
 		if (method === 'POST' && seg[0] === 'chat' && seg.length === 2 && ['open', 'send', 'stop'].includes(seg[1]!)) {
 			let body: any
-			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
+			// A send may carry attachments (base64 files, movies included).
+			try { body = JSON.parse(await readBody(req, seg[1] === 'send' ? MAX_SEND_BODY : MAX_BODY) || '{}') } catch (err: any) {
+				return sendJson(res, err?.message === 'body too large' ? 413 : 400, { error: err?.message === 'body too large' ? 'the attachments are too large (500 MB at most per message)' : 'invalid JSON body' })
+			}
 			const assistant = typeof body?.assistant === 'string' ? body.assistant : ''
 			const conversationId = typeof body?.conversationId === 'string' ? body.conversationId : ''
 			if (!assistant) return sendJson(res, 400, { error: 'assistant is required' })
@@ -792,7 +797,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 			}
 			if (!conversationId || conversationId === 'new') return sendJson(res, 400, { error: 'conversationId is required (from POST /chat/open)' })
 			if (seg[1] === 'send') {
-				const answer = await chats.send(assistant, conversationId, typeof body?.text === 'string' ? body.text : '')
+				const answer = await chats.send(assistant, conversationId, typeof body?.text === 'string' ? body.text : '', body?.attachments)
 				return sendJson(res, answer.status, answer.body)
 			}
 			// A manual's step runs in the architect, not in the chat's own assistant: stop that too.

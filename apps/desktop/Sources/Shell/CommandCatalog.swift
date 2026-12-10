@@ -171,6 +171,7 @@ enum CommandCatalog {
             CommandVerb(name: "model", args: "[provider] <name>", summary: "this chat's model"),
             CommandVerb(name: "effort", args: "<level | default>", summary: "reasoning effort"),
             CommandVerb(name: "box", args: "<lines | auto>", summary: "height of the message box, in every chat", choices: ["auto"]),
+            CommandVerb(name: "attach", args: "[path | clear]", summary: "attach a file to the next message; no path opens the picker", choices: ["clear"]),
             CommandVerb(name: "voice", aliases: ["talk"], args: "[on | off]", summary: "talk to this chat and hear the reply", choices: ["on", "off"]),
             CommandVerb(name: "computer-use", aliases: ["computer"], args: "[on | off]", summary: "let this chat control this Mac through cua-driver", choices: ["on", "off"]),
         ],

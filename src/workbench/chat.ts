@@ -19,6 +19,7 @@
  */
 
 import { stripCanvasNote } from './canvas.js'
+import { attachmentContent, readAttachmentInputs, saveAttachments, splitAttachments, type ChatAttachment } from './chat-attachments.js'
 import { ChatExtensions, parseExtensions, summary, PROMPT_KEY, type ChatExtension, type ChatTarget, type ToolBundle } from './extensions.js'
 import { askUserCardFromHistory, ASK_USER_PROMPT, type Card, type ChatCards } from './cards.js'
 import { COMPUTER_PROMPT_KEY, computerUsePrompt, type ComputerUse, type ComputerLink, type ChatComputerUseView } from './computer-use.js'
@@ -83,6 +84,8 @@ export type ChatMessageView = {
 	text: string
 	tools: ChatToolView[]
 	aborted?: boolean
+	/** Files the person attached to this message (user messages only). */
+	attachments?: ChatAttachment[]
 }
 
 export type ConversationView = {
@@ -185,7 +188,8 @@ export function messagesView(messages: any[]): ChatMessageView[] {
 		if (!m || m.role === 'system' || m.role === 'developer') continue
 		if (m.role === 'user') {
 			// The host's canvas note rides before the user's words for the model only.
-			out.push({ id: `m${n++}`, role: 'user', text: stripCanvasNote(contentText(m.content)), tools: [] })
+			const { text, attachments } = splitAttachments(stripCanvasNote(contentText(m.content)))
+			out.push({ id: `m${n++}`, role: 'user', text, tools: [], ...(attachments.length ? { attachments } : {}) })
 			continue
 		}
 		if (m.role === 'assistant') {
@@ -382,7 +386,7 @@ export function sameAbout(a: ChatAbout | undefined, b: ChatAbout | undefined): b
 		&& (a?.helper?.id ?? null) === (b?.helper?.id ?? null)
 }
 
-type Turn = { turnId: string; text: string; reasoning: string; tools: ChatToolView[]; startedAt: number; user: string }
+type Turn = { turnId: string; text: string; reasoning: string; tools: ChatToolView[]; startedAt: number; user: string; attachments?: ChatAttachment[] }
 
 /** Two host tool bundles as one, or null when there is nothing. The later one's names win. */
 export function mergeBundles(...bundles: Array<ToolBundle | null>): ToolBundle | null {
@@ -1144,28 +1148,32 @@ export class ChatSessions {
 			messages,
 			cards: s.cards.cards.filter((c) => !c.inline),
 			busy: !!s.turn,
-			live: s.turn ? { turnId: s.turn.turnId, user: s.turn.user, text: s.turn.text, reasoning: s.turn.reasoning, tools: s.turn.tools.map((t) => this.publicTool(t)) } : null,
+			live: s.turn ? { turnId: s.turn.turnId, user: s.turn.user, attachments: s.turn.attachments, text: s.turn.text, reasoning: s.turn.reasoning, tools: s.turn.tools.map((t) => this.publicTool(t)) } : null,
 		}
 	}
 
 	/** Start a reply. It streams as frames; the answer only says it started. */
-	async send(name: string, conversationId: string, text: string): Promise<{ status: number; body: any }> {
-		if (!text.trim()) return { status: 400, body: { error: 'text is required' } }
+	async send(name: string, conversationId: string, text: string, rawAttachments?: unknown): Promise<{ status: number; body: any }> {
+		let inputs
+		try { inputs = readAttachmentInputs(rawAttachments) } catch (err: any) { return { status: 400, body: { error: err.message } } }
+		if (!text.trim() && !inputs.length) return { status: 400, body: { error: 'text is required' } }
 		const opened = await this.open(name, conversationId)
 		if (opened.status !== 200 || opened.body.ok === false) return opened
 		const s = this.sessions.get(this.key(name, conversationId))!
 		if (s.turn) return { status: 409, body: { error: 'A reply is still coming. Stop it first.' } }
-		return this.runTurn(s, text, () => s.instance.ask(text))
+		const saved = inputs.length ? await saveAttachments(this.container, s.conversationId, inputs) : []
+		const content = attachmentContent(text, saved, inputs)
+		return this.runTurn(s, text, () => s.instance.ask(content), saved)
 	}
 
 	/**
 	 * Start a turn: `chat-start` (`text` = the user's message, empty when it
 	 * is already in the history), then frames, then `chat-done` or `chat-error`.
 	 */
-	private runTurn(s: Session, user: string, ask: () => Promise<unknown>): { status: number; body: any; done: Promise<void> } {
+	private runTurn(s: Session, user: string, ask: () => Promise<unknown>, attachments: ChatAttachment[] = []): { status: number; body: any; done: Promise<void> } {
 		const turnId = String(this.container.utils.uuid()).slice(0, 8)
-		s.turn = { turnId, text: '', reasoning: '', tools: [], startedAt: Date.now(), user }
-		this.frame(s, 'chat-start', { text: user })
+		s.turn = { turnId, text: '', reasoning: '', tools: [], startedAt: Date.now(), user, ...(attachments.length ? { attachments } : {}) }
+		this.frame(s, 'chat-start', { text: user, ...(attachments.length ? { attachments } : {}) })
 		const turn = s.turn
 		// Settles when the turn ends, however it ends. It never rejects.
 		const done = (async () => {

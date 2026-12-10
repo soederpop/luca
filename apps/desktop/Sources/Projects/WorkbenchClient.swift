@@ -160,6 +160,8 @@ struct WorkbenchEvent: Decodable, Equatable {
     var conversationId: String? = nil
     var turnId: String? = nil
     var tool: WorkbenchChatTool? = nil
+    /// `chat-start`: the files the person attached.
+    var attachments: [WorkbenchChatAttachment]? = nil
     var aborted: Bool? = nil
     var error: String? = nil
     var ms: Double? = nil

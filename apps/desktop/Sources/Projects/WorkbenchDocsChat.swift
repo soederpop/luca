@@ -296,6 +296,22 @@ struct WorkbenchChatMessage: Decodable, Equatable, Identifiable {
     /// What the model thought on the way, as streamed. The host never saves
     /// it, so only turns this tile saw have it.
     var reasoning: String? = nil
+    /// Files the person attached (user messages only).
+    var attachments: [WorkbenchChatAttachment]? = nil
+}
+
+/// A file attached to a chat message, as the host saved it. `path` is from
+/// the project folder (`.luca/attachments/<conversationId>/…`).
+struct WorkbenchChatAttachment: Codable, Equatable, Hashable {
+    let name: String
+    let mime: String
+    let path: String
+    var sizeText: String? = nil
+    /// The model saw it as a picture, not only as a path.
+    var inline: Bool? = nil
+
+    var isImage: Bool { mime.hasPrefix("image/") }
+    var isVideo: Bool { mime.hasPrefix("video/") }
 }
 
 /// A conversation's own provider, model and effort (`settings`), and where
@@ -351,6 +367,7 @@ struct WorkbenchChatView: Decodable, Equatable {
         let text: String
         let tools: [WorkbenchChatTool]
         var reasoning: String? = nil
+        var attachments: [WorkbenchChatAttachment]? = nil
     }
     let ok: Bool?
     let error: String?
@@ -579,8 +596,14 @@ extension WorkbenchClient {
         return try await post("/chat/extensions", Body(assistant: assistant, conversationId: conversationId, extensions: extensions))
     }
 
-    func sendChat(assistant: String, conversationId: String, text: String) async throws -> WorkbenchChatSent {
-        try await post("/chat/send", ["assistant": assistant, "conversationId": conversationId, "text": text])
+    func sendChat(assistant: String, conversationId: String, text: String, attachments: [ChatAttachmentDraft] = []) async throws -> WorkbenchChatSent {
+        guard !attachments.isEmpty else {
+            return try await post("/chat/send", ["assistant": assistant, "conversationId": conversationId, "text": text])
+        }
+        struct File: Encodable { let name: String; let mime: String; let data: String }
+        struct Body: Encodable { let assistant: String; let conversationId: String; let text: String; let attachments: [File] }
+        let files = attachments.map { File(name: $0.name, mime: $0.mime, data: $0.data.base64EncodedString()) }
+        return try await post("/chat/send", Body(assistant: assistant, conversationId: conversationId, text: text, attachments: files))
     }
 
     /// Answer a card: its `action` and `values`, one line of `text` (an

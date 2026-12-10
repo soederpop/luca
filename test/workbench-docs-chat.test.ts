@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fieldKind, valueKind, docTitle, docPreview, digestOf, docSlug, docFileName, newDocText } from '../src/workbench/docs'
+import { splitAttachments, attachmentsNote, readAttachmentInputs, safeName, attachmentContent } from '../src/workbench/chat-attachments'
 import { messagesView, argsText, toolView, transcriptMarkdown, resultFailed, resultText, resultSize, shortTime } from '../src/workbench/chat'
 
 const LUCA_ROOT = join(import.meta.dir, '..')
@@ -242,6 +243,28 @@ describe('pure parts', () => {
 		// No title in the frontmatter: one is added. No frontmatter: one is made.
 		expect(newDocText('---\nstatus: draft\n---\n\nBody\n', 'A: b', 'a-b')).toBe('---\ntitle: "A: b"\nstatus: draft\n---\n\nBody\n')
 		expect(newDocText('Just a body\n', 'Plan', 'plan')).toBe('---\ntitle: Plan\n---\n\nJust a body\n')
+	})
+
+	it('attachments: the note reads back as files, names are made safe, pictures go inline', () => {
+		const saved = [
+			{ name: 'shot.png', mime: 'image/png', path: '.luca/attachments/c1/x-shot.png', size: 4, sizeText: '4 B', inline: true },
+			{ name: 'clip.mov', mime: 'video/quicktime', path: '.luca/attachments/c1/x-clip.mov', size: 9, sizeText: '9 B', inline: false },
+		]
+		const text = `look at these\n\n${attachmentsNote(saved)}[image]`
+		const back = splitAttachments(text)
+		expect(back.text).toBe('look at these')
+		expect(back.attachments.map((a) => [a.name, a.mime, a.path, a.inline])).toEqual([
+			['shot.png', 'image/png', '.luca/attachments/c1/x-shot.png', true],
+			['clip.mov', 'video/quicktime', '.luca/attachments/c1/x-clip.mov', false],
+		])
+		expect(splitAttachments('plain words')).toEqual({ text: 'plain words', attachments: [] })
+		expect(safeName('../../etc/passwd')).toBe('passwd')
+		expect(safeName('.env')).toBe('env')
+		expect(() => readAttachmentInputs([{ name: 'a' }])).toThrow('no data')
+		const content = attachmentContent('hi', saved, [{ name: 'shot.png', data: 'AAAA' }, { name: 'clip.mov', data: 'BBBB' }]) as any[]
+		expect(content.map((p) => p.type)).toEqual(['text', 'image_url'])
+		expect(content[1].image_url.url).toBe('data:image/png;base64,AAAA')
+		expect(attachmentContent('hi', [], [])).toBe('hi')
 	})
 
 	it('tool text helpers', () => {
@@ -484,6 +507,33 @@ describe('assistants and chat', () => {
 		}
 		// History stayed in the test's cache folder.
 		expect(readdirSync(join(cacheHome, 'luca')).some((n) => n.startsWith('disk-cache-'))).toBe(true)
+	}, 60000)
+
+	it('a send with attachments saves the files, shows pictures to the model and reads back as attachments', async () => {
+		const open = await (await api.post('/chat/open', { assistant: 'helper' })).json()
+		const id = open.conversationId
+		const png = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')
+		const mov = Buffer.from('not really a movie').toString('base64')
+		const sock = await frames(wb)
+		const sent = await (await api.post('/chat/send', { assistant: 'helper', conversationId: id, text: '', attachments: [
+			{ name: 'shot.png', mime: 'image/png', data: png },
+			{ name: 'clip.mov', data: mov },
+		] })).json()
+		expect(sent.ok).toBe(true)
+		expect(await until(() => sock.got.some((f) => f.type === 'chat-done' && f.conversationId === id))).toBe(true)
+		sock.close()
+		const mine = sock.got.filter((f) => f.conversationId === id)
+		expect(mine[0].attachments.map((a: any) => [a.name, a.mime, a.inline])).toEqual([['shot.png', 'image/png', true], ['clip.mov', 'video/quicktime', false]])
+		// The stand-in model echoes what it got: the picture came as an image part.
+		expect(mine.find((f) => f.type === 'chat-done').text).toContain('image_url')
+		const files = readdirSync(join(proj, '.luca', 'attachments', id))
+		expect(files.some((f) => f.endsWith('-clip.mov'))).toBe(true)
+		expect(readFileSync(join(proj, '.luca', 'attachments', id, files.find((f) => f.endsWith('-clip.mov'))!), 'utf8')).toBe('not really a movie')
+		expect(readFileSync(join(proj, '.luca', 'attachments', '.gitignore'), 'utf8')).toBe('*\n')
+
+		const again = await (await api.post('/chat/open', { assistant: 'helper', conversationId: id })).json()
+		expect(again.messages[0].text).toBe('')
+		expect(again.messages[0].attachments.map((a: any) => a.name)).toEqual(['shot.png', 'clip.mov'])
 	}, 60000)
 
 	it('chat routes check their input', async () => {

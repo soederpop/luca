@@ -362,7 +362,7 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `POST /assistant/<name>/copy` | copy a plugin's or the home folder's assistant into `<project>/assistants/<name>` (without `.history`, `node_modules`, the desktop's stamp), where it wins the name. 400 for the project's own, 409 when the folder exists |
 | `POST /assistant/<name>/rollback` | `{path}`: the newest `.history/` backup of the file back in place |
 | `POST /chat/open` | `{assistant, conversationId?, target?, about?}` (empty or `new` makes `desk-<date>-<6>`). `about: {assistant}` opens the chat about an assistant (below); `about: {helper: {registry, id}}` about a helper (the inspector's brief, `src/workbench/helper-brief.ts`: origin, docs, source up to 24 000 characters, how to work; 404 for a helper the registry lacks). Either is kept with the conversation. Answers `{ok, assistant, conversationId, thread, title, modelText, tools, messages, busy, live}`; `messages` are `{id, role user/assistant, text, tools}` (one assistant message per turn, tool results matched by call id); `live` is the reply in flight |
-| `POST /chat/send` | `{assistant, conversationId, text}` starts a reply and answers `{ok, turnId}` at once; 409 while a reply runs |
+| `POST /chat/send` | `{assistant, conversationId, text, attachments?}` starts a reply and answers `{ok, turnId}` at once; 409 while a reply runs. `attachments` are `{name, mime?, data}` (base64, 20 at most, 700 MB body); text may be empty with files. See Attachments |
 | `GET /chat/extensions?assistant=&conversationId=` | `{features, extensions}`: container features that have tools (`name`, `description`, `builtIn` all/some, `tools` with `builtIn`, `options` that are one plain value), and the conversation's list (`src/workbench/extensions.ts`) |
 | `POST /chat/extensions` | `{assistant, conversationId, extensions}`: replace the list. Each entry (`feature`, `only?`, `options?`, `folder?`, `source?`) must build. Answers `{ok, extensions}` or `{ok: false, error}`; a `chat-extensions` frame follows. Kept per thread in the history diskCache |
 | `POST /chat/stop` | `{assistant, conversationId}`: aborts the reply (`chat-done` with `aborted: true`). `{ok, stopped}`. A question that waits is skipped first |
@@ -676,8 +676,25 @@ path outside the receiving project (or the plugins folder, for a link).
     and buttons are the mouse's way.
   - Checked on screen in a quiet run for `a`, `:answer` and `:skip`. A
     click in the card and a pinned card were not: nothing pins one yet.
+- **Attachments** (`src/workbench/chat-attachments.ts`,
+  `WorkbenchChatAttachments.swift`; tests in `workbench-docs-chat.test.ts`,
+  `ChatAttachmentsTests.swift`): `Cmd-V` with pictures or copied files on
+  the pasteboard (several at once), a drop on the chat, `A` or the
+  paperclip (the file picker), `:attach [path | clear]`. Text with a
+  picture (a spreadsheet's cells) pastes as text. Files wait in a tray
+  over the box and go with the next message (`:say` too); a failed send
+  puts them back. The host saves each in
+  `<project>/.luca/attachments/<conversationId>/` (a `.gitignore` of `*`
+  there) and adds an `<attachments>` note with the paths after the
+  person's words, so the assistant reads any file with its own tools. PNG,
+  JPEG, GIF and WebP up to 8 MB also go to the model as image parts; the
+  app makes HEIC and TIFF PNG first. Movies, PDFs and the rest are path
+  only. `messagesView` turns the note back into `attachments`; a sent
+  picture shows as a thumbnail (read from disk, local projects only), a
+  click opens the file in its app. One file is 300 MB at most. While a
+  reply runs, files wait (they are not queued).
 - Not there yet (the host has no such thing): access mode, project mode,
-  presets, skills, handoff, the send queue, attachments, save to docs.
+  presets, skills, handoff, save to docs.
 - The host keeps one assistant instance per open conversation
   (`manager.create(name, {cached: false, historyMode: 'session'})` +
   `resumeThread(<prefix><conversationId>)`), saves after each reply as

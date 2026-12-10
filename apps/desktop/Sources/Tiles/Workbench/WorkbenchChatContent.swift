@@ -14,6 +14,7 @@ struct WorkbenchChatTranscript: Equatable {
         var text = ""
         var reasoning = ""
         var tools: [WorkbenchChatTool] = []
+        var attachments: [WorkbenchChatAttachment] = []
     }
 
     private(set) var messages: [WorkbenchChatMessage] = []
@@ -28,16 +29,16 @@ struct WorkbenchChatTranscript: Equatable {
     mutating func load(_ view: WorkbenchChatView) {
         messages = view.messages ?? []
         if let l = view.live {
-            live = Live(turnId: l.turnId, user: l.user, text: l.text, reasoning: l.reasoning ?? "", tools: l.tools)
+            live = Live(turnId: l.turnId, user: l.user, text: l.text, reasoning: l.reasoning ?? "", tools: l.tools, attachments: l.attachments ?? [])
         } else {
             live = nil
         }
     }
 
     /// This tile sent a message: show it at once.
-    mutating func begin(user: String) {
+    mutating func begin(user: String, attachments: [WorkbenchChatAttachment] = []) {
         error = nil
-        live = Live(turnId: nil, user: user)
+        live = Live(turnId: nil, user: user, attachments: attachments)
     }
 
     /// The send failed before a turn started.
@@ -51,9 +52,11 @@ struct WorkbenchChatTranscript: Equatable {
         switch frame.type {
         case "chat-start":
             if live == nil || live?.turnId != nil && live?.turnId != frame.turnId {
-                live = Live(turnId: frame.turnId, user: frame.text ?? "")
+                live = Live(turnId: frame.turnId, user: frame.text ?? "", attachments: frame.attachments ?? [])
             } else {
                 live?.turnId = frame.turnId
+                // The host's copies have their paths in the project.
+                if let saved = frame.attachments { live?.attachments = saved }
             }
             error = nil
         case "chat-delta":
@@ -74,8 +77,9 @@ struct WorkbenchChatTranscript: Equatable {
             if let i = live?.tools.firstIndex(where: { $0.id == tool.id }) { live?.tools[i] = tool } else { live?.tools.append(tool) }
         case "chat-done", "chat-error":
             let turn = live ?? Live(turnId: frame.turnId, user: "")
-            if !turn.user.isEmpty {
-                messages.append(WorkbenchChatMessage(id: nextId(), role: "user", text: turn.user, tools: []))
+            if !turn.user.isEmpty || !turn.attachments.isEmpty {
+                messages.append(WorkbenchChatMessage(id: nextId(), role: "user", text: turn.user, tools: [],
+                                                     attachments: turn.attachments.isEmpty ? nil : turn.attachments))
             }
             let text = frame.type == "chat-done" ? (frame.text ?? turn.text) : turn.text
             if !text.isEmpty || !turn.tools.isEmpty || !turn.reasoning.isEmpty || frame.aborted == true {
@@ -131,6 +135,9 @@ final class WorkbenchChatContent: WorkbenchContent {
     /// Messages sent while a reply was still coming. The next one goes out
     /// when the reply ends; "send now" stops the reply so it goes out at once.
     @Published private(set) var queued: [String] = []
+    /// Files waiting in the message box for the next message: pasted,
+    /// dropped or picked (`A`). The host saves them in the project.
+    @Published private(set) var pendingAttachments: [ChatAttachmentDraft] = []
     /// The tools added to this conversation only, as the host last said.
     @Published private(set) var extensions: [WorkbenchChatExtension] = []
     /// Set on a tech support chat: the chat it changes.
@@ -337,8 +344,17 @@ final class WorkbenchChatContent: WorkbenchContent {
 
     func submit() {
         let text = draft
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        if magicCommand(text) { draft = ""; return }
+        let files = pendingAttachments
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return }
+        if files.isEmpty, magicCommand(text) { draft = ""; return }
+        if transcript.busy, !files.isEmpty {
+            Shell.shared.flash("A reply is still coming. The files wait in the box; Ctrl-c stops the reply")
+            return
+        }
+        if !files.isEmpty {
+            if send(text, attachments: files) { draft = "" }
+            return
+        }
         if transcript.busy {
             queued.append(text)
             draft = ""
@@ -383,25 +399,87 @@ final class WorkbenchChatContent: WorkbenchContent {
     }
 
     @discardableResult
-    func send(_ text: String) -> Bool {
-        if magicCommand(text) { return true }
+    func send(_ text: String, attachments files: [ChatAttachmentDraft] = []) -> Bool {
+        if files.isEmpty, magicCommand(text) { return true }
         guard let host else { Shell.shared.flash("The workbench host is not running"); return false }
         guard opened != nil, conversationId != "new" else { Shell.shared.flash("Still opening the chat"); return false }
         guard !transcript.busy else { Shell.shared.flash("A reply is still coming. Ctrl-c stops it"); return false }
-        transcript.begin(user: text)
-        if transcript.messages.isEmpty { title = "\(WorkbenchChat.shownName(assistant)) · \(text.split(separator: "\n").first.map(String.init) ?? text)" }
+        // Shown at once by name; the host's copies replace them on chat-start.
+        transcript.begin(user: text, attachments: files.map { WorkbenchChatAttachment(name: $0.name, mime: $0.mime, path: "", sizeText: $0.sizeText) })
+        if !files.isEmpty { pendingAttachments.removeAll { d in files.contains(d) } }
+        if transcript.messages.isEmpty {
+            let first = text.split(separator: "\n").first.map(String.init) ?? text
+            title = "\(WorkbenchChat.shownName(assistant)) · \(first.isEmpty ? (files.first?.name ?? "") : first)"
+        }
         refreshLabel()
         let id = conversationId
         Task { [weak self] in
+            var failed: String?
             do {
-                let answer = try await host.sendChat(assistant: self?.assistant ?? "", conversationId: id, text: text)
-                if answer.ok != true { self?.transcript.abandon(answer.error ?? "The send failed") }
+                let answer = try await host.sendChat(assistant: self?.assistant ?? "", conversationId: id, text: text, attachments: files)
+                if answer.ok != true { failed = answer.error ?? "The send failed" }
             } catch {
-                self?.transcript.abandon(ErrorText.message(error))
+                failed = ErrorText.message(error)
+            }
+            if let failed {
+                self?.transcript.abandon(failed)
+                // The files go back in the box, so a failed send loses nothing.
+                if !files.isEmpty { self?.pendingAttachments.insert(contentsOf: files, at: 0) }
             }
             self?.refreshLabel()
         }
         return true
+    }
+
+    // MARK: Attachments
+
+    /// `focus` gives the message box the keyboard (picker, drop); a paste
+    /// is there already and `:attach` keeps the mode it ran in.
+    func attach(_ files: [ChatAttachmentDraft], focus: Bool = true) {
+        guard !files.isEmpty else { return }
+        let room = max(0, Self.maxAttachments - pendingAttachments.count)
+        pendingAttachments.append(contentsOf: files.prefix(room))
+        if files.count > room { Shell.shared.flash("\(Self.maxAttachments) files at most per message") }
+        else { Shell.shared.flash(files.count == 1 ? "Attached \(files[0].name)" : "Attached \(files.count) files") }
+        if focus { inputTick += 1 }
+    }
+
+    func detach(_ id: UUID) { pendingAttachments.removeAll { $0.id == id } }
+
+    static let maxAttachments = 20
+
+    /// `Cmd-V` with files or pictures on the pasteboard attaches them; text pastes as text.
+    override func paste(_ pasteboard: NSPasteboard) -> Bool {
+        guard let files = ChatAttachments.read(pasteboard) else { return false }
+        attach(files, focus: false)
+        return true
+    }
+
+    func pickAttachments() {
+        ChatAttachments.pick { [weak self] in self?.attach($0) }
+    }
+
+    /// Where a saved attachment is on this Mac; nil for a project on another machine.
+    func attachmentURL(_ attachment: WorkbenchChatAttachment) -> URL? {
+        guard !attachment.path.isEmpty, let folder = ProjectHub.shared.localFolder(projectId) else { return nil }
+        return URL(fileURLWithPath: folder).appendingPathComponent(attachment.path)
+    }
+
+    /// Open a sent attachment in its own app (Preview, QuickTime).
+    func openAttachment(_ attachment: WorkbenchChatAttachment) {
+        guard let url = attachmentURL(attachment), FileManager.default.fileExists(atPath: url.path) else {
+            return Shell.shared.flash(attachment.path.isEmpty ? "Still sending \(attachment.name)" : "\(attachment.path) is on the project's machine")
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// `:attach <path>`: a path from the project folder, absolute, or with `~`.
+    private func attachPath(_ typed: String) {
+        let path = (typed as NSString).expandingTildeInPath
+        let url = path.hasPrefix("/") ? URL(fileURLWithPath: path)
+            : URL(fileURLWithPath: ProjectHub.shared.localFolder(projectId) ?? FileManager.default.currentDirectoryPath).appendingPathComponent(path)
+        guard FileManager.default.fileExists(atPath: url.path) else { return Shell.shared.flash("No file at \(url.path)") }
+        if let file = ChatAttachments.load(url) { attach([file], focus: false) }
     }
 
     func stopReply() {
@@ -427,6 +505,7 @@ final class WorkbenchChatContent: WorkbenchContent {
         case "lucaChat.details": toggleDetails()
         case "lucaChat.copyMessage": copyMessage()
         case "lucaChat.toolHistory": showToolHistory.toggle()
+        case "lucaChat.attach": pickAttachments()
         case "lucaChat.answer": answerFromPalette()
         case "lucaChat.voice": toggleVoice()
         case "lucaChat.voiceInterrupt":
@@ -466,9 +545,17 @@ final class WorkbenchChatContent: WorkbenchContent {
     override func runCommand(_ verb: String, _ rest: String) -> Bool {
         switch verb {
         case "say":
-            guard !rest.isEmpty else { Shell.shared.flash("Usage: say <message>"); return true }
-            send(rest)
+            guard !rest.isEmpty || !pendingAttachments.isEmpty else { Shell.shared.flash("Usage: say <message>"); return true }
+            send(rest, attachments: pendingAttachments)
         case "stop": stopReply()
+        case "attach":
+            switch rest {
+            case "": pickAttachments()
+            case "clear":
+                pendingAttachments = []
+                Shell.shared.flash("No files attached")
+            default: attachPath(rest)
+            }
         case "answer": rest.isEmpty ? answerFromPalette() : answerCard(text: rest)
         case "skip": skipCard()
         case "rename":
@@ -535,6 +622,8 @@ struct LucaChatView: View {
     @State private var fieldHeight: CGFloat = 0
     @State private var boxDragStart: CGFloat?
     @State private var overBoxHandle = false
+    /// Files are being dragged over the chat.
+    @State private var dropping = false
 
     private var p: KitPalette { Theme.palette }
     private var messageTextSize: CGFloat { KitTokens.TypeScale.md * zoom.level(.chats) }
@@ -543,7 +632,7 @@ struct LucaChatView: View {
 
     /// The newest user message: the one in flight, else the last saved one.
     private var anchorId: String? {
-        if let live = model.transcript.live, !live.user.isEmpty { return Self.liveUserId }
+        if let live = model.transcript.live, !live.user.isEmpty || !live.attachments.isEmpty { return Self.liveUserId }
         return model.transcript.messages.last { $0.role == "user" }?.id
     }
 
@@ -599,14 +688,16 @@ struct LucaChatView: View {
                                        streaming: false, aborted: message.aborted == true,
                                        showThinking: model.showThinking || model.expanded.contains(message.id),
                                        showToolOutput: (model.showToolOutput && !simple) || model.expanded.contains(message.id),
-                                       selected: model.cursor == message.id, onCard: model.reply)
+                                       selected: model.cursor == message.id, attachments: message.attachments ?? [],
+                                       attachmentURL: model.attachmentURL, onAttachment: model.openAttachment, onCard: model.reply)
                                 .modifier(trackAnchor(message.id))
                                 .id(message.id)
                         }
                         if let live = model.transcript.live {
-                            if !live.user.isEmpty {
+                            if !live.user.isEmpty || !live.attachments.isEmpty {
                                 ChatBubble(role: "user", who: "You", text: live.user, reasoning: "", tools: [], streaming: false, aborted: false,
-                                           showThinking: false, showToolOutput: false, selected: false)
+                                           showThinking: false, showToolOutput: false, selected: false, attachments: live.attachments,
+                                           attachmentURL: model.attachmentURL, onAttachment: model.openAttachment)
                                     .modifier(trackAnchor(Self.liveUserId))
                                     .id(Self.liveUserId)
                             }
@@ -697,6 +788,21 @@ struct LucaChatView: View {
         }
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tileHeight = $0 }
+        // Files or pictures dropped anywhere on the chat wait in the message box.
+        .onDrop(of: [.fileURL, .image], isTargeted: $dropping) { providers in
+            ChatAttachments.read(providers) { model.attach($0) }
+            return true
+        }
+        .overlay {
+            if dropping {
+                RoundedRectangle(cornerRadius: KitTokens.Radius.lg)
+                    .stroke(p.accent.color, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .background(RoundedRectangle(cornerRadius: KitTokens.Radius.lg).fill(p.accent.color.opacity(0.06)))
+                    .overlay(Text("Drop to attach").font(WorkbenchStyle.ui(KitTokens.TypeScale.md, weight: .semibold)).foregroundStyle(p.accent.color))
+                    .padding(KitTokens.Space.s4)
+                    .allowsHitTesting(false)
+            }
+        }
         .modifier(ToolHistorySide(model: model))
         .background(p.surface.color)
         .onChange(of: model.inputTick) { _, _ in inputFocused = true }
@@ -775,6 +881,9 @@ struct LucaChatView: View {
             ForEach(Array(model.queued.enumerated()), id: \.offset) { index, text in
                 queuedRow(index, text)
             }
+            if !model.pendingAttachments.isEmpty {
+                ChatAttachmentTray(files: model.pendingAttachments, remove: model.detach)
+            }
             if simple {
                 HStack(alignment: .bottom, spacing: KitTokens.Space.s4) {
                     composer
@@ -850,7 +959,8 @@ struct LucaChatView: View {
     private var placeholder: String {
         if simple { return model.transcript.busy ? "A reply is coming. You can type the next message." : "Type a message, then press Enter" }
         if model.transcript.busy { return "a reply is coming; Enter queues the message" }
-        return "message \(model.assistant); Enter sends, Shift-Return adds a line"
+        if !model.pendingAttachments.isEmpty { return "say something about the files, or Enter sends them as they are" }
+        return "message \(model.assistant); Enter sends, Shift-Return adds a line, Cmd-V pastes pictures"
     }
 
     /// Simple mode's button beside the message box: send, or stop the
@@ -868,7 +978,7 @@ struct LucaChatView: View {
 
     private var composer: some View {
         let box = ChatMessageBox.shown(height: boxHeight, tile: tileHeight)
-        return TextField(placeholder, text: $model.draft, axis: .vertical)
+        let field = TextField(placeholder, text: $model.draft, axis: .vertical)
             .textFieldStyle(.plain)
             .font(WorkbenchStyle.ui(messageTextSize))
             .foregroundStyle(p.text.color)
@@ -882,6 +992,17 @@ struct LucaChatView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldHeight = $0 }
             .keyBadge("lucaChat.input")
             .hintTarget("lucaChat.input", in: model.hints) { _ = model.perform("lucaChat.input") }
+        return HStack(alignment: .top, spacing: KitTokens.Space.s4) {
+            field
+            Button { model.pickAttachments() } label: {
+                Image(systemName: "paperclip")
+                    .font(.system(size: messageTextSize))
+                    .foregroundStyle(model.pendingAttachments.isEmpty ? p.textFaint.color : p.accent.color)
+            }
+            .buttonStyle(.plain)
+            .help("Attach files. You can also paste pictures (Cmd-V) or drop files on the chat.")
+            .keyBadge("lucaChat.attach")
+        }
             // A height the user set: the field stays at the top, and a click
             // in the room under it still gives it the keyboard.
             .frame(minHeight: box > 0 ? box : nil, alignment: .topLeading)
@@ -1012,6 +1133,10 @@ private struct ChatBubble: View {
     let showThinking: Bool
     let showToolOutput: Bool
     let selected: Bool
+    /// Files the person attached to this message.
+    var attachments: [WorkbenchChatAttachment] = []
+    var attachmentURL: (WorkbenchChatAttachment) -> URL? = { _ in nil }
+    var onAttachment: (WorkbenchChatAttachment) -> Void = { _ in }
     /// What the person did with a question card of this message.
     var onCard: (WorkbenchChatCard, ChatCardReply) -> Void = { _, _ in }
     /// The chats' zoom sizes the message text; names and tool rows stay.
@@ -1040,6 +1165,9 @@ private struct ChatBubble: View {
                 }
             }
             VStack(alignment: .leading, spacing: KitTokens.Space.s5) {
+                if !attachments.isEmpty {
+                    ChatAttachmentChips(attachments: attachments, url: attachmentURL, open: onAttachment)
+                }
                 if showThinking, !reasoning.isEmpty {
                     ThinkingBox(reasoning: reasoning)
                 }
