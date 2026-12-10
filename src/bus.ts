@@ -64,6 +64,15 @@ export class Bus<T extends EventMap = EventMap> {
         });
     }
 
+    /**
+     * Whether an emit of this event would reach any listener, wildcard
+     * listeners included. Lets an emitter skip building a costly payload
+     * that nobody reads.
+     */
+    hasListeners<E extends string & keyof T>(event: E): boolean {
+        return (this.events.get(event)?.length ?? 0) > 0 || this.wildcardListeners.length > 0;
+    }
+
     emit<E extends string & keyof T>(event: E, ...args: T[E]): void {
         this.recordEmit(event);
         const listeners = this.events.get(event);

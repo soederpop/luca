@@ -12,7 +12,72 @@ const loadAxios = (): AxiosStatic => {
   return mod.default ?? mod
 }
 
-export const RestClientEventsSchema = ClientEventsSchema.extend({}).describe('REST client events')
+/** One request as the client is about to send it, with secrets redacted. */
+export const RestRequestRecordSchema = z.object({
+  id: z.string().describe('Unique id that pairs this request with its response event'),
+  method: z.string().describe('HTTP method, uppercased'),
+  url: z.string().describe('Request path as passed, relative to baseURL'),
+  baseURL: z.string().describe('The base URL the path is sent against'),
+  params: z.any().optional().describe('Query parameters, sensitive keys redacted'),
+  body: z.any().optional().describe('Request body, sensitive keys redacted'),
+  headers: z.record(z.string(), z.string()).describe('Merged request headers, auth and cookie values redacted'),
+  startedAt: z.number().describe('Epoch milliseconds when the request started'),
+}).describe('A REST request, redacted for logs and inspectors')
+
+/** One finished request: the request record plus what came back. */
+export const RestResponseRecordSchema = RestRequestRecordSchema.extend({
+  ok: z.boolean().describe('True for a 2xx response or a cache hit'),
+  status: z.number().optional().describe('HTTP status; absent for a cache hit or a connection failure'),
+  statusText: z.string().optional().describe('HTTP status text'),
+  responseHeaders: z.record(z.string(), z.string()).optional().describe('Response headers, cookie values redacted'),
+  data: z.any().optional().describe('Parsed response body, sensitive keys redacted'),
+  durationMs: z.number().describe('Milliseconds from start to finish'),
+  cached: z.boolean().describe('True when the response came from the response cache'),
+  error: z.object({
+    message: z.string(),
+    code: z.string().optional(),
+  }).optional().describe('Set when the request failed'),
+}).describe('A finished REST request, redacted for logs and inspectors')
+
+export type RestRequestRecord = z.infer<typeof RestRequestRecordSchema>
+export type RestResponseRecord = z.infer<typeof RestResponseRecordSchema>
+
+export const RestClientEventsSchema = ClientEventsSchema.extend({
+  request: z.tuple([RestRequestRecordSchema]).describe('Emitted before each request is sent, after beforeRequest() has run'),
+  response: z.tuple([RestResponseRecordSchema]).describe('Emitted when each request finishes: success, HTTP error, connection failure, or cache hit'),
+}).describe('REST client events')
+
+// Header, query and body keys whose values never go into request/response events.
+const SENSITIVE_KEY = /authorization|cookie|token|secret|api[-_]?key|password|passwd|session|credential|signature/i
+const REDACTED = '[redacted]'
+
+/**
+ * Copy a value with the values of sensitive keys replaced. Walks plain
+ * objects and arrays only; anything else (strings, buffers, FormData) is
+ * kept by reference. Depth is capped so a huge response stays cheap.
+ */
+export function redactRestPayload(value: any, depth = 0): any {
+  if (depth > 6 || value === null || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map((v) => redactRestPayload(v, depth + 1))
+  const proto = Object.getPrototypeOf(value)
+  if (proto !== Object.prototype && proto !== null) return value
+  const out: Record<string, any> = {}
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = SENSITIVE_KEY.test(k) ? REDACTED : redactRestPayload(v, depth + 1)
+  }
+  return out
+}
+
+/** Flatten axios headers to strings, with sensitive values replaced. */
+function redactHeaders(headers: any): Record<string, string> {
+  const plain = typeof headers?.toJSON === 'function' ? headers.toJSON() : (headers ?? {})
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(plain)) {
+    if (v === undefined || v === null || typeof v === 'object') continue
+    out[k] = SENSITIVE_KEY.test(k) ? REDACTED : String(v)
+  }
+  return out
+}
 
 export const RestClientCacheSchema = z.object({
   ttl: z.number().optional().describe('Time-to-live in seconds for cached responses (default 300)'),
@@ -63,6 +128,13 @@ declare module '../client' {
  * whose exact string depends on the runtime (`'ConnectionRefused'` under Bun,
  * `'ECONNREFUSED'` under Node). HTTP error results also carry `data` (the parsed
  * response body) and `headers` from the failed response.
+ *
+ * **Every call emits a `request` and a `response` event**, paired by `id`, for
+ * logs and inspectors. Both carry redacted copies: auth and cookie headers,
+ * and any header, query or body key that looks like a token, secret, key or
+ * password, read `[redacted]`. A `response` fires for successes, HTTP errors,
+ * connection failures and cache hits (`cached: true`). Calls made through the
+ * raw `api.axios` skip both events.
  *
  * When a failure should be an exception instead, use the throwing variants —
  * `getOrThrow` / `postOrThrow` / `putOrThrow` / `patchOrThrow` / `deleteOrThrow`
@@ -178,7 +250,9 @@ export class RestClient<
   static override stability: HelperStability = 'core'
   // annotated (not `as const`) so subclasses can declare their own category
   static override category: HelperCategory = 'networking'
-  static override eventsSchema = RestClientEventsSchema
+  // annotated (not inferred) so subclasses outside this repo that still extend
+  // ClientEventsSchema keep compiling; extend RestClientEventsSchema to list the new events
+  static override eventsSchema: z.ZodObject<any> = RestClientEventsSchema
   // annotated (not inferred) so subclasses can declare their own optionsSchema
   static override optionsSchema: z.ZodObject<any> = RestClientOptionsSchema
   static { Client.register(this, 'rest') }
@@ -363,25 +437,84 @@ export class RestClient<
    * ```
    */
   async request(config: RestRequestOptions): Promise<any> {
+    const result = await this.send(config)
+    if (result.ok) return result.data
+    if (result.error?.isAxiosError) return this.handleError(result.error)
+    throw result.error
+  }
+
+  /**
+   * The one path every verb method takes: runs beforeRequest(), applies the
+   * response cache, sends, and emits the `request` and `response` events.
+   * Never throws; the caller decides between returning and throwing an error.
+   */
+  private async send(config: RestRequestOptions): Promise<{ ok: boolean; data?: any; error?: any }> {
     await this.beforeRequest()
     const { cache: perRequest, ...axiosConfig } = config
 
-    const cached = await this.cacheLookup(axiosConfig, perRequest)
-    if (cached?.hit) return cached.value
+    // Payloads are redacted copies, so build them only when someone listens.
+    const watched = this._events.hasListeners('request') || this._events.hasListeners('response')
+    const record = watched ? this.requestRecord(axiosConfig) : undefined
+    if (record) this.emit('request', record)
 
-    return this.axios(axiosConfig)
-      .then(async (r) => {
-        if (cached) await this.cacheStore(cached.key, cached.ttl, r.data)
-        return r.data
+    const finish = (fields: Omit<RestResponseRecord, keyof RestRequestRecord | 'durationMs'>) => {
+      if (!record) return
+      this.emit('response', { ...record, ...fields, durationMs: Date.now() - record.startedAt })
+    }
+
+    const cached = await this.cacheLookup(axiosConfig, perRequest)
+    if (cached?.hit) {
+      finish({ ok: true, cached: true, data: redactRestPayload(cached.value) })
+      return { ok: true, data: cached.value }
+    }
+
+    try {
+      const response = await this.axios(axiosConfig)
+      if (cached) await this.cacheStore(cached.key, cached.ttl, response.data)
+      finish({
+        ok: true,
+        cached: false,
+        status: response.status,
+        statusText: response.statusText,
+        responseHeaders: redactHeaders(response.headers),
+        data: redactRestPayload(response.data),
       })
-      .catch((e: any) => {
-        if (e.isAxiosError) {
-          return this.handleError(e)
-        } else {
-          throw e
-        }
+      return { ok: true, data: response.data }
+    } catch (e: any) {
+      finish({
+        ok: false,
+        cached: false,
+        status: e?.response?.status,
+        statusText: e?.response?.statusText,
+        responseHeaders: e?.response ? redactHeaders(e.response.headers) : undefined,
+        data: redactRestPayload(e?.response?.data),
+        error: { message: String(e?.message ?? e), code: e?.code },
       })
+      return { ok: false, error: e }
+    }
   }
+
+  /** The redacted record of a request about to be sent. */
+  private requestRecord(config: AxiosRequestConfig): RestRequestRecord {
+    const method = String(config.method || 'GET').toUpperCase()
+    const defaults: any = this.axios.defaults.headers ?? {}
+    const headers = {
+      ...redactHeaders(defaults.common),
+      ...redactHeaders(defaults[method.toLowerCase()]),
+      ...redactHeaders(config.headers),
+    }
+    return {
+      id: this.container.utils.uuid(),
+      method,
+      url: config.url ?? '',
+      baseURL: this.baseURL,
+      params: redactRestPayload(config.params),
+      body: redactRestPayload(config.data),
+      headers,
+      startedAt: Date.now(),
+    }
+  }
+
 
   /**
    * Send a PATCH request. Returns the parsed response body directly (not an
@@ -555,45 +688,36 @@ export class RestClient<
    * ```
    */
   async requestOrThrow(config: RestRequestOptions): Promise<any> {
-    await this.beforeRequest()
-    const { cache: perRequest, ...axiosConfig } = config
+    const result = await this.send(config)
+    if (result.ok) return result.data
+    const e = result.error
+    if (!e?.isAxiosError) throw e
+    this.emit('failure', e)
 
-    const cached = await this.cacheLookup(axiosConfig, perRequest)
-    if (cached?.hit) return cached.value
+    const method = String(config.method || 'GET').toUpperCase()
+    const status = e.response?.status
+    const data = e.response?.data
 
-    try {
-      const response = await this.axios(axiosConfig)
-      if (cached) await this.cacheStore(cached.key, cached.ttl, response.data)
-      return response.data
-    } catch (e: any) {
-      if (!e?.isAxiosError) throw e
-      this.emit('failure', e)
-
-      const method = String(config.method || 'GET').toUpperCase()
-      const status = e.response?.status
-      const data = e.response?.data
-
-      let summary = ''
-      if (data !== undefined) {
-        try {
-          summary = typeof data === 'string' ? data : JSON.stringify(data)
-        } catch {
-          summary = String(data)
-        }
-        if (summary.length > 300) summary = `${summary.slice(0, 300)}…`
+    let summary = ''
+    if (data !== undefined) {
+      try {
+        summary = typeof data === 'string' ? data : JSON.stringify(data)
+      } catch {
+        summary = String(data)
       }
-
-      const reason = status
-        ? `status ${status}${summary ? `: ${summary}` : ''}`
-        : `${e.code || e.message}`
-      const error: any = new Error(`${method} ${config.url} failed with ${reason}`)
-      error.status = status
-      error.code = e.code
-      error.data = data
-      error.headers = e.response?.headers
-      error.cause = e
-      throw error
+      if (summary.length > 300) summary = `${summary.slice(0, 300)}…`
     }
+
+    const reason = status
+      ? `status ${status}${summary ? `: ${summary}` : ''}`
+      : `${e.code || e.message}`
+    const error: any = new Error(`${method} ${config.url} failed with ${reason}`)
+    error.status = status
+    error.code = e.code
+    error.data = data
+    error.headers = e.response?.headers
+    error.cause = e
+    throw error
   }
 
   /**

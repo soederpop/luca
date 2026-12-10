@@ -1,10 +1,10 @@
 import {
   Client,
 } from "luca/client";
-import { RestClient } from "../rest";
+import { RestClient, RestClientEventsSchema } from "../rest";
 import type { ContainerContext } from "luca/container";
 import { z } from 'zod'
-import { ClientStateSchema, ClientOptionsSchema, ClientEventsSchema } from 'luca/schemas/base.js'
+import { ClientStateSchema, ClientOptionsSchema } from 'luca/schemas/base.js'
 
 declare module "luca/client" {
   interface AvailableClients {
@@ -25,7 +25,7 @@ export const ComfyUIClientOptionsSchema = ClientOptionsSchema.extend({
 export type ComfyUIClientState = z.infer<typeof ComfyUIClientStateSchema>
 export type ComfyUIClientOptions = z.infer<typeof ComfyUIClientOptionsSchema>
 
-export const ComfyUIClientEventsSchema = ClientEventsSchema.extend({
+export const ComfyUIClientEventsSchema = RestClientEventsSchema.extend({
   execution_start: z.tuple([z.object({ promptId: z.string().describe('The prompt ID that started executing') })]).describe('Emitted when prompt execution begins'),
   executing: z.tuple([z.object({ node: z.string().describe('The node ID currently executing'), promptId: z.string().describe('The prompt ID') })]).describe('Emitted when a specific node begins executing'),
   progress: z.tuple([z.object({ node: z.string().describe('The node ID'), value: z.number().describe('Current progress value'), max: z.number().describe('Maximum progress value'), promptId: z.string().describe('The prompt ID') })]).describe('Emitted during node execution with progress updates'),

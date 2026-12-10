@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { ClientStateSchema, ClientOptionsSchema, ClientEventsSchema } from 'luca/schemas/base.js'
+import { ClientStateSchema, ClientOptionsSchema } from 'luca/schemas/base.js'
 import { Client } from "luca/client";
-import { RestClient } from "../rest";
+import { RestClient, RestClientEventsSchema } from "../rest";
 import type { ContainerContext } from "luca/container";
 import type { NodeContainer } from "../../node/container.js";
 import type { AxiosRequestConfig } from 'axios'
@@ -27,7 +27,7 @@ export const ElevenLabsClientStateSchema = ClientStateSchema.extend({
 })
 export type ElevenLabsClientState = z.infer<typeof ElevenLabsClientStateSchema>
 
-export const ElevenLabsClientEventsSchema = ClientEventsSchema.extend({
+export const ElevenLabsClientEventsSchema = RestClientEventsSchema.extend({
   speech: z.tuple([z.object({
     voiceId: z.string(),
     text: z.string(),

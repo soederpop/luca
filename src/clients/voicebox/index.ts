@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { ClientStateSchema, ClientOptionsSchema, ClientEventsSchema } from 'luca/schemas/base.js'
+import { ClientStateSchema, ClientOptionsSchema } from 'luca/schemas/base.js'
 import { Client } from "luca/client";
-import { RestClient } from "../rest";
+import { RestClient, RestClientEventsSchema } from "../rest";
 import type { ContainerContext } from "luca/container";
 import type { NodeContainer } from "../../node/container.js";
 
@@ -27,7 +27,7 @@ export const VoiceBoxClientStateSchema = ClientStateSchema.extend({
 })
 export type VoiceBoxClientState = z.infer<typeof VoiceBoxClientStateSchema>
 
-export const VoiceBoxClientEventsSchema = ClientEventsSchema.extend({
+export const VoiceBoxClientEventsSchema = RestClientEventsSchema.extend({
   speech: z.tuple([z.object({
     profileId: z.string(),
     text: z.string(),

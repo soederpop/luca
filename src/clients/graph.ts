@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { Client } from '../client-base.js'
-import { RestClient } from './rest.js'
+import { RestClient, RestClientEventsSchema } from './rest.js'
 import type { ClientState } from '../client-base.js'
 import {
   GraphClientOptionsSchema, GraphClientEventsSchema,
@@ -35,7 +35,8 @@ export class GraphClient<
   static override stability = 'stable' as const
   static override category = 'networking' as const
   static override optionsSchema = GraphClientOptionsSchema
-  static override eventsSchema = GraphClientEventsSchema
+  // rest request/response events plus the graph ones
+  static override eventsSchema = RestClientEventsSchema.extend(GraphClientEventsSchema.shape)
   static { Client.register(this, 'graph') }
 
   /** The GraphQL endpoint path. Defaults to '/graphql'. */
