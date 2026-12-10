@@ -55,4 +55,12 @@ final class TileCaptureTests: XCTestCase {
         XCTAssertEqual(CapturePlan.even(801), 800)
         XCTAssertEqual(CapturePlan.even(0.4), 2)
     }
+
+    /// A toggle says what it did; the mic turned on mid-movie waits for the next one.
+    @MainActor
+    func testSoundNote() {
+        let recorder = TileCapture.shared
+        XCTAssertEqual(Shell.soundNote(true, on: false, recorder: recorder), "The Mac's sound in movies: off")
+        XCTAssertEqual(Shell.soundNote(false, on: true, recorder: recorder), "The mic in movies: on")
+    }
 }

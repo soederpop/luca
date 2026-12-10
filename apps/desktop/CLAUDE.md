@@ -761,13 +761,30 @@ in focus and its group, `Space I` (`capture.tile`) the tile alone, `Space V`
 `:capture image|tile|video|stop`; `:capture screen` and `:capture
 screen-video` take the whole display the tile in focus is on, other apps
 included (`Space V` stops that movie too). The status line shows `● REC m:ss` while one
-records; a click stops it.
+records; a click stops it. Beside it, a speaker and a mic icon turn the
+Mac's sound and the mic on or off (`:capture audio|mic [on|off]`).
+
+- **Sound.** Movies record the Mac's sound (this app's own left out; on by
+  default) and the mic (off by default). Both choices are kept in the
+  app's defaults (`capture.systemAudio`, `capture.microphone`). The movie
+  is written by `MovieWriter` (AVAssetWriter: H.264, AAC stereo for the
+  Mac's sound, AAC mono for the mic), not `SCRecordingOutput`: changing a
+  live stream's audio settings ends an `SCRecordingOutput` movie, so the
+  Mac's sound always streams and "off" zeroes its samples, which keeps the
+  track in time and lets it come back on mid-movie. The mic is opened only
+  when it is on as a movie starts (no prompt or orange dot otherwise);
+  turned on later, it joins the next movie. AVAssetWriter refuses the
+  stream's PCM as it comes (-12780), hence AAC.
+- **Audio follows the filter's apps.** A filter that lets in only the
+  tile windows takes audio only from this app, so the tile filter
+  excludes every other window instead. A window that opens during a movie
+  is in it.
 
 - **Native, not the luca `screenCapture` feature.** ScreenCaptureKit
   captures only the tile windows asked for (`SCContentFilter(display:including:)`
   over the box around them), so no other app, panel or the status line is
   in the shot, and a group's gaps are clear in the PNG. Movies use
-  `SCRecordingOutput` (H.264 `.mov`), which stops cleanly: the feature's
+  their own writer (H.264 `.mov`, see Sound), which stops cleanly: the feature's
   ⌃⌘Esc stop needs Accessibility and cannot run for an ssh project. The
   box is fixed when a movie starts. It needs the Screen Recording
   permission; macOS asks the first time.

@@ -180,6 +180,10 @@ struct StatusLineView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Stop the movie" + (keymap.map.keyLabel(for: "capture.video").map { " (\($0))" } ?? ""))
+                soundToggle(on: capture.systemAudio, glyph: "speaker.wave.2.fill", off: "speaker.slash.fill",
+                            help: "The Mac's sound in the movie (:capture audio)") { shell.runCommand("capture audio") }
+                soundToggle(on: capture.microphone, glyph: "mic.fill", off: "mic.slash.fill",
+                            help: "The mic in the movie (:capture mic)") { shell.runCommand("capture mic") }
             }
             if let message = shell.message {
                 Text(message)
@@ -199,6 +203,18 @@ struct StatusLineView: View {
                     .foregroundStyle(Theme.palette.textFaint.color)
             }
         }
+    }
+
+    /// A sound source of the movie that records: a click turns it on or off.
+    private func soundToggle(on: Bool, glyph: String, off: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: on ? glyph : off)
+                .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs, weight: .semibold))
+                .foregroundStyle(on ? palette.textBody.color : palette.textFaint.color)
+                .frame(width: 18)
+        }
+        .buttonStyle(.plain)
+        .help(help + (on ? ": on" : ": off"))
     }
 
     private var modeColor: Color {

@@ -1301,7 +1301,8 @@ final class Shell: ObservableObject {
                 if rest.isEmpty { self?.pickFile(in: project) } else { self?.openOrFocus(FileContent.address(project: project, path: rest)) }
             }
         case "capture":
-            guard let what = CaptureWhat(rawValue: rest.isEmpty ? "image" : rest) else { return flash("Usage: capture [image | tile | video | screen | screen-video | stop]") }
+            if captureSound(rest) { return }
+            guard let what = CaptureWhat(rawValue: rest.isEmpty ? "image" : rest) else { return flash("Usage: capture [image | tile | video | screen | screen-video | stop | audio | mic]") }
             capture(what)
         case "layout":
             runLayoutCommand(rest)

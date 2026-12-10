@@ -18,7 +18,7 @@ extension Shell {
             guard recorder.isRecording else { return flash("Not recording") }
             Task { [weak self] in
                 do { self?.captured(try await recorder.stopMovie(), movie: true) }
-                catch { self?.flash(ErrorText.message(error)) }
+                catch { AppLogger.info("Luca Desktop: capture: \(ErrorText.message(error))"); self?.flash(ErrorText.message(error)) }
             }
             return
         }
@@ -35,9 +35,34 @@ extension Shell {
                     self?.captured(try await recorder.image(target), movie: false)
                 }
             } catch {
-                self?.flash(ErrorText.message(error))
+                AppLogger.info("Luca Desktop: capture: \(ErrorText.message(error))"); self?.flash(ErrorText.message(error))
             }
         }
+    }
+
+    /// `:capture audio|mic [on|off]`: what movies record. No word toggles.
+    /// Kept across launches. True when `rest` was one of these.
+    func captureSound(_ rest: String) -> Bool {
+        let words = rest.split(separator: " ").map(String.init)
+        guard let which = words.first, ["audio", "mic"].contains(which) else { return false }
+        let recorder = TileCapture.shared
+        let now = which == "audio" ? recorder.systemAudio : recorder.microphone
+        let next: Bool
+        switch words.count > 1 ? words[1] : "" {
+        case "on": next = true
+        case "off": next = false
+        case "": next = !now
+        default: flash("Usage: capture \(which) [on | off]"); return true
+        }
+        if which == "audio" { recorder.systemAudio = next } else { recorder.microphone = next }
+        flash(Self.soundNote(which == "audio", on: next, recorder: recorder))
+        return true
+    }
+
+    /// What a sound toggle did, in one line.
+    static func soundNote(_ system: Bool, on: Bool, recorder: TileCapture) -> String {
+        if !system, on, recorder.isRecording, !recorder.micTrack { return "The mic joins the next movie: this one started without it" }
+        return "\(system ? "The Mac's sound" : "The mic") in movies: \(on ? "on" : "off")"
     }
 
     private func captured(_ url: URL, movie: Bool) {

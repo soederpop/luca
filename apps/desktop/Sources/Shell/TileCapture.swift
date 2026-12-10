@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CoreMedia
 import ScreenCaptureKit
 import UniformTypeIdentifiers
@@ -83,10 +84,27 @@ final class TileCapture: NSObject, ObservableObject {
 
     /// While a movie records: when it started, for the status line.
     @Published private(set) var recordingSince: Date?
+
+    /// Movies record what the Mac plays (this app left out) and the mic.
+    /// Kept in the app's defaults. Both can go off and on in the middle of
+    /// a movie: the stream keeps running and the writer puts silence in
+    /// while one is off, so the tracks stay in time. The mic is only opened
+    /// when it is on as a movie starts (no mic prompt or orange dot
+    /// otherwise); turned on later, it joins the next movie.
+    @Published var systemAudio = TileCapture.prefs.object(forKey: "capture.systemAudio") as? Bool ?? true {
+        didSet { Self.prefs.set(systemAudio, forKey: "capture.systemAudio"); writer?.systemAudio = systemAudio }
+    }
+    @Published var microphone = TileCapture.prefs.object(forKey: "capture.microphone") as? Bool ?? false {
+        didSet { Self.prefs.set(microphone, forKey: "capture.microphone"); writer?.microphone = microphone }
+    }
+    private static let prefs = UserDefaults.standard
+
     private var stream: SCStream?
-    private var output: SCRecordingOutput?
+    private var writer: MovieWriter?
     private var movie: URL?
-    private let frames = FrameSink()
+
+    /// The movie that records has a mic track.
+    var micTrack: Bool { writer?.hasMic ?? false }
 
     struct Target {
         /// The tile windows to capture. With `wholeScreen`, only which
@@ -147,7 +165,12 @@ final class TileCapture: NSObject, ObservableObject {
         guard let display = content.displays.first(where: { $0.frame.contains(center) }) ?? content.displays.first else {
             throw Failure.message("No display to capture")
         }
-        let filter = SCContentFilter(display: display, including: shareable)
+        // Every other window left out, rather than only these let in: the
+        // picture is the same, but audio follows the apps a filter takes, and
+        // an include filter would take only this app (whose sound is left
+        // out). A window that opens during a movie is in it.
+        let others = content.windows.filter { !numbers.contains($0.windowID) }
+        let filter = SCContentFilter(display: display, excludingWindows: others)
         let inDisplay = box.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
         return (filter, inDisplay)
     }
@@ -186,19 +209,23 @@ final class TileCapture: NSObject, ObservableObject {
         let config = configuration(filter, rect: rect, clear: false)
         config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
         config.queueDepth = 6
+        // The Mac's sound always streams, so "off" can be undone mid-movie.
+        config.capturesAudio = true
+        config.excludesCurrentProcessAudio = true
+        config.captureMicrophone = microphone
+        config.sampleRate = 48_000
+        config.channelCount = 2
         let url = try destination(target, ext: "mov")
-        let recording = SCRecordingOutputConfiguration()
-        recording.outputURL = url
-        recording.outputFileType = .mov
-        recording.videoCodecType = .h264
-        let output = SCRecordingOutput(configuration: recording, delegate: frames)
+        let writer = try MovieWriter(url: url, width: config.width, height: config.height, mic: microphone)
+        writer.systemAudio = systemAudio
+        writer.microphone = microphone
         let stream = SCStream(filter: filter, configuration: config, delegate: nil)
-        // A screen output keeps frames flowing to the recording.
-        try stream.addStreamOutput(frames, type: .screen, sampleHandlerQueue: frames.queue)
-        try stream.addRecordingOutput(output)
+        try stream.addStreamOutput(writer, type: .screen, sampleHandlerQueue: writer.queue)
+        try stream.addStreamOutput(writer, type: .audio, sampleHandlerQueue: writer.queue)
+        if microphone { try stream.addStreamOutput(writer, type: .microphone, sampleHandlerQueue: writer.queue) }
         try await stream.startCapture()
         self.stream = stream
-        self.output = output
+        self.writer = writer
         movie = url
         recordingSince = Date()
         return url
@@ -206,52 +233,112 @@ final class TileCapture: NSObject, ObservableObject {
 
     /// Stop the movie. Returns the file once it is written.
     func stopMovie() async throws -> URL {
-        guard let stream, let movie else { throw Failure.message("Not recording") }
-        let finished = frames.waitForFinish()
+        guard let stream, let writer, let movie else { throw Failure.message("Not recording") }
         defer {
             self.stream = nil
-            output = nil
+            self.writer = nil
             self.movie = nil
             recordingSince = nil
         }
-        try await stream.stopCapture()
-        await finished.value
+        try? await stream.stopCapture()
+        try await writer.finish()
         return movie
     }
 }
 
-/// The stream's screen output (frames are dropped: the recording output
-/// writes the file) and the recording output's delegate.
-private final class FrameSink: NSObject, SCStreamOutput, SCRecordingOutputDelegate, @unchecked Sendable {
+/// Writes a movie from the stream's samples: H.264 video, and one AAC
+/// track each for the Mac's sound (stereo) and the mic (mono). A source
+/// that is off gets its samples zeroed, not dropped, so the tracks keep
+/// their timing.
+private final class MovieWriter: NSObject, SCStreamOutput, @unchecked Sendable {
     let queue = DispatchQueue(label: "luca.desktop.capture")
+    let hasMic: Bool
     private let lock = NSLock()
-    private var done: CheckedContinuation<Void, Never>?
+    private var _systemAudio = true
+    private var _microphone = true
+    var systemAudio: Bool {
+        get { lock.withLock { _systemAudio } }
+        set { lock.withLock { _systemAudio = newValue } }
+    }
+    var microphone: Bool {
+        get { lock.withLock { _microphone } }
+        set { lock.withLock { _microphone = newValue } }
+    }
 
-    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {}
+    private let writer: AVAssetWriter
+    private let video: AVAssetWriterInput
+    private let audio: AVAssetWriterInput
+    private let mic: AVAssetWriterInput?
+    /// Set by the first complete frame; samples before it are dropped.
+    private var started = false
+    private var failed: String?
 
-    /// Resolves when the recording output says the file is finished, or
-    /// after 5 s, so a missing callback never hangs the stop.
-    func waitForFinish() -> Task<Void, Never> {
-        Task {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                lock.withLock { done = continuation }
-                DispatchQueue.global().asyncAfter(deadline: .now() + 5) { [weak self] in self?.finish() }
+    init(url: URL, width: Int, height: Int, mic withMic: Bool) throws {
+        writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        video = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height,
+        ])
+        // AAC: the stream's PCM does not go into a movie as it comes.
+        let aac = { (channels: Int) -> [String: Any] in
+            [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: channels, AVEncoderBitRateKey: channels * 96_000]
+        }
+        audio = AVAssetWriterInput(mediaType: .audio, outputSettings: aac(2))
+        mic = withMic ? AVAssetWriterInput(mediaType: .audio, outputSettings: aac(1)) : nil
+        hasMic = withMic
+        super.init()
+        for input in [video, audio] + (mic.map { [$0] } ?? []) {
+            input.expectsMediaDataInRealTime = true
+            guard writer.canAdd(input) else { throw TileCapture.Failure.message("Can't write a movie track") }
+            writer.add(input)
+        }
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard failed == nil, sample.isValid else { return }
+        switch type {
+        case .screen:
+            // Only frames with new pixels; idle and blank ones carry none.
+            guard let info = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
+                  let raw = info[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete else { return }
+            if !started {
+                guard writer.startWriting() else { failed = writer.error?.localizedDescription ?? "can't start"; return }
+                writer.startSession(atSourceTime: sample.presentationTimeStamp)
+                started = true
             }
+            if video.isReadyForMoreMediaData { video.append(sample) }
+        case .audio:
+            append(sample, to: audio, on: systemAudio)
+        case .microphone:
+            if let mic { append(sample, to: mic, on: microphone) }
+        @unknown default:
+            break
         }
     }
 
-    private func finish() {
-        let continuation = lock.withLock { () -> CheckedContinuation<Void, Never>? in
-            defer { done = nil }
-            return done
+    private func append(_ sample: CMSampleBuffer, to input: AVAssetWriterInput, on: Bool) {
+        guard started, input.isReadyForMoreMediaData else { return }
+        if !on, let block = CMSampleBufferGetDataBuffer(sample) {
+            CMBlockBufferFillDataBytes(with: 0, blockBuffer: block, offsetIntoDestination: 0, dataLength: CMBlockBufferGetDataLength(block))
         }
-        continuation?.resume()
+        input.append(sample)
     }
 
-    func recordingOutputDidFinishRecording(_ recordingOutput: SCRecordingOutput) { finish() }
-
-    func recordingOutput(_ recordingOutput: SCRecordingOutput, didFailWithError error: Error) {
-        AppLogger.info("Luca Desktop: recording failed: \(error.localizedDescription)")
-        finish()
+    /// Close the tracks and write the file. Runs on the sample queue, after
+    /// any sample still in it.
+    func finish() async throws {
+        let state: (Bool, String?) = await withCheckedContinuation { done in
+            queue.async { done.resume(returning: (self.started, self.failed)) }
+        }
+        if let failed = state.1 { throw TileCapture.Failure.message("The movie failed: \(failed)") }
+        guard state.0 else { throw TileCapture.Failure.message("The movie got no frames") }
+        video.markAsFinished()
+        audio.markAsFinished()
+        mic?.markAsFinished()
+        await writer.finishWriting()
+        if writer.status != .completed {
+            throw TileCapture.Failure.message("The movie failed: \(writer.error?.localizedDescription ?? "unknown")")
+        }
     }
 }
