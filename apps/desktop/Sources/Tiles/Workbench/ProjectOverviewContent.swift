@@ -82,6 +82,7 @@ struct ProjectOverviewView: View {
         ("Console", "Eval with the container in scope", "console", "luca.console"),
         ("Endpoints", "Routes, luca serve, requests", "endpoints", "luca.endpoints"),
         ("Servers", "Start and stop the registry's servers", "servers", "luca.servers"),
+        ("Clients", "Make clients, send requests, watch every call", "clients", "luca.clients"),
         ("AI", "Providers, keys, local models, agents", "ai", "luca.ai"),
         ("Voice", "Speech engines, voices, keys", "voice", "luca.voice"),
         ("Docs", "Documents by model", "docs", "luca.docs"),

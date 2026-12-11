@@ -79,6 +79,7 @@ bindings:
   luca.plugins:         { key: "Space b", label: "this project's plugins and borrowed helpers", scope: leader }
   luca.endpoints:       { key: "Space h", label: "this project's endpoints and server", scope: leader }
   luca.servers:         { key: "Space s", label: "this project's servers: start and stop", scope: leader }
+  luca.clients:         { key: "Space u", label: "this project's clients: make one, send requests, watch its calls", scope: leader }
   luca.chatServices:    { key: "Space C", label: "this project's chat services: start and stop chat servers", scope: leader }
   luca.ai:              { key: "Space a", label: "this project's AI setup: providers, keys, agents", scope: leader }
   luca.voice:           { key: "Space v", label: "voice setup: speech-to-text and text-to-speech engines", scope: leader }
@@ -258,6 +259,30 @@ bindings:
   lucaServers.log:      { key: "l", label: "show the server's output", scope: kind.luca-servers }
   lucaServers.reload:   { key: "r", label: "reload", scope: kind.luca-servers }
   lucaServers.restart:  { key: "R", label: "restart the workbench host", scope: kind.luca-servers }
+
+  lucaClients.down:     { key: "j", label: "next client", scope: kind.luca-clients }
+  lucaClients.up:       { key: "k", label: "previous client", scope: kind.luca-clients }
+  lucaClients.new:      { key: "n", label: "make a client of this kind (a base URL for a rest client)", scope: kind.luca-clients }
+  lucaClients.open:     { key: "Enter", label: "open this client's workbench, or make one", scope: kind.luca-clients }
+  lucaClients.inspect:  { key: "o", label: "open the client's inspector (docs)", scope: kind.luca-clients }
+  lucaClients.remove:   { key: "x", label: "take this client off the list", scope: kind.luca-clients }
+  lucaClients.reload:   { key: "r", label: "reload", scope: kind.luca-clients }
+  lucaClients.restart:  { key: "R", label: "restart the workbench host", scope: kind.luca-clients }
+
+  lucaClient.next:      { key: "j", label: "next call", scope: kind.luca-client }
+  lucaClient.prev:      { key: "k", label: "previous call", scope: kind.luca-client }
+  lucaClient.toggle:    { key: "Enter", label: "open or close the call in focus", scope: kind.luca-client }
+  lucaClient.send:      { key: "s", label: "send a request: METHOD /path {json}", scope: kind.luca-client }
+  lucaClient.again:     { key: "a", label: "send the call in focus again (edit it first)", scope: kind.luca-client }
+  lucaClient.call:      { key: "m", label: "call a method of this client", scope: kind.luca-client }
+  lucaClient.console:   { key: "e", label: "a console beside this tile, with api = this client", scope: kind.luca-client }
+  lucaClient.inspect:   { key: "o", label: "the client's inspector (docs)", scope: kind.luca-client }
+  lucaClient.clear:     { key: "x", label: "clear the call log", scope: kind.luca-client }
+  lucaClient.headers:   { key: "h", label: "show or hide headers", scope: kind.luca-client }
+  lucaClient.view:      { key: "v", label: "bodies as a tree or as text", scope: kind.luca-client }
+  lucaClient.clients:   { key: "u", label: "up to the clients tile", scope: kind.luca-client }
+  lucaClient.reload:    { key: "r", label: "reload", scope: kind.luca-client }
+  lucaClient.restart:   { key: "R", label: "restart the workbench host", scope: kind.luca-client }
 
   lucaChatServices.down:     { key: "j", label: "next chat service", scope: kind.luca-chat-services }
   lucaChatServices.up:       { key: "k", label: "previous chat service", scope: kind.luca-chat-services }

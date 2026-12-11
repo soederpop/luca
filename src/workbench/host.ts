@@ -35,6 +35,9 @@ import { recipesView, withoutRecipes } from './recipes.js'
 // A side-effect import too: the module registers the `manuals` and `manualSession` features.
 import './manual.js'
 import type { Manuals } from './manual.js'
+// A side-effect import too: the module registers the `clientWorkbench` feature.
+import './clients.js'
+import type { ClientWorkbench } from './clients.js'
 import { AssistantEditor } from './assistant-editor.js'
 import { helperSourceView, saveHelperSource } from './helper-source.js'
 import { helperBrief } from './helper-brief.js'
@@ -178,7 +181,12 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	let boundPort = 0
 	// `chat-<conversationId>` is a chat's console (`/console` in the chat):
 	// `assistant` is that chat's live instance, looked up on every entry.
+	// `client-<key>` is a client tile's console: `api` is that client instance.
 	const consoles = new ConsoleSessions(container, (session) => {
+		if (session.startsWith('client-')) {
+			const instance = clientTile.instanceOf(session.slice('client-'.length))
+			return instance ? { api: instance } : undefined
+		}
 		if (!session.startsWith('chat-')) return undefined
 		const instance = chats.liveInstance(session.slice('chat-'.length))
 		return instance ? { assistant: instance } : undefined
@@ -196,6 +204,15 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	const voice = new WorkbenchVoice(container, chats)
 	const ai = new AiEnvironment(container)
 	const servers = new ServerControl(container, runs, (frame) => broadcast(frame), () => origins())
+	const clientTile = container.feature('clientWorkbench') as ClientWorkbench
+	clientTile.origins = () => origins()
+	let clientsTimer: any
+	clientTile.on('changed', () => {
+		// One `clients` frame after a burst of calls.
+		clearTimeout(clientsTimer)
+		clientsTimer = setTimeout(() => { try { broadcast({ type: 'clients', at: Date.now() }) } catch {} }, 120)
+	})
+	clientTile.on('entry', (key: string, entry: any) => { try { broadcast({ type: 'clientLog', key, entry, at: Date.now() }) } catch {} })
 	const chatServices = new ChatServiceControl(container, (frame) => broadcast(frame))
 	const tools = new ToolIndex(container)
 	const canvases = (container.feature('canvasHost') as CanvasHost).configure({ broadcast: (frame) => broadcast(frame), lucaVersion, port: () => boundPort })
@@ -552,6 +569,47 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 		if (method === 'POST' && seg[0] === 'servers' && seg.length === 3 && seg[2] === 'stop') {
 			const answer = await servers.stop(seg[1]!)
 			return sendJson(res, answer.status, answer.body)
+		}
+
+		// --- Clients of the registry, made and watched in this container ---
+		if (method === 'GET' && path === '/clients') {
+			return sendJson(res, 200, clientTile.view)
+		}
+
+		if (method === 'POST' && path === '/clients/create') {
+			let body: any
+			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
+			if (!body || typeof body.id !== 'string' || !body.id) return sendJson(res, 400, { error: 'id is required' })
+			const answer = clientTile.create(body.id, body.options)
+			return sendJson(res, answer.status, answer.body)
+		}
+
+		if (seg[0] === 'clients' && seg.length >= 2 && seg[1] !== 'create') {
+			const key = seg[1]!
+			if (method === 'GET' && seg.length === 2) {
+				const detail = clientTile.detail(key)
+				return detail ? sendJson(res, 200, detail) : sendJson(res, 404, { error: 'no such client instance' })
+			}
+			if (method === 'POST' && seg.length === 3) {
+				let body: any
+				try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
+				if (seg[2] === 'remove') {
+					const answer = await clientTile.remove(key)
+					return sendJson(res, answer.status, answer.body)
+				}
+				if (seg[2] === 'clear') {
+					return clientTile.clearLog(key) ? sendJson(res, 200, { ok: true }) : sendJson(res, 404, { error: 'no such client instance' })
+				}
+				if (seg[2] === 'send') {
+					const answer = await clientTile.send(key, body ?? {})
+					return sendJson(res, answer.status, answer.body)
+				}
+				if (seg[2] === 'call') {
+					if (!body || typeof body.method !== 'string' || !body.method) return sendJson(res, 400, { error: 'method is required' })
+					const answer = await clientTile.call(key, body.method, body.args)
+					return sendJson(res, answer.status, answer.body)
+				}
+			}
 		}
 
 		// --- Chat service instances, run in this container ---
@@ -1060,6 +1118,8 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 		tools.closeAll()
 		canvases.closeAll()
 		void servers.stopAll()
+		clearTimeout(clientsTimer)
+		void clientTile.closeAll()
 		void chatServices.stopAll()
 		attached.forEach((detach) => detach())
 		attached.clear()

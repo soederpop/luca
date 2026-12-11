@@ -257,6 +257,7 @@ final class PaletteModel: ObservableObject {
         ("plugins", "plugins it loads, borrowed folders", "plugins"),
         ("endpoints", "routes in endpoints/, luca serve, send a request", "endpoints"),
         ("servers", "start and stop the servers of the registry", "servers"),
+        ("clients", "make clients, send requests, watch every call and its docs", "clients"),
         ("chat services", "chat servers for its assistants: start, stop, watch sessions", "chat-services"),
         ("ai", "model providers, API keys, local models, coding agents", "ai"),
         ("voice", "speech-to-text and text-to-speech engines, voices, keys", "voice"),

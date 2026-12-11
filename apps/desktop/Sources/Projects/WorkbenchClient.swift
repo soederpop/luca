@@ -183,6 +183,9 @@ struct WorkbenchEvent: Decodable, Equatable {
     /// `chat-card-removed` names the one that went in `cardId`.
     var card: WorkbenchChatCard? = nil
     var cardId: String? = nil
+    /// `clientLog`: the client instance's key and its new or finished log entry.
+    var key: String? = nil
+    var entry: WorkbenchClientLogEntry? = nil
 }
 
 /// A canvas on the host (`GET /canvases/<id>`). `url` holds the page's key.

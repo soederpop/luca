@@ -122,6 +122,8 @@ enum TileKinds {
         register(PluginsContent.kind)
         register(EndpointsContent.kind)
         register(ServersContent.kind)
+        register(ClientsContent.kind)
+        register(ClientContent.kind)
         register(ChatServicesContent.kind)
         register(AiContent.kind)
         register(VoiceSetupContent.kind)

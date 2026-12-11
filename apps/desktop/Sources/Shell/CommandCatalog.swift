@@ -109,6 +109,14 @@ enum CommandCatalog {
             CommandVerb(name: "start", args: "<server> [options]", summary: "start a server"),
             CommandVerb(name: "stop", args: "[all]", summary: "stop the server in focus, or all"),
         ],
+        "luca-clients": [
+            CommandVerb(name: "new", args: "<client> [options]", summary: "make a client: a base URL, a port, name=value pairs or JSON"),
+            CommandVerb(name: "remove", summary: "take the client in focus off the list"),
+        ],
+        "luca-client": [
+            CommandVerb(name: "send", args: "[METHOD] <path> [json]", summary: "send a request through this client; with nothing the palette asks"),
+            CommandVerb(name: "call", args: "[method] [args]", summary: "call a method of this client; with nothing the palette lists them"),
+        ],
         "luca-chat-services": [
             CommandVerb(name: "start", args: "[assistants…] [default=<name>] [port=<n>] [token=<text>] [isolation=inline|process]", summary: "start a chat service; with no words the palette asks"),
             CommandVerb(name: "stop", args: "[port | key | all]", summary: "stop the chat service in focus, one by port or key, or all"),
