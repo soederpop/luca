@@ -12,6 +12,7 @@ import type { Entity } from '../../entity.js'
 import { State } from '../../state.js'
 import type { ToolsBundle } from '../../helper.js'
 import { delegationToolNames, delegationPromptKey } from '../delegation-policy.js'
+import { parseSamplePrompts, renderSamplePrompt, type SamplePrompt } from '../lib/sample-prompts.js'
 
 declare module 'luca/feature' {
 	interface AvailableFeatures {
@@ -518,6 +519,48 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 			return String(this.container.fs.readFile(this.aboutPath))
 		}
 		return undefined
+	}
+
+	/**
+	 * Sample prompts parsed from the `## Sample Prompts` section of ABOUT.md (or
+	 * the `about` option). Each `### Title` is one prompt and the text under it is
+	 * the message to send. Bodies can hold `{{name}}` or `{{name|default}}`
+	 * placeholders; fill them with `renderSamplePrompt()`. Empty when there is no
+	 * such section.
+	 *
+	 * @example
+	 * // ABOUT.md:
+	 * //   ## Sample Prompts
+	 * //   ### Summarize a file
+	 * //   Summarize {{path|README.md}} in three bullets.
+	 * assistant.samplePrompts
+	 * // [{ title: 'Summarize a file', prompt: 'Summarize {{path|README.md}} in three bullets.',
+	 * //    placeholders: [{ name: 'path', default: 'README.md' }] }]
+	 */
+	get samplePrompts(): SamplePrompt[] {
+		return parseSamplePrompts(this.about)
+	}
+
+	/**
+	 * Fill the placeholders of one sample prompt and return the message text.
+	 * Pick the prompt by its title or its index in `samplePrompts`. A value in
+	 * `values` wins over the placeholder's default; a placeholder with neither
+	 * stays as `{{name}}`. Throws when no prompt matches.
+	 *
+	 * @example
+	 * const text = assistant.renderSamplePrompt('Summarize a file', { path: 'docs/intro.md' })
+	 * await assistant.ask(text)
+	 */
+	renderSamplePrompt(titleOrIndex: string | number, values: Record<string, unknown> = {}): string {
+		const prompts = this.samplePrompts
+		const match = typeof titleOrIndex === 'number'
+			? prompts[titleOrIndex]
+			: prompts.find((p) => p.title === titleOrIndex) ?? prompts.find((p) => p.title.toLowerCase() === titleOrIndex.toLowerCase())
+		if (!match) {
+			const titles = prompts.map((p) => p.title).join(', ') || 'none'
+			throw new Error(`No sample prompt "${titleOrIndex}" for assistant ${this.name}. Sample prompts: ${titles}`)
+		}
+		return renderSamplePrompt(match.prompt, values)
 	}
 
 	/** Whether this assistant has a voice.yml configuration file. */

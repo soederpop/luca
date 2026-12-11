@@ -7,6 +7,7 @@ import { Bus } from '../../bus.js'
 import { State } from '../../state.js'
 import { InterceptorChain, type InterceptorFn, type InterceptorPoint, type InterceptorPoints } from './interceptor-chain.js'
 import { ConversationAbortError } from '../features/conversation.js'
+import { parseSamplePrompts, type SamplePrompt } from './sample-prompts.js'
 import type { AskOptions, ClearMessagesOptions, ContentPart, ConversationRouting, FailedTurnRecord, Message, MessageEdit, MessageSelector, SetProviderOptions } from '../features/conversation.js'
 import type { HostJournal, HostToolSpec, HostUseSpec } from './assistant-host.js'
 import type { Assistant } from '../features/assistant.js'
@@ -357,6 +358,8 @@ export class RemoteAssistant {
 	get resolvedFolder(): string { return this._assistant.folder ?? this.options.folder ?? '' }
 	/** The assistant's description (snapshot). */
 	get about(): string | undefined { return this._assistant.about ?? this.options.about }
+	/** Sample prompts parsed from the `## Sample Prompts` section of the description. */
+	get samplePrompts(): SamplePrompt[] { return parseSamplePrompts(this.about) }
 	/** CORE.md frontmatter (snapshot). */
 	get meta(): Record<string, any> { return this._assistant.meta ?? {} }
 	/** Free-form assistant settings (snapshot). */

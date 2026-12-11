@@ -7,6 +7,7 @@ import type { ConversationHistory, ConversationMeta, ConversationRecord } from '
 import type { InterceptorFn, InterceptorPoint, InterceptorPoints } from '../lib/interceptor-chain.js'
 import hashObject from '../../hash-object.js'
 import { deepMergeOptions } from '../lib/merge-options.js'
+import { parseSamplePrompts, type SamplePrompt } from '../lib/sample-prompts.js'
 import type { Helper } from '../../helper.js'
 import { RemoteAssistant, ISOLATION_OPTION_KEYS, type AssistantIsolation, type RemoteAssistantProcessOptions } from '../lib/remote-assistant.js'
 
@@ -34,6 +35,8 @@ export interface AssistantEntry {
 	hasVoice: boolean
 	/** Contents of ABOUT.md if present, undefined otherwise. */
 	about?: string
+	/** Sample prompts from the `## Sample Prompts` section of ABOUT.md; set only when there is at least one. */
+	samplePrompts?: SamplePrompt[]
 	/** Frontmatter metadata parsed from CORE.md. */
 	meta?: Record<string, any>
 	/** Which discovery location this definition came from ('registered' = runtime factory, no folder). */
@@ -559,6 +562,10 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 					hasHooks: fs.exists(`${folder}/hooks.ts`),
 					hasVoice: fs.exists(`${folder}/voice.yml`),
 					...(about != null && { about }),
+					...(() => {
+						const samplePrompts = parseSamplePrompts(about)
+						return samplePrompts.length ? { samplePrompts } : {}
+					})(),
 					...(meta != null && { meta }),
 				}
 			}
