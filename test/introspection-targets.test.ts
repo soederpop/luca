@@ -11,7 +11,6 @@ const root = join(import.meta.dir, '..')
 /** Registered helpers the scan leaves out on purpose, and why. */
 const EXEMPT: Record<string, string> = {
   'src/worker/features/': 'the Cloudflare worker runtime has its own build and no describe',
-  'src/web/clients/socket.ts': 'shares the id clients.websocket with the node client, whose docs it would replace in describe',
 }
 
 describe('introspection targets', () => {

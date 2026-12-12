@@ -217,7 +217,6 @@
     "inquirer": "9.3.7",
     "ioredis": "5.10.1",
     "isomorphic-vm": "0.0.1",
-    "isomorphic-ws": "5.0.0",
     "js-tiktoken": "1.0.21",
     "js-yaml": "4.3.2",
     "lodash-es": "4.18.0",

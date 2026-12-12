@@ -130,8 +130,8 @@ Fires when speech recognition ends
 ```ts
 const voice = container.feature('voice', { continuous: true, autoListen: true })
 
-voice.on('transcript', ({ text }) => {
- console.log('Heard:', text)
+voice.on('result', ({ finalTranscript }) => {
+ console.log('Heard:', finalTranscript)
 })
 
 // Or start manually

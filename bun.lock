@@ -38,7 +38,6 @@
         "inquirer": "9.3.7",
         "ioredis": "5.10.1",
         "isomorphic-vm": "0.0.1",
-        "isomorphic-ws": "5.0.0",
         "js-tiktoken": "1.0.21",
         "js-yaml": "4.3.2",
         "lodash-es": "4.18.0",
@@ -1040,8 +1039,6 @@
     "isexe": ["isexe@2.0.0", "", {}, "sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw=="],
 
     "isomorphic-vm": ["isomorphic-vm@0.0.1", "", {}, "sha512-Dum1bC/8eLFQrY8XstXEfmk4AAo41joIQ6+bhwL9rbgoMTpz6ICXQw0F9TgxdosgLbtcXBS6hxoqfo+LxKBPbw=="],
-
-    "isomorphic-ws": ["isomorphic-ws@5.0.0", "", { "peerDependencies": { "ws": "*" } }, "sha512-muId7Zzn9ywDsyXgTIafTry2sV3nySZeUDe6YedVd1Hvuuep5AsIlqK+XefWpYTyJG5e503F2xIuT2lcU6rCSw=="],
 
     "jackspeak": ["jackspeak@3.4.3", "", { "dependencies": { "@isaacs/cliui": "^8.0.2" }, "optionalDependencies": { "@pkgjs/parseargs": "^0.11.0" } }, "sha512-OGlZQpz2yfahA/Rd1Y8Cd9SIEsqvXkLVoSw/cgwhnhFMDbsQFeZYoJJ7bIZBS9BcamUW96asq/npPWugM+RQBw=="],
 

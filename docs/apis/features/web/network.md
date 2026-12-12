@@ -60,7 +60,7 @@ Fires when the browser loses network connectivity
 const network = container.feature('network')
 console.log(network.state.get('offline')) // false when online
 
-network.on('stateChanged', ({ offline }) => {
+network.on('stateChange', ({ offline }) => {
  console.log(offline ? 'Went offline' : 'Back online')
 })
 ```
