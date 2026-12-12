@@ -9,30 +9,13 @@
  * - generated.agi.ts: node features + servers + agi features
  */
 import '../src/introspection/scan.js';
+import { introspectionTargets } from '../src/introspection/targets.js';
 import { NodeContainer } from '../src/node/container.js';
-
-const targets = [
-  {
-    name: 'node',
-    src: ['src/node/features', 'src/clients', 'src/servers', 'src/container.ts', 'src/node/container.ts'],
-    outputPath: 'src/introspection/generated.node.ts',
-  },
-  {
-    name: 'web',
-    src: ['src/web/features', 'src/clients/speech-to-text.ts', 'src/clients/text-to-speech.ts', 'src/container.ts', 'src/web/container.ts'],
-    outputPath: 'src/introspection/generated.web.ts',
-  },
-  {
-    name: 'agi',
-    src: ['src/node/features', 'src/clients', 'src/servers', 'src/agi/features', 'src/container.ts', 'src/node/container.ts', 'src/agi/container.server.ts'],
-    outputPath: 'src/introspection/generated.agi.ts',
-  },
-];
 
 async function main() {
   const container = new NodeContainer();
 
-  for (const target of targets) {
+  for (const target of introspectionTargets) {
     console.log(`\n📦 Generating ${target.name} introspection data...`);
     console.log(`   📁 Sources: ${target.src.join(', ')}`);
     console.log(`   📄 Output: ${target.outputPath}`);

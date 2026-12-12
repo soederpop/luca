@@ -3,6 +3,7 @@ import { commands } from '../command.js'
 import { CommandOptionsSchema } from '../schemas/base.js'
 import type { ContainerContext } from '../container.js'
 import '../introspection/scan.js'
+import { introspectionTargets } from '../introspection/targets.js'
 import { findDependencyCycles } from '../introspection/dependencies.js'
 
 declare module '../command.js' {
@@ -115,29 +116,11 @@ async function introspect(options: z.infer<typeof argsSchema>, context: Containe
 		const { NodeContainer } = await import('../node/container.js')
 		const lucaContainer = new NodeContainer()
 
-		const targets = [
-			{
-				name: 'node',
-				src: ['src/node/features', 'src/clients', 'src/servers', 'src/container.ts', 'src/node/container.ts'],
-				outputPath: 'src/introspection/generated.node.ts',
-			},
-			{
-				name: 'web',
-				src: ['src/web/features', 'src/clients/speech-to-text.ts', 'src/clients/text-to-speech.ts', 'src/container.ts', 'src/web/container.ts'],
-				outputPath: 'src/introspection/generated.web.ts',
-			},
-			{
-				name: 'agi',
-				src: ['src/node/features', 'src/clients', 'src/servers', 'src/agi/features', 'src/container.ts', 'src/node/container.ts', 'src/agi/container.server.ts'],
-				outputPath: 'src/introspection/generated.agi.ts',
-			},
-		]
-
 		let totalWarnings = 0
 		const missingStability = new Map<string, string>()
 		const missingCategory = new Map<string, string>()
 
-		for (const target of targets) {
+		for (const target of introspectionTargets) {
 			console.log(`\nGenerating ${target.name} introspection data...`)
 			console.log(`  Sources: ${target.src.join(', ')}`)
 			console.log(`  Output: ${target.outputPath}`)
