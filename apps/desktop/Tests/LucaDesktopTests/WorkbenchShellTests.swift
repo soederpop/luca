@@ -123,6 +123,30 @@ final class WorkbenchShellTests: XCTestCase {
         XCTAssertNil(Shell.mainOwner(["app"]))
     }
 
+    func testWorkspaceLabelIsTheUsersNameNeverTheLayouts() throws {
+        var ws = Workspace()
+        XCTAssertNil(ws.label(ownerName: nil), "empty and unnamed")
+        ws.add(UUID(), frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+        ws.layout = LoadedLayout(name: "helper-chat")
+        XCTAssertEqual(ws.label(ownerName: "shop"), "shop")
+        XCTAssertEqual(ws.label(ownerName: nil), "desktop")
+
+        ws.name = Workspace.cleanName("  Bid   work\n")
+        XCTAssertEqual(ws.label(ownerName: "shop"), "Bid work")
+        XCTAssertNil(Workspace.cleanName("  "))
+
+        let saved = try JSONDecoder().decode(Workspace.self, from: JSONEncoder().encode(ws))
+        XCTAssertEqual(saved.name, "Bid work")
+        XCTAssertEqual(saved.layout?.name, "helper-chat", "saving the file still re-applies it here")
+    }
+
+    func testNewWorkTakesAnUnnamedWorkspaceFirst() {
+        var all = Array(repeating: Workspace(), count: 3)
+        all[0].name = "Bids"
+        XCTAssertEqual(Workspace.firstFree(in: all), 1)
+        XCTAssertEqual(Workspace.firstFree(in: [all[0]]), 0)
+    }
+
     func testProjectsOnScreenGetDifferentColorsWhileSlotsLast() {
         let names = ["luca", "shop", "acme", "site", "api", "docs", "tools", "web"]
         let slots = OwnerColors.slots(names: names, count: 8)

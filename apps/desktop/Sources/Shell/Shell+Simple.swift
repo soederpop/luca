@@ -72,7 +72,7 @@ extension Shell {
     }
 
     private func openSimple(_ uri: TileURI) {
-        guard let target = workspace.isEmpty ? current : workspaces.indices.first(where: { workspaces[$0].isEmpty }) else {
+        guard let target = workspace.isEmpty ? current : Workspace.firstFree(in: workspaces) else {
             return flash("Simple mode needs an empty workspace. Close the tiles of one first")
         }
         // An empty workspace has no tree to build: the first tile is its leaf.
@@ -87,7 +87,7 @@ extension Shell {
         guard let from = workspaceIndex(of: id) else { return }
         var target = from
         if Set(workspaces[from].tiles) != Set(workspaces[from].members(of: id)) {
-            guard let empty = workspaces.indices.first(where: { workspaces[$0].isEmpty }) else {
+            guard let empty = Workspace.firstFree(in: workspaces) else {
                 return flash("Simple mode needs an empty workspace. Close the tiles of one first")
             }
             if from != current { switchWorkspace(from) }

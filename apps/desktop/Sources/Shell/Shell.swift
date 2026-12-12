@@ -996,6 +996,7 @@ final class Shell: ObservableObject {
         case "luca.page": withProject("a web page of which project") { [weak self] in self?.askPage(in: $0) }
         case "luca.tools": withProject("tools of which project") { [weak self] in self?.pickTool(in: $0) }
         case "layouts.pick": pickLayout()
+        case "workspace.name": askWorkspaceName(current)
         case "capture.image": capture(.image)
         case "capture.tile": capture(.tile)
         case "capture.video": capture(.video)
@@ -1204,7 +1205,7 @@ final class Shell: ObservableObject {
         case "open-project", "project":
             openProject(path: rest)
         case "ws", "workspace":
-            if let n = Int(rest), (1...9).contains(n) { switchWorkspace(n - 1) } else { flash("Workspaces are 1 to 9") }
+            runWorkspaceCommand(rest)
         case "mode":
             let target = WorkspaceMode(rawValue: rest)
             if target == nil || target != workspace.mode { toggleMode() }
@@ -1402,9 +1403,12 @@ final class Shell: ObservableObject {
                 attach(Tile(id: id, content: content), frame: frame)
             }
         }
-        // A workspace whose every tile was skipped starts fresh, so it does
-        // not keep the name of a layout it no longer shows.
-        for index in restored.indices where restored[index].tiles.isEmpty { restored[index] = Workspace() }
+        // A workspace with no tiles left starts fresh, but keeps the user's name.
+        for index in restored.indices where restored[index].tiles.isEmpty {
+            let name = restored[index].name
+            restored[index] = Workspace()
+            restored[index].name = name
+        }
         workspaces = restored
         current = min(max(saved.current, 0), 8)
         if let id = saved.simple, tiles[id] != nil { simpleChat = id }

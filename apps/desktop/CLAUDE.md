@@ -244,6 +244,12 @@ owner colors). Colors are kit tokens only, so every theme (`Space T`) and
   colors (`Theme.ownerColor`, slots from `OwnerColors`) and workspace names
   (`Shell.workspaceLabel`, `mainOwner`) go by it. App tiles never count for
   a workspace's name.
+- **A workspace's name is the user's or its main project's, never a
+  layout's** (`Workspace.label`). `Space W`, `:ws name [text]` or a right
+  click on its number names it; `:ws unname` clears it. The name
+  (`Workspace.name`, in `state.json`) stays when tiles change or close;
+  blank slate clears it. New work takes an unnamed empty workspace first
+  (`Workspace.firstFree`).
 - **Old state never crashes.** `SavedState` decodes tiles one by one: an
   address that does not parse (another scheme) lands in `skipped` and is
   logged (`state.json: skipped …`); a parsed address with no kind is logged

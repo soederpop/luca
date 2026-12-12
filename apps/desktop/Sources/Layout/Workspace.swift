@@ -24,6 +24,9 @@ struct Workspace: Codable, Equatable {
     }
 
     var mode: WorkspaceMode = .free
+    /// The name the user gave it (`Space W`). Only the user sets or clears it:
+    /// it stays when the tiles change, close, or take a layout.
+    var name: String?
     /// Every tile on this workspace, in the order it opened.
     var tiles: [UUID] = []
     var tree: LayoutNode?
@@ -52,6 +55,24 @@ struct Workspace: Codable, Equatable {
     var layout: LoadedLayout?
 
     var isEmpty: Bool { tiles.isEmpty }
+
+    /// The first empty workspace for new work, one without a name if there is one.
+    static func firstFree(in workspaces: [Workspace]) -> Int? {
+        workspaces.indices.first { workspaces[$0].isEmpty && workspaces[$0].name == nil }
+            ?? workspaces.indices.first { workspaces[$0].isEmpty }
+    }
+
+    /// What the status line calls it: the user's name, else the main project,
+    /// else "desktop". Never the layout: that is a shape, not what is here.
+    func label(ownerName: String?) -> String? {
+        name ?? (isEmpty ? nil : ownerName ?? "desktop")
+    }
+
+    /// A typed name on one line, trimmed. Nil when nothing is left.
+    static func cleanName(_ typed: String) -> String? {
+        let text = typed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return text.isEmpty ? nil : text
+    }
 
     /// Free to organized, or back. Organized to free leaves every frame as
     /// the tree set it.
@@ -404,13 +425,14 @@ struct Workspace: Codable, Equatable {
 
     // MARK: Codable: CGRect as [x, y, w, h].
 
-    private enum Keys: String, CodingKey { case mode, tiles, tree, floating, frames, focused, nextSplit, display, groups, layout, hidden }
+    private enum Keys: String, CodingKey { case mode, name, tiles, tree, floating, frames, focused, nextSplit, display, groups, layout, hidden }
 
     init() {}
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         mode = try c.decodeIfPresent(WorkspaceMode.self, forKey: .mode) ?? .free
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)).flatMap { $0 }.flatMap(Self.cleanName)
         tiles = try c.decodeIfPresent([UUID].self, forKey: .tiles) ?? []
         tree = try c.decodeIfPresent(LayoutNode.self, forKey: .tree)
         floating = try c.decodeIfPresent(Set<UUID>.self, forKey: .floating) ?? []
@@ -431,6 +453,7 @@ struct Workspace: Codable, Equatable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Keys.self)
         try c.encode(mode, forKey: .mode)
+        try c.encodeIfPresent(name, forKey: .name)
         try c.encode(tiles, forKey: .tiles)
         try c.encodeIfPresent(tree, forKey: .tree)
         try c.encode(floating.sorted { $0.uuidString < $1.uuidString }, forKey: .floating)

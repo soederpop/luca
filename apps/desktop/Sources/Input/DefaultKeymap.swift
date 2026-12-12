@@ -95,6 +95,7 @@ bindings:
   luca.tools:           { key: "Space w", label: "this project's own tools (declared in workbench/)", scope: leader }
   luca.scaffold:        { key: "Space S", label: "scaffold a new helper of this project (feature, command, …)", scope: leader }
   layouts.pick:         { key: "Space l", label: "layouts", scope: leader }
+  workspace.name:       { key: "Space W", label: "name this workspace", scope: leader }
   capture.image:        { key: "Space i", label: "picture of this tile and its group (screen-captures)", scope: leader }
   capture.tile:         { key: "Space I", label: "picture of this tile alone", scope: leader }
   capture.video:        { key: "Space V", label: "movie of this tile and its group: start / stop", scope: leader }

@@ -56,7 +56,7 @@ enum CommandCatalog {
         CommandVerb(name: "capture", args: "[image | tile | video | screen | screen-video | stop | audio | mic]", summary: "a picture or movie of this tile and its group, or the whole screen; audio and mic turn sound in movies on or off", choices: ["image", "tile", "video", "screen", "screen-video", "stop", "audio", "mic"]),
         CommandVerb(name: "layout", args: "<save | load | edit> <name>", summary: "save, load or edit a layout", choices: ["save", "load", "edit", "list"]),
         CommandVerb(name: "mode", args: "[organized | free]", summary: "the workspace's mode", choices: ["organized", "free"]),
-        CommandVerb(name: "ws", aliases: ["workspace"], args: "<1-9>", summary: "go to a workspace"),
+        CommandVerb(name: "ws", aliases: ["workspace"], args: "<1-9 | name | unname> [text]", summary: "go to a workspace, or name this one", choices: ["name", "unname"]),
         CommandVerb(name: "solo", summary: "this tile alone"),
         CommandVerb(name: "hide", summary: "hide this tile: it stays open, off the screen"),
         CommandVerb(name: "unhide", aliases: ["show"], summary: "show this workspace's hidden tiles again"),

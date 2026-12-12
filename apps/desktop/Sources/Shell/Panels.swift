@@ -236,7 +236,7 @@ struct StatusLineView: View {
             ForEach(0..<9, id: \.self) { index in
                 let ws = shell.workspaces[index]
                 let isCurrent = index == shell.current
-                if isCurrent || !ws.isEmpty {
+                if isCurrent || !ws.isEmpty || ws.name != nil {
                     // The number to press, then what is there, in its project's color.
                     let label = shell.workspaceLabel(index)
                     let tint = label?.owner.map { Theme.ownerColor($0) } ?? palette.accent.color
@@ -257,6 +257,10 @@ struct StatusLineView: View {
                         .background(Capsule().fill(isCurrent ? tint : tint.opacity(0.12)))
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        Button("Name Workspace…") { shell.askWorkspaceName(index) }
+                        if ws.name != nil { Button("Clear Name") { shell.nameWorkspace(index, nil) } }
+                    }
                 }
             }
         }

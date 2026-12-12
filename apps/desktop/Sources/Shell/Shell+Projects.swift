@@ -95,18 +95,44 @@ extension Shell {
             switchWorkspace(home)
             return flash("\(name): workspace \(home + 1)")
         }
-        if let free = workspaces.indices.first(where: { workspaces[$0].isEmpty }) { switchWorkspace(free) }
+        if let free = Workspace.firstFree(in: workspaces) { switchWorkspace(free) }
         open(TileURI.luca(project: id, tool: "project"))
     }
 
-    /// A workspace's name for the status line: the project most of its tiles
-    /// belong to, or the layout it loaded. Nil for an empty workspace.
+    /// A workspace's name for the status line: the one the user gave it, else
+    /// the project most of its tiles belong to. Nil for an empty one with no name.
     func workspaceLabel(_ index: Int) -> (text: String, owner: String?)? {
         let ws = workspaces[index]
-        guard !ws.isEmpty else { return nil }
         let owner = Self.mainOwner(ws.tiles.compactMap { tiles[$0]?.owner })
-        if let layout = ws.layout?.name { return (layout, owner) }
-        return owner.map { (Self.ownerName($0), $0) } ?? ("desktop", nil)
+        return ws.label(ownerName: owner.map { Self.ownerName($0) }).map { ($0, owner) }
+    }
+
+    /// `Space W`, `:ws name`, or a right click on its number: ask for the name.
+    func askWorkspaceName(_ index: Int) {
+        PaletteController.shared.ask("name workspace \(index + 1)", initial: workspaces[index].name ?? "") { [weak self] text in
+            self?.nameWorkspace(index, text)
+        }
+    }
+
+    /// Name a workspace, or with nil go back to its project's name.
+    func nameWorkspace(_ index: Int, _ typed: String?) {
+        let name = typed.flatMap(Workspace.cleanName)
+        workspaces[index].name = name
+        scheduleSave()
+        flash(name.map { "Workspace \(index + 1) is “\($0)”" } ?? "Workspace \(index + 1) has no name of its own")
+    }
+
+    /// `:ws <1-9>`, `:ws name [text]`, `:ws unname`.
+    func runWorkspaceCommand(_ rest: String) {
+        let (verb, text, _) = CommandCatalog.split(rest)
+        switch verb {
+        case "name", "rename":
+            if text.isEmpty { askWorkspaceName(current) } else { nameWorkspace(current, text) }
+        case "unname": nameWorkspace(current, nil)
+        default:
+            guard let n = Int(rest), (1...9).contains(n) else { return flash("Usage: ws <1-9> | name <text> | unname") }
+            switchWorkspace(n - 1)
+        }
     }
 
     /// The owner with the most tiles. The app's own tiles do not count. A
