@@ -141,36 +141,36 @@ describe('GraphClient', () => {
     const gql = c.client('graph', { baseURL: 'https://api.example.com' })
 
     // Mock the post method to simulate a GraphQL response
-    spyOn(gql, 'postOrThrow').mockResolvedValue({
+    spyOn(gql, 'post').mockResolvedValue({
       data: { user: { name: 'Jon' } },
     })
 
     const result = await gql.query('{ user { name } }')
     expect(result).toEqual({ user: { name: 'Jon' } })
-    expect(gql.postOrThrow).toHaveBeenCalledWith('/graphql', { query: '{ user { name } }' })
+    expect(gql.post).toHaveBeenCalledWith('/graphql', { query: '{ user { name } }' }, { throwOnError: true })
   })
 
   it('query() passes variables and operationName', async () => {
     const c = new NodeContainer()
     const gql = c.client('graph', { baseURL: 'https://api.example.com' })
 
-    spyOn(gql, 'postOrThrow').mockResolvedValue({
+    spyOn(gql, 'post').mockResolvedValue({
       data: { user: { name: 'Jon' } },
     })
 
     await gql.query('query GetUser($id: ID!) { user(id: $id) { name } }', { id: '1' }, 'GetUser')
-    expect(gql.postOrThrow).toHaveBeenCalledWith('/graphql', {
+    expect(gql.post).toHaveBeenCalledWith('/graphql', {
       query: 'query GetUser($id: ID!) { user(id: $id) { name } }',
       variables: { id: '1' },
       operationName: 'GetUser',
-    })
+    }, { throwOnError: true })
   })
 
   it('mutate() posts to the endpoint and unwraps data', async () => {
     const c = new NodeContainer()
     const gql = c.client('graph', { baseURL: 'https://api.example.com' })
 
-    spyOn(gql, 'postOrThrow').mockResolvedValue({
+    spyOn(gql, 'post').mockResolvedValue({
       data: { createUser: { id: '1' } },
     })
 
@@ -183,7 +183,7 @@ describe('GraphClient', () => {
     const gql = c.client('graph', { baseURL: 'https://api.example.com' })
     const errors = [{ message: 'Not found' }]
 
-    spyOn(gql, 'postOrThrow').mockResolvedValue({
+    spyOn(gql, 'post').mockResolvedValue({
       data: null,
       errors,
     })

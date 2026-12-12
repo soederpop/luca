@@ -1,15 +1,19 @@
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import { createServer, type Server as HttpServer } from 'node:http'
 import { NodeContainer } from '../src/node/container'
-
-// Covers the agent-friendly fixes for the rest client:
-// - handleError merges the response body/headers back in (axios toJSON drops them)
-// - *OrThrow variants throw a real Error carrying status/code/data
+import { Client, RestClient } from '../src/client'
+import '../src/clients/civitai'
+import '../src/clients/comfyui'
+import '../src/clients/elevenlabs'
+import '../src/clients/voicebox'
 
 describe('RestClient error handling', () => {
   const container = new NodeContainer()
   let httpServer: HttpServer
   let port: number
+
+  const make = (options: Record<string, any> = {}) =>
+    container.client('rest', { baseURL: `http://localhost:${port}`, json: true, cached: false, ...options } as any)
 
   beforeAll(async () => {
     httpServer = createServer((req, res) => {
@@ -30,82 +34,103 @@ describe('RestClient error handling', () => {
     await new Promise<void>((resolve) => httpServer.close(() => resolve()))
   })
 
-  it('returned errors carry the parsed response body and headers', async () => {
-    const api = container.client('rest', { baseURL: `http://localhost:${port}`, json: true })
-    const result: any = await api.post('/users', {})
+  it('returns errors by default, with the parsed response body and headers', async () => {
+    const api = make()
+    expect((api.state as any).get('throwOnError')).toBe(false)
 
+    const result: any = await api.post('/users', {})
     expect(result.name).toBe('AxiosError')
     expect(result.status).toBe(422)
-    // the old handleError dropped these entirely
     expect(result.data).toEqual({ error: 'validation_failed', details: { name: 'required' } })
     expect(result.headers).toBeDefined()
   })
 
-  it('getOrThrow returns the parsed body on success', async () => {
-    const api = container.client('rest', { baseURL: `http://localhost:${port}`, json: true })
-    expect(await api.getOrThrow('/ok')).toEqual({ ok: true })
+  it('throwOnError: true throws a real Error from every verb and from request()', async () => {
+    const api = make({ throwOnError: true })
+    expect((api.state as any).get('throwOnError')).toBe(true)
+    expect(await api.get('/ok')).toEqual({ ok: true })
+
+    const calls: Record<string, () => Promise<any>> = {
+      GET: () => api.get('/nope'),
+      POST: () => api.post('/nope', {}),
+      PUT: () => api.put('/nope', {}),
+      PATCH: () => api.patch('/nope', {}),
+      DELETE: () => api.delete('/nope'),
+      OPTIONS: () => api.request({ method: 'OPTIONS', url: '/nope' }),
+    }
+    for (const [method, call] of Object.entries(calls)) {
+      const caught: any = await call().then(() => undefined, (err) => err)
+      expect(caught).toBeInstanceOf(Error)
+      expect(caught.status).toBe(422)
+      expect(caught.data).toEqual({ error: 'validation_failed', details: { name: 'required' } })
+      expect(caught.message).toContain(`${method} /nope failed with status 422`)
+      expect(caught.message).toContain('validation_failed')
+    }
   })
 
-  it('getOrThrow throws a real Error carrying status and data on HTTP failure', async () => {
-    const api = container.client('rest', { baseURL: `http://localhost:${port}`, json: true })
-
-    let caught: any
-    try {
-      await api.getOrThrow('/nope')
-    } catch (err) {
-      caught = err
-    }
-
-    expect(caught).toBeInstanceOf(Error)
-    expect(caught.status).toBe(422)
-    expect(caught.data).toEqual({ error: 'validation_failed', details: { name: 'required' } })
-    expect(caught.message).toContain('GET /nope failed with status 422')
-    expect(caught.message).toContain('validation_failed')
-  })
-
-  it('postOrThrow throws with status and data too', async () => {
-    const api = container.client('rest', { baseURL: `http://localhost:${port}`, json: true })
-
-    let caught: any
-    try {
-      await api.postOrThrow('/users', { nope: true })
-    } catch (err) {
-      caught = err
-    }
-
-    expect(caught).toBeInstanceOf(Error)
-    expect(caught.status).toBe(422)
-    expect(caught.data.error).toBe('validation_failed')
-  })
-
-  it('OrThrow variants throw on connection-level failures with a code', async () => {
-    const api = container.client('rest', { baseURL: 'http://localhost:59981', json: true })
-
-    let caught: any
-    try {
-      await api.getOrThrow('/anything')
-    } catch (err) {
-      caught = err
-    }
-
+  it('throws on connection-level failures with a code', async () => {
+    const api = make({ baseURL: 'http://localhost:59981', throwOnError: true })
+    const caught: any = await api.get('/anything').catch((err: any) => err)
     expect(caught).toBeInstanceOf(Error)
     expect(caught.status).toBeUndefined()
     expect(caught.code).toBeDefined()
   })
 
-  it('OrThrow failures still emit the failure event', async () => {
-    const api = container.client('rest', { baseURL: `http://localhost:${port}`, json: true })
-    const failures: any[] = []
-    api.on('failure', (err: any) => failures.push(err))
+  it('throwOnErrors() turns it on and off on a live client, and chains', async () => {
+    const api = make()
+    expect(api.throwOnErrors()).toBe(api)
+    await expect(api.get('/nope')).rejects.toThrow('GET /nope failed')
 
-    await api.deleteOrThrow('/users/1').catch(() => {})
-    expect(failures).toHaveLength(1)
+    api.throwOnErrors(false)
+    expect((await api.get('/nope')).status).toBe(422)
   })
 
-  it('all five OrThrow variants exist', () => {
-    const api = container.client('rest', { baseURL: `http://localhost:${port}` })
+  it('a per-request throwOnError wins over the client setting, both ways', async () => {
+    const strict = make({ throwOnError: true })
+    expect((await strict.get('/nope', {}, { throwOnError: false })).status).toBe(422)
+
+    const lenient = make()
+    await expect(lenient.get('/nope', {}, { throwOnError: true })).rejects.toThrow('GET /nope failed')
+  })
+
+  it('emits failure once, thrown or returned', async () => {
+    for (const throwOnError of [true, false]) {
+      const api = make({ throwOnError })
+      const failures: any[] = []
+      api.on('failure', (err: any) => failures.push(err))
+      await api.delete('/users/1').catch(() => {})
+      expect(failures).toHaveLength(1)
+    }
+  })
+
+  it('works on a subclass that does not redeclare the option', async () => {
+    class ThrowTestClient extends RestClient {
+      static override shortcut = 'clients.throwTest' as const
+      static override optionsSchema = Client.optionsSchema
+      static { Client.register(this, 'throwTest') }
+    }
+    void ThrowTestClient
+    const api = (container as any).client('throwTest', { baseURL: `http://localhost:${port}`, throwOnError: true })
+    await expect(api.get('/nope')).rejects.toThrow('GET /nope failed')
+  })
+
+  it('the wrapper clients throw by default', () => {
+    for (const id of ['comfyui', 'elevenlabs', 'voicebox', 'civitai']) {
+      expect((container as any).client(id, {}).state.get('throwOnError')).toBe(true)
+    }
+  })
+
+  it('the old OrThrow names still throw, even when a subclass replaces request()', async () => {
+    class OwnRequestClient extends RestClient {
+      static override shortcut = 'clients.ownRequest' as const
+      static { Client.register(this, 'ownRequest') }
+      override async request(): Promise<any> { return 'mine' }
+    }
+    void OwnRequestClient
+    const api = (container as any).client('ownRequest', { baseURL: `http://localhost:${port}` })
+    expect(await api.getOrThrow('/ok')).toEqual({ ok: true })
     for (const name of ['getOrThrow', 'postOrThrow', 'putOrThrow', 'patchOrThrow', 'deleteOrThrow']) {
-      expect(typeof (api as any)[name]).toBe('function')
+      await expect(api[name]('/nope')).rejects.toThrow('failed with status 422')
     }
   })
 })

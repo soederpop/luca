@@ -46,6 +46,7 @@ export class CivitaiClient<T extends CivitaiClientState> extends RestClient<T> {
     options = {
       ...options,
       baseURL: "https://civitai.com",
+      throwOnError: options.throwOnError ?? true,
     };
 
     super(options, context);
@@ -131,7 +132,7 @@ export class CivitaiClient<T extends CivitaiClientState> extends RestClient<T> {
       sort = 'Most Downloaded'
     }
 
-    return this.getOrThrow("/api/v1/models", {
+    return this.get("/api/v1/models", {
       ...params,
       sort,
       types: type
@@ -151,7 +152,7 @@ export class CivitaiClient<T extends CivitaiClientState> extends RestClient<T> {
    * ```
    */
   async getModel(modelId: string): Promise<ModelInfo> {
-    return this.getOrThrow(`/api/v1/models/${modelId}`);
+    return this.get(`/api/v1/models/${modelId}`);
   }
 
   override get container() {

@@ -90,6 +90,7 @@ export class ComfyUIClient extends RestClient<ComfyUIClientState, ComfyUIClientO
         ...options,
         baseURL: options.baseURL || "http://127.0.0.1:8000",
         json: options.json ?? true,
+        throwOnError: options.throwOnError ?? true,
       } as ComfyUIClientOptions,
       context
     );
@@ -133,7 +134,7 @@ export class ComfyUIClient extends RestClient<ComfyUIClientState, ComfyUIClientO
    * ```
    */
   async queuePrompt(prompt: Record<string, any>, clientId?: string): Promise<{ prompt_id: string; number: number }> {
-    return this.postOrThrow("/prompt", {
+    return this.post("/prompt", {
       prompt,
       client_id: clientId ?? this.clientId,
     });
@@ -145,7 +146,7 @@ export class ComfyUIClient extends RestClient<ComfyUIClientState, ComfyUIClientO
    * @returns Running and pending queue items
    */
   async getQueue(): Promise<{ queue_running: any[]; queue_pending: any[] }> {
-    return this.getOrThrow("/queue");
+    return this.get("/queue");
   }
 
   /**
@@ -155,7 +156,7 @@ export class ComfyUIClient extends RestClient<ComfyUIClientState, ComfyUIClientO
    * @returns History records keyed by prompt ID
    */
   async getHistory(promptId?: string): Promise<Record<string, any>> {
-    return this.getOrThrow(promptId ? `/history/${promptId}` : "/history");
+    return this.get(promptId ? `/history/${promptId}` : "/history");
   }
 
   /**
@@ -164,7 +165,7 @@ export class ComfyUIClient extends RestClient<ComfyUIClientState, ComfyUIClientO
    * @returns System statistics
    */
   async getSystemStats(): Promise<any> {
-    return this.getOrThrow("/system_stats");
+    return this.get("/system_stats");
   }
 
   /**
@@ -174,12 +175,12 @@ export class ComfyUIClient extends RestClient<ComfyUIClientState, ComfyUIClientO
    * @returns Object info keyed by node class name
    */
   async getObjectInfo(nodeClass?: string): Promise<any> {
-    return this.getOrThrow(nodeClass ? `/object_info/${nodeClass}` : "/object_info");
+    return this.get(nodeClass ? `/object_info/${nodeClass}` : "/object_info");
   }
 
   /** Interrupt the currently executing prompt. */
   async interrupt(): Promise<void> {
-    await this.postOrThrow("/interrupt", {});
+    await this.post("/interrupt", {});
   }
 
   /**
@@ -189,12 +190,12 @@ export class ComfyUIClient extends RestClient<ComfyUIClientState, ComfyUIClientO
    * @returns Array of model file names
    */
   async getModels(type?: string): Promise<string[]> {
-    return this.getOrThrow(type ? `/models/${type}` : "/models");
+    return this.get(type ? `/models/${type}` : "/models");
   }
 
   /** List available embedding models. */
   async getEmbeddings(): Promise<string[]> {
-    return this.getOrThrow("/embeddings");
+    return this.get("/embeddings");
   }
 
   /**

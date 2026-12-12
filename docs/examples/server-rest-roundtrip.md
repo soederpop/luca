@@ -77,7 +77,7 @@ console.log('GET /custom →', custom)
 
 ## Errors are returned, not thrown
 
-This is the rest client's most important contract — and the easiest to get wrong. HTTP errors (4xx/5xx) AND connection failures (ECONNREFUSED, DNS, timeouts) resolve with the error serialized as JSON. A `try/catch` around `api.get(...)` catches **nothing**. Inspect the returned shape instead.
+This is the rest client's most important contract — and the easiest to get wrong. HTTP errors (4xx/5xx) AND connection failures (ECONNREFUSED, DNS, timeouts) resolve with the error serialized as JSON. A `try/catch` around `api.get(...)` catches **nothing**. Inspect the returned shape instead, or create the client with `throwOnError: true` to get real exceptions.
 
 Burn through the rate limit to see it live — requests 2 and 3 pass, the 4th comes back as a 429 error object:
 
@@ -110,4 +110,4 @@ console.log('stopped:', server.state.get('stopped'))
 
 ## Summary
 
-Endpoint modules export `path` + method handlers, and `rateLimit`/`getRateLimit` for free per-IP throttling. Raw routes go through the `create` hook, `server.app.use()`, or `luca serve --setup`. The `rest` client returns parsed JSON on success and **returns error objects on any failure** — check `result?.name === 'AxiosError'` or `result?.code`, don't `try/catch`.
+Endpoint modules export `path` + method handlers, and `rateLimit`/`getRateLimit` for free per-IP throttling. Raw routes go through the `create` hook, `server.app.use()`, or `luca serve --setup`. The `rest` client returns parsed JSON on success and **returns error objects on any failure** — check `result?.name === 'AxiosError'` or `result?.code`, or pass `throwOnError: true` and use `try/catch`.

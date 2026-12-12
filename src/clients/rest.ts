@@ -2,7 +2,7 @@ import type { AxiosError, AxiosInstance, AxiosRequestConfig, AxiosStatic } from 
 import { Client, type ClientOptions, type ClientState } from '../client-base.js'
 import type { HelperStability, HelperCategory } from '../introspection/index.js'
 import type { ContainerContext } from '../container.js'
-import { ClientEventsSchema, ClientOptionsSchema } from '../schemas/base.js'
+import { ClientEventsSchema, ClientOptionsSchema, ClientStateSchema } from '../schemas/base.js'
 import { z } from 'zod'
 
 // Loaded on first use: axios pulls in form-data, node:crypto and the stream modules,
@@ -52,6 +52,17 @@ const SENSITIVE_KEY = /authorization|cookie|token|secret|api[-_]?key|password|pa
 const REDACTED = '[redacted]'
 
 /**
+ * A plain object from any realm. Project clients and the console run in a vm
+ * context with its own Object.prototype, so comparing with ours would let
+ * their bodies through unredacted.
+ */
+export function isPlainObject(value: any): boolean {
+  if (!value || typeof value !== 'object') return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === null || Object.getPrototypeOf(proto) === null
+}
+
+/**
  * Copy a value with the values of sensitive keys replaced. Walks plain
  * objects and arrays only; anything else (strings, buffers, FormData) is
  * kept by reference. Depth is capped so a huge response stays cheap.
@@ -59,8 +70,7 @@ const REDACTED = '[redacted]'
 export function redactRestPayload(value: any, depth = 0): any {
   if (depth > 6 || value === null || typeof value !== 'object') return value
   if (Array.isArray(value)) return value.map((v) => redactRestPayload(v, depth + 1))
-  const proto = Object.getPrototypeOf(value)
-  if (proto !== Object.prototype && proto !== null) return value
+  if (!isPlainObject(value)) return value
   const out: Record<string, any> = {}
   for (const [k, v] of Object.entries(value)) {
     out[k] = SENSITIVE_KEY.test(k) ? REDACTED : redactRestPayload(v, depth + 1)
@@ -91,14 +101,20 @@ export const RestClientOptionsSchema = ClientOptionsSchema.extend({
   ),
 }).describe('REST client options')
 
+export const RestClientStateSchema = ClientStateSchema.extend({
+  throwOnError: z.boolean().default(false).describe('Whether a failed request throws. Starts from the throwOnError option; change it with throwOnErrors()'),
+}).describe('REST client state')
+
 export type RestClientCacheConfig = z.infer<typeof RestClientCacheSchema>
 
 /**
- * Per-request axios config plus cache control: `cache: false` bypasses the
- * response cache for this request, `cache: { ttl }` overrides its TTL.
+ * Per-request axios config plus two controls of our own. `cache: false` bypasses
+ * the response cache for this request, `cache: { ttl }` overrides its TTL.
+ * `throwOnError` overrides the client's setting for this request only.
  */
 export type RestRequestOptions = AxiosRequestConfig & {
   cache?: boolean | { ttl?: number }
+  throwOnError?: boolean
 }
 
 declare module '../client' {
@@ -116,7 +132,13 @@ declare module '../client' {
  * no `{ data, status, headers }` wrapper. `await api.get('/users')` IS the
  * users payload, not an axios Response.
  *
- * **Errors are returned, not thrown.** This applies to HTTP error statuses (4xx/5xx)
+ * **Errors are returned, not thrown, unless you ask for `throwOnError`.** Pass
+ * `throwOnError: true` when you create the client and every failed request
+ * rejects with a real Error that carries `status`, `code`, `data` and `headers`.
+ * `api.throwOnErrors()` turns it on later, and `{ throwOnError }` in the last
+ * argument of a method overrides it for one call.
+ *
+ * Without it, errors come back as values. This applies to HTTP error statuses (4xx/5xx)
  * AND to connection-level failures (connection refused, DNS failures, timeouts).
  * In both cases the request methods resolve with the error serialized as JSON
  * (via `error.toJSON()`) instead of rejecting, and a `failure` event is emitted
@@ -135,10 +157,6 @@ declare module '../client' {
  * password, read `[redacted]`. A `response` fires for successes, HTTP errors,
  * connection failures and cache hits (`cached: true`). Calls made through the
  * raw `api.axios` skip both events.
- *
- * When a failure should be an exception instead, use the throwing variants —
- * `getOrThrow` / `postOrThrow` / `putOrThrow` / `patchOrThrow` / `deleteOrThrow`
- * — which reject with a real Error carrying `status`, `code`, and `data`.
  *
  * Configure once via options: `baseURL` prefixes every request path, and
  * `json: true` sets `Content-Type: application/json` + `Accept: application/json`
@@ -175,6 +193,17 @@ declare module '../client' {
  *
  * @example
  * ```typescript
+ * // throwOnError: a failed request is an exception, so try/catch works
+ * const strict = container.client('rest', { baseURL: 'https://api.example.com', json: true, throwOnError: true })
+ * try {
+ *   await strict.get('/nope')
+ * } catch (err) {
+ *   console.error(err.message, err.status, err.data) // 'GET /nope failed with status 404: ...' 404 { error: 'not_found' }
+ * }
+ * ```
+ *
+ * @example
+ * ```typescript
  * // Shared TTL response cache: repeated GETs are served from disk for 5 minutes,
  * // across every process in the project
  * const api = container.client('rest', {
@@ -189,7 +218,7 @@ declare module '../client' {
  *
  * @example
  * ```typescript
- * // Success versus failure. Nothing is thrown in either case.
+ * // Success versus failure without throwOnError. Nothing is thrown in either case.
  * const api = container.client('rest', { baseURL: 'https://api.example.com', json: true })
  *
  * const bikes = await api.get('/bikes', { color: 'red' }) // 2xx: the parsed body, here an array
@@ -253,12 +282,16 @@ export class RestClient<
   // annotated (not inferred) so subclasses outside this repo that still extend
   // ClientEventsSchema keep compiling; extend RestClientEventsSchema to list the new events
   static override eventsSchema: z.ZodObject<any> = RestClientEventsSchema
+  // annotated (not inferred) so subclasses that extend ClientStateSchema keep compiling
+  static override stateSchema: z.ZodObject<any> = RestClientStateSchema
   // annotated (not inferred) so subclasses can declare their own optionsSchema
   static override optionsSchema: z.ZodObject<any> = RestClientOptionsSchema
   static { Client.register(this, 'rest') }
 
   constructor(options: K, context: ContainerContext) {
     super(options, context);
+
+    this.throwOnErrors(!!this.options.throwOnError)
 
     this.axios = loadAxios().create({
       baseURL: this.baseURL,
@@ -292,6 +325,35 @@ export class RestClient<
    * ```
    */
   async beforeRequest(): Promise<void> {
+  }
+
+  /**
+   * Make every failed request on this client throw a real Error, instead of
+   * returning the error as a value. Same as the `throwOnError` option, for a
+   * client that already exists. The setting is `state.get('throwOnError')`.
+   *
+   * `container.client('rest', options)` gives the same instance for the same
+   * options, so this changes the client for everyone who holds it. Pass the
+   * option instead when other code may use the same options.
+   * @param enabled - Pass false to go back to returned errors
+   * @returns This client, so you can chain it
+   *
+   * @example
+   * ```typescript
+   * const api = container.client('rest', { baseURL: 'https://api.example.com', json: true }).throwOnErrors()
+   * console.log(api.state.get('throwOnError')) // true
+   *
+   * // One call that returns its error, on a client that throws
+   * const maybe = await api.get('/nope', {}, { throwOnError: false })
+   * if (maybe?.name === 'AxiosError') console.log(maybe.status)
+   *
+   * api.throwOnErrors(false) // back to returned errors
+   * ```
+   */
+  throwOnErrors(enabled: boolean = true): this {
+    // T is the subclass's own state type, which need not declare this key
+    ;(this.state as any).set('throwOnError', enabled)
+    return this
   }
 
   /** Whether JSON content-type headers should be set automatically. */
@@ -416,12 +478,13 @@ export class RestClient<
   }
 
   /**
-   * Shared request path for the non-throwing verb methods. Applies the
-   * response cache (when configured and the method is cacheable), sends the
-   * request, and returns the parsed body — or, on failure, the error as JSON
-   * (same returned-not-thrown semantics as the verb methods).
-   * @param config - Full axios request config, plus the per-request `cache` control
-   * @returns Parsed response body, or the error serialized as a plain object
+   * Shared request path for the verb methods. Applies the response cache
+   * (when configured and the method is cacheable), sends the request, and
+   * returns the parsed body. On failure it throws or returns the error, as
+   * `throwOnError` says.
+   * @param config - Full axios request config, plus the per-request `cache` and `throwOnError` controls
+   * @returns Parsed response body, or the error as a plain object when `throwOnError` is off
+   * @throws Error with `status`, `code`, `data` and `headers` on any request failure, when `throwOnError` is on
    *
    * @example
    * ```typescript
@@ -437,10 +500,45 @@ export class RestClient<
    * ```
    */
   async request(config: RestRequestOptions): Promise<any> {
+    return this.perform(config, config.throwOnError ?? !!(this.state as any).get('throwOnError'))
+  }
+
+  /** Send, then settle a failure the way the caller asked for. */
+  private async perform(config: RestRequestOptions, throwOnError: boolean): Promise<any> {
     const result = await this.send(config)
     if (result.ok) return result.data
-    if (result.error?.isAxiosError) return this.handleError(result.error)
-    throw result.error
+    if (!result.error?.isAxiosError) throw result.error
+    if (!throwOnError) return this.handleError(result.error)
+    this.emit('failure', result.error)
+    throw this.requestError(config, result.error)
+  }
+
+  /** The Error a failed request throws: status, code and body on it, a body summary in the message. */
+  private requestError(config: RestRequestOptions, e: AxiosError): Error {
+    const method = String(config.method || 'GET').toUpperCase()
+    const status = e.response?.status
+    const data = e.response?.data
+
+    let summary = ''
+    if (data !== undefined) {
+      try {
+        summary = typeof data === 'string' ? data : JSON.stringify(data)
+      } catch {
+        summary = String(data)
+      }
+      if (summary.length > 300) summary = `${summary.slice(0, 300)}…`
+    }
+
+    const reason = status
+      ? `status ${status}${summary ? `: ${summary}` : ''}`
+      : `${e.code || e.message}`
+    const error: any = new Error(`${method} ${config.url} failed with ${reason}`)
+    error.status = status
+    error.code = e.code
+    error.data = data
+    error.headers = e.response?.headers
+    error.cause = e
+    return error
   }
 
   /**
@@ -450,7 +548,7 @@ export class RestClient<
    */
   private async send(config: RestRequestOptions): Promise<{ ok: boolean; data?: any; error?: any }> {
     await this.beforeRequest()
-    const { cache: perRequest, ...axiosConfig } = config
+    const { cache: perRequest, throwOnError: _throwOnError, ...axiosConfig } = config
 
     // Payloads are redacted copies, so build them only when someone listens.
     const watched = this._events.hasListeners('request') || this._events.hasListeners('response')
@@ -518,8 +616,8 @@ export class RestClient<
 
   /**
    * Send a PATCH request. Returns the parsed response body directly (not an
-   * axios Response wrapper). On HTTP errors, returns the error as JSON instead
-   * of throwing — check the result's shape, don't try/catch.
+   * axios Response wrapper). A failed request returns the error as JSON,
+   * or throws when `throwOnError` is on.
    * @param url - Request path relative to baseURL
    * @param data - Request body (the partial update)
    * @param options - Additional axios request config (headers, timeout, etc.)
@@ -538,8 +636,8 @@ export class RestClient<
 
   /**
    * Send a PUT request. Returns the parsed response body directly (not an
-   * axios Response wrapper). On HTTP errors, returns the error as JSON instead
-   * of throwing — check the result's shape, don't try/catch.
+   * axios Response wrapper). A failed request returns the error as JSON,
+   * or throws when `throwOnError` is on.
    * @param url - Request path relative to baseURL
    * @param data - Request body (the full replacement representation)
    * @param options - Additional axios request config (headers, timeout, etc.)
@@ -558,8 +656,8 @@ export class RestClient<
 
   /**
    * Send a POST request. Returns the parsed response body directly (not an
-   * axios Response wrapper). On HTTP errors, returns the error as JSON instead
-   * of throwing — check the result's shape, don't try/catch.
+   * axios Response wrapper). A failed request returns the error as JSON,
+   * or throws when `throwOnError` is on.
    * @param url - Request path relative to baseURL
    * @param data - Request body (JSON-encoded when the `json` option is set)
    * @param options - Additional axios request config (headers, timeout, etc.)
@@ -588,8 +686,8 @@ export class RestClient<
 
   /**
    * Send a DELETE request. Returns the parsed response body directly (not an
-   * axios Response wrapper). On HTTP errors, returns the error as JSON instead
-   * of throwing — check the result's shape, don't try/catch. Note the second
+   * axios Response wrapper). A failed request returns the error as JSON,
+   * or throws when `throwOnError` is on. Note the second
    * argument is query params (like get), not a request body.
    * @param url - Request path relative to baseURL
    * @param params - Query parameters (serialized into the query string)
@@ -611,8 +709,8 @@ export class RestClient<
 
   /**
    * Send a GET request. Returns the parsed response body directly (not an
-   * axios Response wrapper). On HTTP errors, returns the error as JSON instead
-   * of throwing — check the result's shape, don't try/catch.
+   * axios Response wrapper). A failed request returns the error as JSON,
+   * or throws when `throwOnError` is on.
    * @param url - Request path relative to baseURL
    * @param params - Query parameters (serialized into the query string)
    * @param options - Additional axios request config (headers, timeout, etc.)
@@ -666,191 +764,36 @@ export class RestClient<
     }
   }
 
-  /**
-   * Shared implementation for the OrThrow request variants. Sends the request
-   * and returns the parsed body on success. On any failure — HTTP error status
-   * or connection-level failure — emits 'failure' and **throws** a real Error
-   * carrying `status` (numeric HTTP status, when there was a response),
-   * `code` (e.g. 'ECONNREFUSED'), and `data` (the parsed response body), with
-   * a body summary in the message.
-   * @param config - Full axios request config (method, url, data/params, headers, ...)
-   * @returns Parsed response body
-   * @throws Error with `status`, `code`, and `data` properties on any request failure
-   *
-   * @example
-   * ```typescript
-   * const api = container.client('rest', { baseURL: 'https://api.example.com', json: true })
-   * try {
-   *   await api.requestOrThrow({ method: 'POST', url: '/users', data: {} })
-   * } catch (err) {
-   *   console.error(err.status, err.data)   // 422 { error: 'validation_failed' }
-   * }
-   * ```
-   */
+  // The *OrThrow names came before the throwOnError option. They stay so existing
+  // callers keep working, and @internal keeps them out of `luca describe`. They go
+  // through perform(), not request(): subclasses replace request() with their own.
+
+  /** @internal @deprecated Use `throwOnError`. */
   async requestOrThrow(config: RestRequestOptions): Promise<any> {
-    const result = await this.send(config)
-    if (result.ok) return result.data
-    const e = result.error
-    if (!e?.isAxiosError) throw e
-    this.emit('failure', e)
-
-    const method = String(config.method || 'GET').toUpperCase()
-    const status = e.response?.status
-    const data = e.response?.data
-
-    let summary = ''
-    if (data !== undefined) {
-      try {
-        summary = typeof data === 'string' ? data : JSON.stringify(data)
-      } catch {
-        summary = String(data)
-      }
-      if (summary.length > 300) summary = `${summary.slice(0, 300)}…`
-    }
-
-    const reason = status
-      ? `status ${status}${summary ? `: ${summary}` : ''}`
-      : `${e.code || e.message}`
-    const error: any = new Error(`${method} ${config.url} failed with ${reason}`)
-    error.status = status
-    error.code = e.code
-    error.data = data
-    error.headers = e.response?.headers
-    error.cause = e
-    throw error
+    return this.perform(config, true)
   }
 
-  /**
-   * Send a GET request that **throws on failure** instead of returning the
-   * error. Use this when a failed request has no meaningful "inspect the
-   * returned error" semantics (auth checks, listings, lookups). The thrown
-   * Error carries `status`, `code`, and `data` (parsed response body).
-   * @param url - Request path relative to baseURL
-   * @param params - Query parameters (serialized into the query string)
-   * @param options - Additional axios request config (headers, timeout, etc.)
-   * @returns Parsed response body
-   * @throws Error with `status`, `code`, and `data` on HTTP or connection failure
-   *
-   * @example
-   * ```typescript
-   * const api = container.client('rest', { baseURL: 'https://api.example.com', json: true })
-   * try {
-   *   const me = await api.getOrThrow('/me')
-   * } catch (err) {
-   *   console.error(err.status, err.data)   // e.g. 401 { error: 'invalid_api_key' }
-   * }
-   * ```
-   */
+  /** @internal @deprecated Use `throwOnError` with get(). */
   async getOrThrow(url: string, params: any = {}, options: RestRequestOptions = {}): Promise<any> {
     return this.requestOrThrow({ ...options, method: 'GET', url, params })
   }
 
-  /**
-   * Send a POST request that **throws on failure** instead of returning the
-   * error. The thrown Error carries `status`, `code`, and `data` (parsed
-   * response body — validation details, API error codes).
-   * @param url - Request path relative to baseURL
-   * @param data - Request body (JSON-encoded when the `json` option is set)
-   * @param options - Additional axios request config (headers, timeout, etc.)
-   * @returns Parsed response body
-   * @throws Error with `status`, `code`, and `data` on HTTP or connection failure
-   *
-   * @example
-   * ```typescript
-   * const api = container.client('rest', { baseURL: 'https://api.example.com', json: true })
-   * try {
-   *   const created = await api.postOrThrow('/users', { name: 'Alice' })
-   * } catch (err) {
-   *   console.error(err.status, err.data)   // e.g. 422 { error: 'validation_failed' }
-   * }
-   * ```
-   */
+  /** @internal @deprecated Use `throwOnError` with post(). */
   async postOrThrow(url: string, data: any = {}, options: RestRequestOptions = {}): Promise<any> {
     return this.requestOrThrow({ ...options, method: 'POST', url, data })
   }
 
-  /**
-   * Send a PUT request that **throws on failure** instead of returning the
-   * error. The thrown Error carries `status`, `code`, and `data`.
-   * @param url - Request path relative to baseURL
-   * @param data - Request body (the full replacement representation)
-   * @param options - Additional axios request config (headers, timeout, etc.)
-   * @returns Parsed response body
-   * @throws Error with `status`, `code`, and `data` on HTTP or connection failure
-   *
-   * @example
-   * ```typescript
-   * // A local server to call, so the example runs anywhere
-   * const server = container.server('express')
-   * server.app.put('/users/:id', (req, res) => res.json({ id: req.params.id, ...req.body }))
-   * const port = await container.feature('networking').findOpenPort(3500)
-   * await server.start({ port })
-   *
-   * const api = container.client('rest', { baseURL: `http://localhost:${port}`, json: true })
-   * const updated = await api.putOrThrow('/users/42', { name: 'Alice', role: 'admin' })
-   * console.log(updated) // { id: '42', name: 'Alice', role: 'admin' }
-   *
-   * // No such route: the 404 is thrown, not returned
-   * try { await api.putOrThrow('/missing', {}) } catch (err) { console.log(err.message.split(':')[0]) }
-   * // 'PUT /missing failed with status 404'
-   * await server.stop()
-   * ```
-   */
+  /** @internal @deprecated Use `throwOnError` with put(). */
   async putOrThrow(url: string, data: any = {}, options: RestRequestOptions = {}): Promise<any> {
     return this.requestOrThrow({ ...options, method: 'PUT', url, data })
   }
 
-  /**
-   * Send a PATCH request that **throws on failure** instead of returning the
-   * error. The thrown Error carries `status`, `code`, and `data`.
-   * @param url - Request path relative to baseURL
-   * @param data - Request body (the partial update)
-   * @param options - Additional axios request config (headers, timeout, etc.)
-   * @returns Parsed response body
-   * @throws Error with `status`, `code`, and `data` on HTTP or connection failure
-   *
-   * @example
-   * ```typescript
-   * // A local server to call, so the example runs anywhere
-   * const server = container.server('express')
-   * server.app.patch('/users/:id', (req, res) => res.json({ id: req.params.id, ...req.body }))
-   * const port = await container.feature('networking').findOpenPort(3500)
-   * await server.start({ port })
-   *
-   * const api = container.client('rest', { baseURL: `http://localhost:${port}`, json: true })
-   * const patched = await api.patchOrThrow('/users/42', { role: 'viewer' })
-   * console.log(patched) // { id: '42', role: 'viewer' }
-   * await server.stop()
-   * ```
-   */
+  /** @internal @deprecated Use `throwOnError` with patch(). */
   async patchOrThrow(url: string, data: any = {}, options: RestRequestOptions = {}): Promise<any> {
     return this.requestOrThrow({ ...options, method: 'PATCH', url, data })
   }
 
-  /**
-   * Send a DELETE request that **throws on failure** instead of returning the
-   * error. Like `delete()`, the second argument is query params, not a body.
-   * The thrown Error carries `status`, `code`, and `data`.
-   * @param url - Request path relative to baseURL
-   * @param params - Query parameters (serialized into the query string)
-   * @param options - Additional axios request config (headers, timeout, etc.)
-   * @returns Parsed response body
-   * @throws Error with `status`, `code`, and `data` on HTTP or connection failure
-   *
-   * @example
-   * ```typescript
-   * // A local server to call, so the example runs anywhere
-   * const server = container.server('express')
-   * server.app.delete('/users/:id', (req, res) => res.json({ deleted: req.params.id, soft: req.query.soft }))
-   * const port = await container.feature('networking').findOpenPort(3500)
-   * await server.start({ port })
-   *
-   * const api = container.client('rest', { baseURL: `http://localhost:${port}`, json: true })
-   * const gone = await api.deleteOrThrow('/users/42', { soft: true }) // DELETE /users/42?soft=true
-   * console.log(gone) // { deleted: '42', soft: 'true' }
-   * await server.stop()
-   * ```
-   */
+  /** @internal @deprecated Use `throwOnError` with delete(). */
   async deleteOrThrow(url: string, params: any = {}, options: RestRequestOptions = {}): Promise<any> {
     return this.requestOrThrow({ ...options, method: 'DELETE', url, params })
   }

@@ -29,6 +29,22 @@ const updated = await api.put('/users/123', { name: 'Alice Updated' })
 await api.delete('/users/123')
 ```
 
+### When a request fails
+
+By default a failed request (a 4xx, a 5xx, or a server that is down) does not throw. The method returns the error as a plain object. Pass `throwOnError: true` to get a real exception instead:
+
+```typescript
+const api = container.client('rest', { baseURL: 'https://api.example.com', json: true, throwOnError: true })
+
+try {
+  await api.get('/users/nope')
+} catch (error) {
+  console.error(error.status, error.data) // 404 and the response body
+}
+```
+
+On a client that already exists, call `api.throwOnErrors()`. For one call only, pass `{ throwOnError: true }` as the last argument.
+
 ### REST Client Events
 
 ```typescript

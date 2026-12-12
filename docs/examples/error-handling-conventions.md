@@ -18,7 +18,7 @@ The framework's helpers do not all fail the same way — and several fail the *o
 
 The four to internalize:
 
-1. **`rest` returns errors** as values — try/catch catches nothing.
+1. **`rest` returns errors** as values — try/catch catches nothing, unless you pass `throwOnError: true`.
 2. **`diskCache.get` throws on a miss** — it does not return `undefined`.
 3. **`proc.execSync` throws on failure; `proc.execAndCapture` never throws** — check `.error`.
 4. **Registries are classes** — `Object.keys()` lies; use `.available`.
@@ -28,7 +28,8 @@ The four to internalize:
 The full walkthrough (HTTP errors, health-check idiom, rate limits) lives in [full-stack-slice.md](./full-stack-slice.md); here is just the reflex. A request to a dead port **resolves** — the error comes back as a plain serialized object, not a thrown exception, and `instanceof Error` is `false`. Connection failures carry a `code` (the exact string is runtime-dependent: `'ConnectionRefused'` under Bun, `'ECONNREFUSED'` under Node — never assert the exact string).
 
 ```ts
-const deadPort = await networking.findOpenPort(4720)
+// bare assignment, so the next block can use it
+deadPort = await networking.findOpenPort(4720)
 const down = container.client('rest', { baseURL: `http://localhost:${deadPort}` })
 
 const result = await down.get('/anything')
@@ -38,7 +39,23 @@ if (!result?.code) throw new Error('expected a connection error code on the retu
 console.log('dead server resolved to a value with code:', result.code)
 ```
 
-So never write `try { await api.get(...) } catch { ... }` and call it handled — inspect the shape of what came back (`result?.name === 'AxiosError'`, `result?.code`, `result?.status`).
+So on a default client, never write `try { await api.get(...) } catch { ... }` and call it handled — inspect the shape of what came back (`result?.name === 'AxiosError'`, `result?.code`, `result?.status`).
+
+When you want exceptions, ask for them with `throwOnError: true`. Every failed request then rejects with a real Error that carries `status`, `code` and `data`.
+
+```ts
+const strict = container.client('rest', { baseURL: `http://localhost:${deadPort}`, throwOnError: true })
+
+let thrown = null
+try {
+  await strict.get('/anything')
+} catch (err) {
+  thrown = err
+}
+
+if (!thrown?.code) throw new Error('expected throwOnError to throw an error with a code')
+console.log('strict client threw:', thrown.message)
+```
 
 ## 2. diskCache.get throws on a miss
 
@@ -132,7 +149,7 @@ console.log('removed scratch cache dir', cacheDir)
 
 ## The cheat sheet
 
-- **`rest` client** — failure is **returned** as a plain object. Detect: `result?.name === 'AxiosError'`, `result?.code`, `result?.status`.
+- **`rest` client** — failure is **returned** as a plain object. Detect: `result?.name === 'AxiosError'`, `result?.code`, `result?.status`. With `throwOnError: true` it **throws** instead.
 - **`diskCache.get`** — a miss **throws** `NotFoundError` (`code: 'ENOENT'`). Detect: try/catch, or guard with `has()` / `ensure()`.
 - **`proc.execSync`** — failure **throws**, exit code at `err.status`. Detect: try/catch.
 - **`proc.execAndCapture`** — always **resolves**; failure reports the real `exitCode` and sets `.error`. Detect: `result.exitCode === 0` (or `result.error === null`) means success.

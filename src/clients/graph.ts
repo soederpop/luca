@@ -49,7 +49,7 @@ export class GraphClient<
    * @param query - The GraphQL query string
    * @param variables - Optional variables for the query
    * @param operationName - Optional operation name when the query contains multiple operations
-   * @returns The `data` object of the GraphQL response, already unwrapped. A GraphQL-level error does not throw: it emits `graphqlError` and the data comes back with null fields. An HTTP failure (4xx/5xx, server down) THROWS an Error with `status` and `data`, unlike the plain rest client
+   * @returns The `data` object of the GraphQL response, already unwrapped. A GraphQL-level error does not throw: it emits `graphqlError` and the data comes back with null fields. An HTTP failure (4xx/5xx, server down) always THROWS an Error with `status` and `data`, whatever `throwOnError` says
    * @example
    * ```typescript
    * // (no-run) needs a GraphQL server. Requests go to baseURL + '/graphql' (the `endpoint` option changes the path)
@@ -108,7 +108,7 @@ export class GraphClient<
     if (variables) body.variables = variables
     if (operationName) body.operationName = operationName
 
-    const response = await this.postOrThrow(this.endpoint, body)
+    const response = await this.post(this.endpoint, body, { throwOnError: true })
 
     if (response?.errors?.length) {
       this.emit('graphqlError', response.errors)

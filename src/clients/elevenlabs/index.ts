@@ -93,6 +93,7 @@ export class ElevenLabsClient extends RestClient<ElevenLabsClientState, ElevenLa
     options = {
       ...options,
       baseURL: 'https://api.elevenlabs.io',
+      throwOnError: options.throwOnError ?? true,
     }
     super(options, context)
   }
@@ -142,7 +143,7 @@ export class ElevenLabsClient extends RestClient<ElevenLabsClientState, ElevenLa
    */
   override async connect(): Promise<this> {
     try {
-      await this.getOrThrow('/v1/models')
+      await this.get('/v1/models', {}, { throwOnError: true })
       await super.connect()
       this.emit('connected' as any)
       return this
@@ -175,7 +176,7 @@ export class ElevenLabsClient extends RestClient<ElevenLabsClientState, ElevenLa
     next_page_token?: string
   } = {}): Promise<any> {
     this.trackRequest()
-    const result = await this.getOrThrow('/v2/voices', options)
+    const result = await this.get('/v2/voices', options)
     if (result?.voices) {
       this.emit('voices', result.voices)
     }
@@ -198,7 +199,7 @@ export class ElevenLabsClient extends RestClient<ElevenLabsClientState, ElevenLa
    */
   async getVoice(voiceId: string): Promise<any> {
     this.trackRequest()
-    return this.getOrThrow(`/v1/voices/${voiceId}`)
+    return this.get(`/v1/voices/${voiceId}`)
   }
 
   /**
@@ -216,7 +217,7 @@ export class ElevenLabsClient extends RestClient<ElevenLabsClientState, ElevenLa
    */
   async listModels(): Promise<any[]> {
     this.trackRequest()
-    return this.getOrThrow('/v1/models')
+    return this.get('/v1/models')
   }
 
   /**

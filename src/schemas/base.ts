@@ -65,6 +65,8 @@ export const ClientStateSchema = HelperStateSchema.extend({
 export const ClientOptionsSchema = HelperOptionsSchema.extend({
   baseURL: z.string().optional().describe('Base URL for the client connection'),
   json: z.boolean().optional().describe('Whether to automatically parse responses as JSON'),
+  // here, next to json, because options a schema does not list are dropped, and most REST subclasses extend this one
+  throwOnError: z.boolean().optional().describe('REST clients: throw a real Error (with status, code and data) when a request fails. Off by default: the error is returned as a value'),
 }).describe('Base client options with connection settings')
 
 export const ServerStateSchema = HelperStateSchema.extend({

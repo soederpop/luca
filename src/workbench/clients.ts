@@ -556,7 +556,8 @@ export class ClientWorkbench extends Feature<ClientWorkbenchState, ClientWorkben
 			return { status: 409, body: { needsConfirm: true, error: `${method} ${joinUrl(baseURL, url)} goes off this Mac and may change data there` } }
 		}
 		const started = Date.now()
-		const config: any = { method, url }
+		// The log entry shows a failure, so a client set to throw must not throw here
+		const config: any = { method, url, throwOnError: false }
 		if (req.params && typeof req.params === 'object') config.params = req.params
 		if (req.body !== undefined && req.body !== null && req.body !== '') config.data = req.body
 		if (req.headers && typeof req.headers === 'object') config.headers = req.headers

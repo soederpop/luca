@@ -139,6 +139,7 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
     options = {
       ...options,
       baseURL: options.baseURL || process.env.VOICEBOX_URL || 'http://127.0.0.1:17493',
+      throwOnError: options.throwOnError ?? true,
     }
     super(options, context)
   }
@@ -163,7 +164,7 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
   async models(refresh = false): Promise<VoiceBoxModel[]> {
     if (!refresh && this.modelsCache && Date.now() - this.modelsCache.at < MODELS_TTL_MS) return this.modelsCache.models
     this.trackRequest()
-    const result = await this.getOrThrow('/models/status').catch((err: any) => { throw voiceboxError(err) })
+    const result = await this.get('/models/status').catch((err: any) => { throw voiceboxError(err) })
     const models: VoiceBoxModel[] = Array.isArray(result?.models) ? result.models : []
     this.modelsCache = { at: Date.now(), models }
     return models
@@ -267,7 +268,7 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
    */
   override async connect(): Promise<this> {
     try {
-      const health = await this.getOrThrow('/health')
+      const health = await this.get('/health', {}, { throwOnError: true })
       if (health?.status !== 'ok' && health?.status !== 'healthy') {
         // Accept any 200 response as healthy
       }
@@ -298,7 +299,7 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
    */
   async listProfiles(): Promise<any[]> {
     this.trackRequest()
-    const result = await this.getOrThrow('/profiles')
+    const result = await this.get('/profiles')
     const profiles = Array.isArray(result) ? result : []
     this.emit('profiles', profiles)
     return profiles
@@ -320,7 +321,7 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
    */
   async getProfile(profileId: string): Promise<any> {
     this.trackRequest()
-    return this.getOrThrow(`/profiles/${profileId}`)
+    return this.get(`/profiles/${profileId}`)
   }
 
   /**
@@ -343,7 +344,7 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
    */
   async createProfile(name: string, options: { description?: string; language?: string } = {}): Promise<any> {
     this.trackRequest()
-    return this.postOrThrow('/profiles', { name, ...options })
+    return this.post('/profiles', { name, ...options })
   }
 
   /**
@@ -367,7 +368,7 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
    */
   async listEffects(): Promise<any> {
     this.trackRequest()
-    return this.getOrThrow('/effects/available')
+    return this.get('/effects/available')
   }
 
   /**
@@ -469,7 +470,7 @@ export class VoiceBoxClient extends RestClient<VoiceBoxClientState, VoiceBoxClie
     if (options.effectsChain) body.effects_chain = options.effectsChain
 
     this.trackRequest(text.length)
-    return this.postOrThrow('/generate', body).catch((err: any) => { throw voiceboxError(err) })
+    return this.post('/generate', body).catch((err: any) => { throw voiceboxError(err) })
   }
 
   /**

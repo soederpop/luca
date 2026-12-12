@@ -73,7 +73,7 @@ The container provides more than you might expect. Before importing anything ext
 - **YAML** — `container.feature('yaml')` wraps `js-yaml`. Use `.parse(str)` and `.stringify(obj)`.
 - **SQLite** — `container.feature('sqlite')` for databases. Parameterized queries, tagged templates.
 - **Cross-process state** — `container.store('name', { schema })` opens a durable JSON document in `.luca/store/` shared by all luca processes. `await store.update(s => { s.count++ })` is a locked read-modify-write (concurrent commands can't lose each other's writes); `read()` always re-reads. `luca describe store` for the full guide.
-- **REST client** — `container.client('rest', { baseURL })`. Methods (`get`, `post`, etc.) return **parsed JSON directly**, not `{ data, status, headers }`. On HTTP errors, the error is returned (not thrown).
+- **REST client** — `container.client('rest', { baseURL })`. Methods (`get`, `post`, etc.) return **parsed JSON directly**, not `{ data, status, headers }`. A failed request returns the error as a value by default. Pass `throwOnError: true` in the options (or call `api.throwOnErrors()`) to get a thrown Error with `status`, `code` and `data`.
 - **Content DB** — `container.docs` (alias for `container.feature('contentDb')`) manages markdown documents with frontmatter. Query with `docs.query(docs.models.MyModel).fetchAll()`.
 - **Grep** — `container.feature('grep')` has `search()` and `todos()` for finding TODOs/FIXMEs/etc.
 - **chalk** — available as `container.feature('ui').colors`, not via `import('chalk')`.
