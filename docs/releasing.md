@@ -78,3 +78,28 @@ If npm succeeds but GitHub promotion fails, rerun the same command. An existing
 npm version is reused only if its integrity matches the newly built tarball;
 different contents stop the command. The command does not overwrite npm versions.
 `--skip-tests` applies only to the original tag-creation operation, never publishing.
+
+## Write the release notes
+
+```sh
+luca changelog --dry-run
+luca changelog
+```
+
+The command writes notes for the version in `package.json`, or for a tag you
+name. It covers every commit since the last published release, so the work in a
+draft you never published is not lost. A big release opens with what people can
+do now; a small one is a few bullets.
+
+`--dry-run` saves the text to `tmp/changelog/<tag>.md` and changes nothing on
+GitHub. Edit that file if you like: the next run publishes it as it is. Use
+`--fresh` to write it again. Notes a person wrote on GitHub are kept unless you
+pass `--force`.
+
+It also publishes the release and marks it latest when all of these are true:
+the tag is the version in `package.json`, the CI and Release workflows passed on
+that commit, and all five binaries are attached. If not, it says why, and only
+the notes change. It does not publish to npm, and warns when npm lacks the version.
+
+Words that must never be published go in `~/.luca/publish-scrub.txt`, one
+pattern per line. Notes that contain one are refused.

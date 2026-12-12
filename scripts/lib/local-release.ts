@@ -1,7 +1,8 @@
 import type { NodeContainer } from '../../src/node/container'
 
 const REGISTRY = 'https://registry.npmjs.org/'
-const ASSETS = ['luca-linux-x64', 'luca-linux-arm64', 'luca-darwin-x64', 'luca-darwin-arm64', 'luca-windows-x64.exe']
+/** The platform binaries every release must carry: install.sh and self-update download them. */
+export const ASSETS = ['luca-linux-x64', 'luca-linux-arm64', 'luca-darwin-x64', 'luca-darwin-arm64', 'luca-windows-x64.exe']
 
 export interface ReleaseWaitOptions {
   /** Maximum readiness wait in seconds; defaults to 30 minutes. */

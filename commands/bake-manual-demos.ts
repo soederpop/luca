@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { commands, CommandOptionsSchema } from 'luca'
 import type { ContainerContext } from 'luca'
+import { readPrivateRules } from '../scripts/lib/private-rules'
 
 declare module 'luca' {
   interface AvailableCommands {
@@ -77,26 +78,6 @@ function makeScrubber(project: string, repo: string, home: string, user: string,
 }
 
 const OUTSIDE_HOME = /~\/(?!my-project\b|luca\b)[\w@.]/
-
-/**
- * The publisher's own scrub list, kept outside the repo so its words never
- * land in public source. One rule per line: `pattern => replacement` rewrites
- * text, a bare `pattern` is forbidden and fails the bake if any page still
- * has it. Patterns are case-insensitive regular expressions. `#` starts a comment.
- */
-async function readPrivateRules(fs: any, file: string) {
-  const replace: Array<[RegExp, string]> = []
-  const forbid: RegExp[] = []
-  if (!fs.existsSync(file)) return { replace, forbid }
-  for (const raw of String(await fs.readFileAsync(file)).split('\n')) {
-    const line = raw.trim()
-    if (!line || line.startsWith('#')) continue
-    const [pattern, to] = line.split(/\s+=>\s+/)
-    if (to != null) replace.push([new RegExp(pattern!, 'gi'), to])
-    else forbid.push(new RegExp(pattern!, 'i'))
-  }
-  return { replace, forbid }
-}
 
 /** A one-line label for a tool call, the way the app's activity line names it. */
 function toolSummary(tool: string, input: any, scrub: (s: string) => string): string {
