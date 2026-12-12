@@ -3,6 +3,7 @@ import type { Helper } from '../../helper.js'
 import { FeatureStateSchema, FeatureOptionsSchema, FeatureEventsSchema } from '../../schemas/base.js'
 import { z } from 'zod'
 import { camelCase } from 'lodash-es'
+import { generateOpenAPIClient, resolveSpecRef, type OpenAPIClientOptions, type OpenAPIClientSource } from './openapi-client.js'
 
 declare module '../../feature.js' {
   interface AvailableFeatures {
@@ -78,6 +79,8 @@ export interface EndpointInfo {
   responses: Record<string, any>
   /** Whether the endpoint is deprecated */
   deprecated: boolean
+  /** The operation's own security requirements, when it overrides the spec's */
+  security?: Array<Record<string, string[]>>
 }
 
 export interface OpenAPIParameter {
@@ -86,6 +89,8 @@ export interface OpenAPIParameter {
   description: string
   required: boolean
   schema: any
+  /** False when an array goes as one comma list (`ids=1,2`) instead of a repeated key */
+  explode?: boolean
 }
 
 export interface OpenAIFunctionDef {
@@ -231,33 +236,13 @@ export class OpenAPI extends Feature<OpenAPIState, OpenAPIOptions> {
    * ```
    */
   async load(): Promise<this> {
-    const specUrl = this.specUrl
-    let raw: string
+    const raw = await this.fetchSpec()
 
-    const fsAvailable = (this.container as any).features?.available?.includes?.('fs')
-    if (!/^https?:\/\//.test(specUrl) && fsAvailable) {
-      raw = (this.container as any).feature('fs').readFile(specUrl) as string
-    } else {
-      const response = await this.executeFetch({
-        url: specUrl,
-        init: { headers: { ...this.options.headers } },
-        endpoint: 'load',
-        args: {},
-      })
-      if (!response.ok) {
-        throw new Error(`Failed to load OpenAPI spec from ${specUrl}: ${response.status} ${response.statusText}`)
-      }
-      raw = await response.text()
+    const spec = this.parseSpec(raw)
+    if (!spec || typeof spec !== 'object' || !spec.paths || typeof spec.paths !== 'object') {
+      throw new Error(`No OpenAPI spec at ${this.options.url}: the document has no "paths"`)
     }
-
-    try {
-      this._spec = JSON.parse(raw)
-    } catch (jsonErr) {
-      // Specs are commonly YAML — fall back when the yaml feature is around
-      const yamlAvailable = (this.container as any).features?.available?.includes?.('yaml')
-      if (!yamlAvailable) throw jsonErr
-      this._spec = (this.container as any).feature('yaml').parse(raw)
-    }
+    this._spec = spec
     this._endpoints = buildEndpointMap(this._spec)
 
     this.setState({
@@ -269,6 +254,44 @@ export class OpenAPI extends Feature<OpenAPIState, OpenAPIOptions> {
 
     this.emit('started', this._spec)
     return this
+  }
+
+  /**
+   * The spec document's text. A URL with no spec extension is read as an API
+   * base first (`<url>/openapi.json`), then as the spec itself, since many
+   * servers publish it at a path like `/v3/api-docs`.
+   */
+  private async fetchSpec(): Promise<string> {
+    const specUrl = this.specUrl
+    const fsAvailable = (this.container as any).features?.available?.includes?.('fs')
+    if (!/^https?:\/\//.test(specUrl) && fsAvailable) {
+      return String((this.container as any).feature('fs').readFile(specUrl))
+    }
+    const read = (url: string) => this.executeFetch({ url, init: { headers: { ...this.options.headers } }, endpoint: 'load', args: {} })
+    let response = await read(specUrl)
+    if (!response.ok && this.options.url && this.options.url !== specUrl) {
+      const direct = await read(this.options.url)
+      if (direct.ok) response = direct
+    }
+    if (!response.ok) {
+      throw new Error(`Failed to load OpenAPI spec from ${specUrl}: ${response.status} ${response.statusText}`)
+    }
+    return response.text()
+  }
+
+  /** JSON, or YAML when the yaml feature is around. */
+  private parseSpec(raw: string): any {
+    try {
+      return JSON.parse(raw)
+    } catch (jsonErr) {
+      const yamlAvailable = (this.container as any).features?.available?.includes?.('yaml')
+      if (!yamlAvailable) throw jsonErr
+      try {
+        return (this.container as any).feature('yaml').parse(raw)
+      } catch {
+        throw new Error(`No OpenAPI spec at ${this.options.url}: the document is neither JSON nor YAML`)
+      }
+    }
   }
 
   /** All parsed endpoints as an array */
@@ -593,6 +616,28 @@ export class OpenAPI extends Feature<OpenAPIState, OpenAPIOptions> {
   }
 
   /**
+   * Write the source of a Luca rest client for this API: one class with a
+   * typed, documented method per chosen endpoint, types for the schemas
+   * those endpoints use, and options for the auth the spec declares. Call
+   * `load()` first. It writes nothing to disk.
+   *
+   * @param {OpenAPIClientOptions} options - The client's `name`, and optionally which `operations` to include (`'GET /pets'` or endpoint names; all by default), `names` for the methods, and a `baseURL`
+   * @returns {OpenAPIClientSource} The TypeScript `code`, the `methods` it has, the `env` variables it reads, and `notes`
+   * @example
+   * ```typescript
+   * const api = container.feature('openapi', { url: 'shop.json' })
+   * await api.load()
+   * const made = api.toClient({ name: 'shop', operations: ['listBikes', 'GET /bikes/{bikeId}'] })
+   * console.log(made.methods.map((m) => m.signature))
+   * container.feature('fs').writeFile('clients/shop.ts', made.code)
+   * ```
+   */
+  toClient(options: OpenAPIClientOptions): OpenAPIClientSource {
+    if (!this._spec) throw new Error('Load the spec first: await api.load()')
+    return generateOpenAPIClient(this._spec, this.endpoints, { source: this.options.url, ...options })
+  }
+
+  /**
    * Return a compact JSON summary of all endpoints, useful for logging or REPL inspection.
    *
    * @returns {{ title: string, version: string, serverUrl: string, endpointCount: number, endpoints: object[] }} Serializable summary
@@ -651,26 +696,30 @@ function friendlyName(operationId: string | undefined, method: string, path: str
  */
 function buildEndpointMap(spec: any): Map<string, EndpointInfo> {
   const map = new Map<string, EndpointInfo>()
-  const paths = spec.paths || {}
 
-  for (const [path, pathItem] of Object.entries<any>(paths)) {
+  for (const [path, rawItem] of Object.entries<any>(spec.paths || {})) {
+    const pathItem = resolveSpecRef(spec, rawItem) || {}
     // Shared parameters at the path level
-    const sharedParams: OpenAPIParameter[] = (pathItem.parameters || []).map(normalizeParam)
+    const shared: any[] = (pathItem.parameters || []).map((p: any) => resolveSpecRef(spec, p))
 
     for (const method of ['get', 'post', 'put', 'patch', 'delete', 'options', 'head', 'trace']) {
       const operation = pathItem[method]
       if (!operation) continue
 
-      const name = friendlyName(operation.operationId, method, path)
-      const opParams: OpenAPIParameter[] = (operation.parameters || []).map(normalizeParam)
+      // Two operations can make one name (no operationId, or ids that differ
+      // only in punctuation). Number the later ones instead of losing them.
+      const base = friendlyName(operation.operationId, method, path)
+      let name = base
+      for (let n = 2; map.has(name); n++) name = `${base}${n}`
 
       // Merge path-level params with operation-level (operation overrides by name+in)
-      const paramKey = (p: OpenAPIParameter) => `${p.in}:${p.name}`
-      const merged = new Map<string, OpenAPIParameter>()
-      for (const p of sharedParams) merged.set(paramKey(p), p)
-      for (const p of opParams) merged.set(paramKey(p), p)
+      const merged = new Map<string, any>()
+      for (const p of [...shared, ...(operation.parameters || []).map((p: any) => resolveSpecRef(spec, p))]) {
+        if (p?.name) merged.set(`${p.in}:${p.name}`, p)
+      }
+      const params = [...merged.values()]
 
-      const endpoint: EndpointInfo = {
+      map.set(name, {
         name,
         operationId: operation.operationId || '',
         method,
@@ -678,17 +727,39 @@ function buildEndpointMap(spec: any): Map<string, EndpointInfo> {
         summary: operation.summary || '',
         description: operation.description || '',
         tags: operation.tags || [],
-        parameters: Array.from(merged.values()),
-        requestBody: operation.requestBody || null,
+        parameters: params.filter((p) => p.in !== 'body' && p.in !== 'formData').map(normalizeParam),
+        requestBody: operation.requestBody ? resolveSpecRef(spec, operation.requestBody) : swagger2Body(spec, operation, params),
         responses: operation.responses || {},
         deprecated: !!operation.deprecated,
-      }
-
-      map.set(name, endpoint)
+        ...(operation.security ? { security: operation.security } : {}),
+      })
     }
   }
 
   return map
+}
+
+/** Swagger 2 sends the body as a parameter. Give it the OpenAPI 3 shape, so nothing after this has to know. */
+function swagger2Body(spec: any, operation: any, params: any[]): any {
+  const body = params.find((p) => p.in === 'body')
+  if (body) return { description: body.description || '', required: !!body.required, content: { 'application/json': { schema: body.schema || {} } } }
+  const fields = params.filter((p) => p.in === 'formData')
+  if (!fields.length) return null
+  const consumes: string[] = operation.consumes || spec.consumes || []
+  const multipart = consumes.includes('multipart/form-data') || fields.some((p) => p.type === 'file')
+  const schema = {
+    type: 'object',
+    properties: Object.fromEntries(fields.map((p) => [p.name, p.type === 'file' ? { type: 'string', format: 'binary', description: p.description } : { ...swagger2Schema(p), description: p.description }])),
+    required: fields.filter((p) => p.required).map((p) => p.name),
+  }
+  return { required: schema.required.length > 0, content: { [multipart ? 'multipart/form-data' : 'application/x-www-form-urlencoded']: { schema } } }
+}
+
+/** A Swagger 2 parameter carries its schema fields itself. */
+function swagger2Schema(raw: any): any {
+  const schema: any = {}
+  for (const key of ['type', 'format', 'enum', 'items', 'default', 'minimum', 'maximum']) if (raw[key] !== undefined) schema[key] = raw[key]
+  return schema
 }
 
 function normalizeParam(raw: any): OpenAPIParameter {
@@ -697,7 +768,8 @@ function normalizeParam(raw: any): OpenAPIParameter {
     in: raw.in || 'query',
     description: raw.description || '',
     required: !!raw.required,
-    schema: raw.schema || {},
+    schema: raw.schema || raw.content?.['application/json']?.schema || swagger2Schema(raw),
+    ...(raw.explode === false || (raw.type === 'array' && raw.collectionFormat !== 'multi') ? { explode: false } : {}),
   }
 }
 

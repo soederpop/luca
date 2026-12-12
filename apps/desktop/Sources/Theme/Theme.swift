@@ -44,7 +44,7 @@ enum Theme {
         case "luca-command", "luca-run": return WorkbenchStyle.thingColor("commands")
         case "luca-endpoints", "luca-request", "luca-page": return WorkbenchStyle.thingColor("endpoints")
         case "luca-servers": return WorkbenchStyle.thingColor("servers")
-        case "luca-clients", "luca-client": return WorkbenchStyle.thingColor("clients")
+        case "luca-clients", "luca-client", "luca-new-client": return WorkbenchStyle.thingColor("clients")
         case "luca-docs", "luca-models", "luca-doc", "luca-contentbase": return WorkbenchStyle.thingColor("docs")
         case "luca-assistants", "luca-assistant", "luca-chat", "luca-chat-services", "luca-ai", "luca-voice": return WorkbenchStyle.thingColor("assistants")
         case "luca-recipes": return WorkbenchStyle.thingColor("recipes")

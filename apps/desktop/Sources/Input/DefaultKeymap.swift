@@ -263,12 +263,30 @@ bindings:
 
   lucaClients.down:     { key: "j", label: "next client", scope: kind.luca-clients }
   lucaClients.up:       { key: "k", label: "previous client", scope: kind.luca-clients }
-  lucaClients.new:      { key: "n", label: "make a client of this kind (a base URL for a rest client)", scope: kind.luca-clients }
+  lucaClients.new:      { key: "n", label: "use this client: make an instance (a base URL for a rest client)", scope: kind.luca-clients }
+  lucaClients.create:   { key: "N", label: "create a new client: from an OpenAPI spec, or blank", scope: kind.luca-clients }
   lucaClients.open:     { key: "Enter", label: "open this client's workbench, or make one", scope: kind.luca-clients }
   lucaClients.inspect:  { key: "o", label: "open the client's inspector (docs)", scope: kind.luca-clients }
   lucaClients.remove:   { key: "x", label: "take this client off the list", scope: kind.luca-clients }
   lucaClients.reload:   { key: "r", label: "reload", scope: kind.luca-clients }
   lucaClients.restart:  { key: "R", label: "restart the workbench host", scope: kind.luca-clients }
+
+  lucaNewClient.down:    { key: "j", label: "next call", scope: kind.luca-new-client }
+  lucaNewClient.up:      { key: "k", label: "previous call", scope: kind.luca-new-client }
+  lucaNewClient.toggle:  { key: "Enter", label: "pick or drop this call", scope: kind.luca-new-client }
+  lucaNewClient.all:     { key: "a", label: "pick or drop every call shown", scope: kind.luca-new-client }
+  lucaNewClient.group:   { key: "A", label: "pick or drop this group", scope: kind.luca-new-client }
+  lucaNewClient.filter:  { key: "/", label: "filter the calls", scope: kind.luca-new-client }
+  lucaNewClient.picked:  { key: "f", label: "show only the picked calls, or all", scope: kind.luca-new-client }
+  lucaNewClient.rename:  { key: "e", label: "rename this call's method", scope: kind.luca-new-client }
+  lucaNewClient.name:    { key: "n", label: "name the client", scope: kind.luca-new-client }
+  lucaNewClient.baseURL: { key: "b", label: "the API's base URL", scope: kind.luca-new-client }
+  lucaNewClient.code:    { key: "v", label: "show the code, or the calls", scope: kind.luca-new-client }
+  lucaNewClient.write:   { key: "w", label: "write the client to the project (asks first)", scope: kind.luca-new-client }
+  lucaNewClient.url:     { key: "l", label: "point at another spec", scope: kind.luca-new-client }
+  lucaNewClient.clients: { key: "u", label: "up to the clients tile", scope: kind.luca-new-client }
+  lucaNewClient.reload:  { key: "r", label: "read the spec again", scope: kind.luca-new-client }
+  lucaNewClient.restart: { key: "R", label: "restart the workbench host", scope: kind.luca-new-client }
 
   lucaClient.next:      { key: "j", label: "next call", scope: kind.luca-client }
   lucaClient.prev:      { key: "k", label: "previous call", scope: kind.luca-client }

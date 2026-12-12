@@ -8,6 +8,7 @@ export { Client, Client as default } from './client-base.js'
 
 /** HTTP REST client (axios-based). Re-exported so `import { RestClient } from 'luca/client'` works as documented. */
 export { RestClient } from './clients/rest.js'
+export type { RestRequestOptions, RestRequestRecord, RestResponseRecord } from './clients/rest.js'
 /** GraphQL client. Re-exported so `import { GraphClient } from 'luca/client'` works as documented. */
 export { GraphClient } from './clients/graph.js'
 /** WebSocket client. Re-exported so `import { WebSocketClient } from 'luca/client'` works as documented. */

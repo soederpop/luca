@@ -1263,6 +1263,11 @@ final class Shell: ObservableObject {
             }
         case "bootstrap", "new-project":
             bootstrapProject(path: rest)
+        case "new-client":
+            // `:new-client [url]`: with no URL the tile asks for one.
+            withProject("a new client in which project") { [weak self] project in
+                _ = self?.open(NewClientContent.address(project: project, url: rest.isEmpty ? nil : rest), near: self?.focusedId)
+            }
         case "scaffold":
             // `:scaffold [type] [name]`
             withProject("scaffold a helper in which project") { [weak self] project in

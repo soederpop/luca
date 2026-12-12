@@ -104,7 +104,86 @@ struct WorkbenchClientCallResult: Decodable, Equatable {
     let ms: Int?
 }
 
+/// `POST /clients/openapi/inspect`: what an OpenAPI spec offers.
+struct WorkbenchAPISpec: Decodable, Equatable {
+    struct Call: Decodable, Equatable, Identifiable {
+        /// `GET /pets/{petId}`.
+        let id: String
+        let method: String
+        let path: String
+        /// The method it becomes, unless renamed.
+        let name: String
+        let summary: String
+        let group: String
+        let deprecated: Bool
+    }
+
+    /// The address as the host completed it.
+    let url: String
+    let title: String
+    let version: String
+    let description: String
+    /// Empty when the spec names no server.
+    let baseURL: String
+    let suggestedName: String
+    /// In group order, as drawn.
+    let calls: [Call]
+    let text: String
+}
+
+/// A new client to preview or write (`POST /clients/openapi/preview|apply`).
+struct WorkbenchNewClientRequest: Encodable, Equatable {
+    var url: String
+    var name: String
+    var baseURL: String
+    /// Call ids.
+    var calls: [String]
+    /// Method names by call id, for the renamed ones.
+    var names: [String: String]
+    var overwrite = false
+    /// The preview's digest, with an apply.
+    var digest: String?
+}
+
+/// The file a new client would be.
+struct WorkbenchNewClient: Decodable, Equatable {
+    struct Method: Decodable, Equatable {
+        let id: String
+        let name: String
+        let signature: String
+    }
+
+    let change: WorkbenchChange
+    /// The registry id: `bikeShop`.
+    let id: String
+    let code: String
+    let methods: [Method]
+    let env: [String]
+}
+
+/// The answer to a write: the instance to open, or a restart when the file replaced a loaded client.
+struct WorkbenchNewClientWritten: Decodable, Equatable {
+    let id: String
+    let key: String?
+    let restart: Bool
+    let text: String
+}
+
 extension WorkbenchClient {
+    /// Read an OpenAPI spec. `again` fetches it a second time.
+    func inspectSpec(_ url: String, again: Bool = false) async throws -> WorkbenchAPISpec {
+        struct Body: Encodable { let url: String; let again: Bool }
+        return try await post("/clients/openapi/inspect", Body(url: url, again: again))
+    }
+
+    func previewNewClient(_ request: WorkbenchNewClientRequest) async throws -> WorkbenchNewClient {
+        try await post("/clients/openapi/preview", request)
+    }
+
+    func writeNewClient(_ request: WorkbenchNewClientRequest) async throws -> WorkbenchNewClientWritten {
+        try await post("/clients/openapi/apply", request)
+    }
+
     func clients() async throws -> WorkbenchClients {
         try await get("/clients")
     }

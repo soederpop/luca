@@ -124,6 +124,7 @@ enum TileKinds {
         register(ServersContent.kind)
         register(ClientsContent.kind)
         register(ClientContent.kind)
+        register(NewClientContent.kind)
         register(ChatServicesContent.kind)
         register(AiContent.kind)
         register(VoiceSetupContent.kind)

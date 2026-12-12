@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync } from 'node:fs'
 import { createServer, type Server as HttpServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseClientOptions, needsConfirm, isLoopbackUrl, clientPayload, parseRequestLine } from '../src/workbench/clients'
+import { suggestName } from '../src/workbench/openapi-clients'
 
 const CLI = join(join(import.meta.dir, '..'), 'src/cli/cli.ts')
 type Proc = ReturnType<typeof Bun.spawn>
@@ -204,5 +205,120 @@ describe('the clients routes', () => {
     expect((await get(`/clients/${key}`)).body.log).toEqual([])
     await post(`/clients/${key}/remove`)
     expect((await get(`/clients/${key}`)).status).toBe(404)
+  })
+})
+
+describe('a new client from an OpenAPI spec', () => {
+  const spec = () => ({
+    openapi: '3.0.0', info: { title: 'Bike Shop API', version: '2.1' }, servers: [{ url: '/' }],
+    paths: {
+      '/bikes': {
+        get: { operationId: 'listBikes', summary: 'List the bikes', tags: ['bikes'], responses: { 200: { content: { 'application/json': { schema: { type: 'array', items: { type: 'object' } } } } } } },
+        post: { operationId: 'createBike', summary: 'Add a bike', tags: ['bikes'], requestBody: { content: { 'application/json': { schema: { type: 'object' } } } }, responses: {} },
+      },
+      '/shops/{id}': { get: { operationId: 'getShop', tags: ['shops'], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }], responses: {} } },
+    },
+  })
+  let specServer: any
+  let url = ''
+  const request = (more: any = {}) => ({ url, name: 'bike shop', baseURL: apiUrl, calls: ['GET /bikes', 'POST /bikes'], names: { 'GET /bikes': 'bikes' }, ...more })
+
+  beforeAll(() => {
+    specServer = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json(spec()) })
+    url = `http://127.0.0.1:${specServer.port}/openapi.json`
+  })
+  afterAll(() => { specServer?.stop(true) })
+
+  it('completes and refuses addresses', async () => {
+    const { body } = await post('/clients/openapi/inspect', { url: url.replace('http://', '') })
+    expect(body.url).toBe(url)
+    expect((await post('/clients/openapi/inspect', { url: `https://${url}` })).body.url).toBe(url)
+    for (const bad of ['', 'https://', 'file:///etc/passwd', 'not here', './missing.json']) expect((await post('/clients/openapi/inspect', { url: bad })).status).toBe(400)
+  })
+
+  it('lists the calls by group with the method each becomes', async () => {
+    const { body } = await post('/clients/openapi/inspect', { url })
+    expect(body.suggestedName).toBe('bikeShop')
+    expect(body.calls.map((c: any) => [c.id, c.name, c.group])).toEqual([['GET /bikes', 'listBikes', 'bikes'], ['POST /bikes', 'createBike', 'bikes'], ['GET /shops/{id}', 'getShop', 'shops']])
+    expect(body.text).toBe('3 calls in 2 groups')
+  })
+
+  it('names a spec on disk by its place in the project, not by this machine', async () => {
+    writeFileSync(join(dir, 'spec.json'), JSON.stringify(spec()))
+    const { body } = await post('/clients/openapi/preview', request({ url: 'spec.json' }))
+    expect(body.code).toContain('from spec.json')
+    expect(body.code).not.toContain(dir)
+  })
+
+  it('previews and writes nothing', async () => {
+    const { body } = await post('/clients/openapi/preview', request())
+    expect(body.id).toBe('bikeShop')
+    expect(body.change.ok).toBe(true)
+    expect(body.change.files[0].display).toEndWith('/clients/bike-shop.ts')
+    expect(body.methods.map((m: any) => m.name)).toEqual(['bikes', 'createBike'])
+    expect(existsSync(join(dir, 'clients'))).toBe(false)
+  })
+
+  it('says what is wrong with a request', async () => {
+    const error = async (more: any) => { const r = await post('/clients/openapi/preview', request(more)); return [r.status, r.body.error] }
+    expect(await error({ calls: [] })).toEqual([400, 'Pick at least one call'])
+    expect((await error({ name: '../../x/1' }))[0]).toBe(200) // letters only are kept: it stays a name, never a path
+    expect((await error({ name: '!!' }))[1]).toContain('Name the client')
+    expect((await error({ names: { 'GET /bikes': 'delete' } }))[1]).toContain('already part')
+    const taken = await post('/clients/openapi/preview', request({ name: 'rest' }))
+    expect(taken.body.change.blocked).toContain('Luca already has')
+  })
+
+  it('refuses a write without the preview digest', async () => {
+    expect((await post('/clients/openapi/apply', request())).status).toBe(409)
+    expect(existsSync(join(dir, 'clients'))).toBe(false)
+  })
+
+  it('writes it, loads it with no restart, and its method works and has docs', async () => {
+    const { body: preview } = await post('/clients/openapi/preview', request())
+    const { status, body } = await post('/clients/openapi/apply', request({ digest: preview.change.digest }))
+    expect([status, body.restart]).toEqual([200, false])
+    expect(readFileSync(join(dir, 'clients/bike-shop.ts'), 'utf8')).toBe(preview.code)
+
+    const list = (await get('/clients')).body
+    expect(list.kinds.find((k: any) => k.id === 'bikeShop')).toMatchObject({ rest: true, instances: 1, origin: { kind: 'own' } })
+
+    const called = await post(`/clients/${body.key}/call`, { method: 'bikes', args: '' })
+    expect(called.body.result.text).toContain('red')
+    const detail = (await get(`/clients/${body.key}`)).body
+    expect(detail.log[0].line).toBe('GET /bikes')
+    expect(detail.methods.find((m: any) => m.name === 'bikes').description).toContain('List the bikes')
+    expect(detail.methods.map((m: any) => m.name)).not.toContain('beforeRequest')
+  })
+
+  it('never draws a token given as an option', async () => {
+    const made = await post('/clients/create', { id: 'bikeShop', options: 'token=SECRET' })
+    expect(made.body.instance.optionsText).toContain('token=[redacted]')
+    expect(JSON.stringify((await get('/clients')).body)).not.toContain('SECRET')
+  })
+
+  it('asks before it writes over an edited file', async () => {
+    const file = join(dir, 'clients/bike-shop.ts')
+    writeFileSync(file, readFileSync(file, 'utf8') + '\n// mine\n')
+    const { body } = await post('/clients/openapi/preview', request())
+    expect(body.change.needsOverwrite).toBe(true)
+    expect((await post('/clients/openapi/apply', request({ digest: body.change.digest }))).status).toBe(409)
+    expect(readFileSync(file, 'utf8')).toContain('// mine')
+    const again = (await post('/clients/openapi/preview', request({ overwrite: true }))).body
+    const done = await post('/clients/openapi/apply', request({ overwrite: true, digest: again.change.digest }))
+    expect(done.body.restart).toBe(true)
+    expect(readFileSync(file, 'utf8')).not.toContain('// mine')
+  })
+})
+
+describe('suggestName', () => {
+  const camel = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+(.)/g, (_, c) => c.toUpperCase())
+  const name = (title: string, base = 'https://api.acme.com', taken: string[] = []) => suggestName(title, base, (id) => taken.includes(id), camel)
+  it('keeps what names the API', () => {
+    expect(name('Swagger Petstore - OpenAPI 3.0')).toBe('petstore')
+    expect(name('GitHub v3 REST API')).toBe('github')
+    expect(name('API')).toBe('acme')
+    expect(name('The one true way to do many things')).toBe('acme')
+    expect(name('Stripe API', undefined, ['stripe'])).toBe('stripeApi')
   })
 })

@@ -8,6 +8,7 @@ import Combine
 ///
 /// `j`/`k` move over the instances, then the registry. `n` makes a client
 /// of the one in focus (it asks for options: a base URL for a rest client).
+/// `N` creates a new client class: from an OpenAPI spec, or a blank one.
 /// `Enter` opens an instance's workbench, or makes one of a registry row.
 /// `o` the inspector, `x` takes an instance off the list.
 /// `:new <client> [options]`, `:remove`.
@@ -62,6 +63,7 @@ final class ClientsContent: WorkbenchContent {
         case "lucaClients.down": select(cursor + 1)
         case "lucaClients.up": select(cursor - 1)
         case "lucaClients.new": newFocused()
+        case "lucaClients.create": createClass()
         case "lucaClients.open": openFocused()
         case "lucaClients.inspect": inspectFocused()
         case "lucaClients.remove": removeFocused()
@@ -92,6 +94,24 @@ final class ClientsContent: WorkbenchContent {
 
     func select(_ row: Row) {
         if let index = rows.firstIndex(where: { Self.same($0, row) }) { cursor = index }
+    }
+
+    /// `N`: a new client class for the project, from an OpenAPI spec or an empty one to fill in.
+    func createClass() {
+        PaletteController.shared.choose("create a new client in \(ProjectHub.shared.displayName(projectId))", [
+            PaletteChoice(title: "From an OpenAPI spec", detail: "point at its URL and pick the calls that become methods") { [weak self] in self?.askSpec() },
+            PaletteChoice(title: "Blank client", detail: "an empty class to fill in") { [weak self] in
+                guard let self else { return }
+                Shell.shared.scaffold(in: self.projectId, type: "client")
+            },
+        ])
+    }
+
+    func askSpec() {
+        PaletteController.shared.ask("address of an OpenAPI spec (URL, or a file of this project)") { [weak self] text in
+            guard let self else { return }
+            Shell.shared.open(NewClientContent.address(project: self.projectId, url: text.trimmingCharacters(in: .whitespaces)), near: self.tileId)
+        }
     }
 
     /// `n`: a new instance of the client in focus, or of the instance's class.
@@ -250,13 +270,16 @@ struct ClientsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
+            ClientButton(title: "Create a client", symbol: "plus", color: tint, filled: true) { model.createClass() }
+                .fixedSize()
+                .keyBadge("lucaClients.create")
         }
     }
 
     private func inUse(_ view: WorkbenchClients) -> some View {
         WorkbenchSection(title: "In use", count: view.instances.count, color: p.good.color) {
             if view.instances.isEmpty {
-                Text("No client is in use. Pick one below and press n, then give it a base URL.")
+                Text("No client is in use. Pick one below and press n to use it, or N to create a new one.")
                     .font(WorkbenchStyle.body)
                     .foregroundStyle(p.textFaint.color)
                     .padding(.vertical, KitTokens.Space.s3)
@@ -407,7 +430,7 @@ private struct ClientKindCard: View {
                         }
                     }
                     Spacer(minLength: KitTokens.Space.s4)
-                    ClientButton(title: "New", symbol: "plus", color: p.good.color, filled: focused, action: onNew)
+                    ClientButton(title: "Use", symbol: "play.fill", color: p.good.color, filled: focused, action: onNew)
                         .modifier(ClientFocusedKey(action: "lucaClients.new", on: focused))
                 }
                 if focused, !kind.options.isEmpty {

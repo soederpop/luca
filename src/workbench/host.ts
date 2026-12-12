@@ -41,6 +41,7 @@ import type { ClientWorkbench } from './clients.js'
 import { AssistantEditor } from './assistant-editor.js'
 import { helperSourceView, saveHelperSource } from './helper-source.js'
 import { helperBrief } from './helper-brief.js'
+import { refreshHelperDocs } from './helper-docs.js'
 import { serveDesktopKit } from '../web/desktop/index.js'
 
 export type WorkbenchHostOptions = {
@@ -206,6 +207,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	const servers = new ServerControl(container, runs, (frame) => broadcast(frame), () => origins())
 	const clientTile = container.feature('clientWorkbench') as ClientWorkbench
 	clientTile.origins = () => origins()
+	clientTile.originsChanged = () => { originIndex = undefined }
 	let clientsTimer: any
 	clientTile.on('changed', () => {
 		// One `clients` frame after a burst of calls.
@@ -258,7 +260,10 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	}, (frame) => broadcast(frame))
 	chats.editor = editor
 	// The inspector: a chat about a helper gets its docs and source as a brief.
-	chats.helperBrief = (registry, id) => helperBrief(container, origins(), registry, id, toJsonSafe)
+	chats.helperBrief = async (registry, id) => {
+		await refreshHelperDocs(container, registry, origins().of(registry, id))
+		return helperBrief(container, origins(), registry, id, toJsonSafe)
+	}
 
 	/** Refuses Host headers that are not loopback (DNS rebinding). */
 	const loopbackHost = (req: IncomingMessage): boolean => /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(String(req.headers.host || ''))
@@ -408,6 +413,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 		}
 
 		if (method === 'GET' && seg[0] === 'helper' && seg.length === 3) {
+			await refreshHelperDocs(container, seg[1]!, origins().of(seg[1]!, seg[2]!))
 			const view = await helperView(container, seg[1]!, seg[2]!, toJsonSafe, origins())
 			return view ? sendJson(res, 200, view) : sendJson(res, 404, { error: `unknown helper: ${seg[1]}.${seg[2]}` })
 		}
@@ -573,6 +579,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 
 		// --- Clients of the registry, made and watched in this container ---
 		if (method === 'GET' && path === '/clients') {
+			await clientTile.refreshDocs()
 			return sendJson(res, 200, clientTile.view)
 		}
 
@@ -584,9 +591,21 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 			return sendJson(res, answer.status, answer.body)
 		}
 
-		if (seg[0] === 'clients' && seg.length >= 2 && seg[1] !== 'create') {
+		// --- A new client class from an OpenAPI spec ---
+		if (method === 'POST' && seg[0] === 'clients' && seg[1] === 'openapi' && seg.length === 3) {
+			let body: any
+			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
+			const answer = seg[2] === 'inspect' ? await clientTile.inspectSpec(body?.url, body?.again === true)
+				: seg[2] === 'preview' ? await clientTile.previewNew(body)
+				: seg[2] === 'apply' ? await clientTile.applyNew(body)
+				: { status: 404, body: { error: 'not found' } }
+			return sendJson(res, answer.status, answer.body)
+		}
+
+		if (seg[0] === 'clients' && seg.length >= 2 && seg[1] !== 'create' && seg[1] !== 'openapi') {
 			const key = seg[1]!
 			if (method === 'GET' && seg.length === 2) {
+				await clientTile.refreshDocs()
 				const detail = clientTile.detail(key)
 				return detail ? sendJson(res, 200, detail) : sendJson(res, 404, { error: 'no such client instance' })
 			}

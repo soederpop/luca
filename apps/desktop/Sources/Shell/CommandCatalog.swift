@@ -44,6 +44,7 @@ enum CommandCatalog {
         CommandVerb(name: "chat", aliases: ["assistant"], args: "[assistant]", summary: "start a chat"),
         CommandVerb(name: "edit-assistant", args: "[name]", summary: "the assistant editor"),
         CommandVerb(name: "new-doc", args: "[Model] [title]", summary: "a new contentbase document"),
+        CommandVerb(name: "new-client", args: "[openapi url]", summary: "a new client from an OpenAPI spec"),
         CommandVerb(name: "scaffold", args: "[type] [name]", summary: "luca scaffold a helper"),
         CommandVerb(name: "bootstrap", aliases: ["new-project"], args: "[path]", summary: "a new luca project"),
         CommandVerb(name: "terminal", aliases: ["term"], summary: "a shell in the project folder"),
@@ -112,6 +113,14 @@ enum CommandCatalog {
         "luca-clients": [
             CommandVerb(name: "new", args: "<client> [options]", summary: "make a client: a base URL, a port, name=value pairs or JSON"),
             CommandVerb(name: "remove", summary: "take the client in focus off the list"),
+        ],
+        "luca-new-client": [
+            CommandVerb(name: "spec", args: "<url>", summary: "point at another OpenAPI spec"),
+            CommandVerb(name: "pick", args: "<text>", summary: "pick every call with this text"),
+            CommandVerb(name: "filter", args: "[text]", summary: "show only calls with this text"),
+            CommandVerb(name: "name", args: "<name>", summary: "name the client"),
+            CommandVerb(name: "base", args: "<url>", summary: "the API's base URL"),
+            CommandVerb(name: "write", summary: "write the client to the project (asks first)"),
         ],
         "luca-client": [
             CommandVerb(name: "send", args: "[METHOD] <path> [json]", summary: "send a request through this client; with nothing the palette asks"),

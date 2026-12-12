@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
+import vm from 'node:vm'
 import { createServer, type Server as HttpServer } from 'node:http'
 import { NodeContainer } from '../src/node/container'
 import { redactRestPayload } from '../src/clients/rest'
@@ -130,6 +131,11 @@ describe('RestClient request/response events', () => {
 })
 
 describe('redactRestPayload', () => {
+  it('redacts objects made in another realm, as project clients and the console make them', () => {
+    const body = vm.runInNewContext('({ user: "ann", password: "hunter2", deep: [{ token: "t" }] })')
+    expect(JSON.stringify(redactRestPayload(body))).toBe('{"user":"ann","password":"[redacted]","deep":[{"token":"[redacted]"}]}')
+  })
+
   it('leaves non-plain objects alone and does not touch the input', () => {
     const input = { token: 't', list: [{ secret: 's', keep: 1 }], when: new Date(0) }
     const out = redactRestPayload(input)

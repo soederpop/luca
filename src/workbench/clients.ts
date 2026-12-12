@@ -11,11 +11,14 @@ import { z } from 'zod'
 import { Feature } from '../node/feature.js'
 import { FeatureStateSchema, FeatureOptionsSchema, FeatureEventsSchema } from '../schemas/base.js'
 import { allHelperInstances } from '../container.js'
-import { RestClient } from '../clients/rest.js'
+import { RestClient, isPlainObject, redactRestPayload } from '../clients/rest.js'
 import { valueTree, type TreeNode } from './console.js'
 import { methodsOf, parseArgs, displayText, type WorkbenchMethod } from './views.js'
 import { parseServerOptions } from './servers.js'
 import type { Origins } from './views.js'
+import { refreshHelperDocs } from './helper-docs.js'
+import { applyPlan } from './changes.js'
+import { planNewClient, specView, type NewClientRequest } from './openapi-clients.js'
 
 export type ClientOption = { name: string; type: string; description: string }
 
@@ -114,6 +117,7 @@ type Tracked = {
 	off: () => void
 }
 
+const HOOKS = new Set(['beforeRequest', 'afterInitialize'])
 const LOG_SIZE = 200
 const TEXT_MAX = 20_000
 const CALL_TIMEOUT_MS = 30_000
@@ -141,7 +145,7 @@ function cap(text: string): string {
 /** A body, query or response, shaped to draw. */
 export function clientPayload(value: any): ClientPayload {
 	if (value === undefined || value === null || value === '') return { kind: 'empty', text: '', tree: null }
-	if (typeof value === 'object' && (Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype)) {
+	if (typeof value === 'object' && (Array.isArray(value) || isPlainObject(value))) {
 		if (!Array.isArray(value) && Object.keys(value).length === 0) return { kind: 'empty', text: '', tree: null }
 		let text = ''
 		try { text = JSON.stringify(value, null, 2) } catch { text = String(value) }
@@ -280,6 +284,55 @@ export class ClientWorkbench extends Feature<ClientWorkbenchState, ClientWorkben
 	private dismissed = new Set<string>()
 	/** Set by the host: where each client class comes from. */
 	origins?: () => Origins
+	/** Set by the host: the project has a new helper file, so read the origins again. */
+	originsChanged?: () => void
+
+	/** Read the JSDoc of the project's own clients. Call it before `view` or `detail`. */
+	async refreshDocs(only?: string): Promise<void> {
+		const origins = this.origins?.()
+		if (!origins) return
+		const ids: string[] = only ? [only] : [...((this.container as any).clients?.available ?? [])]
+		for (const id of ids) await refreshHelperDocs(this.container, 'clients', origins.of('clients', id) as any)
+	}
+
+	/** What an OpenAPI spec offers, for the new client tile. */
+	async inspectSpec(url: unknown, again = false): Promise<{ status: number; body: any }> {
+		try { return { status: 200, body: await specView(this.container, url, again) } } catch (err: any) { return { status: 400, body: { error: String(err?.message ?? err) } } }
+	}
+
+	/** The file a new client would be, and its plan. Writes nothing. */
+	async previewNew(req: NewClientRequest): Promise<{ status: number; body: any }> {
+		try { return { status: 200, body: (await planNewClient(this.container, this.origins!(), req)).view } } catch (err: any) { return { status: 400, body: { error: String(err?.message ?? err) } } }
+	}
+
+	/**
+	 * Write a new client's file, load it, and list an instance of it. Takes
+	 * the preview's digest. One written over another needs a host restart:
+	 * a class that is registered stays until then.
+	 */
+	async applyNew(req: NewClientRequest): Promise<{ status: number; body: any }> {
+		let planned
+		try { planned = await planNewClient(this.container, this.origins!(), req) } catch (err: any) { return { status: 400, body: { error: String(err?.message ?? err) } } }
+		const { plan, view, file } = planned
+		if (req.digest !== view.change.digest) return { status: 409, body: { error: 'The file changed since the preview. Look at it again.', view } }
+		if (!view.change.ok) return { status: 409, body: { error: view.change.blocked || 'The file exists. Confirm to write over it', view } }
+		const replaces = (this.container as any).clients.has(view.id)
+		const fs = this.container.feature('fs')
+		const fresh = !fs.exists(file)
+		applyPlan(this.container, plan)
+		const written = view.change.files.map((f) => f.display)
+		if (replaces) return { status: 200, body: { ok: true, id: view.id, key: null, written, restart: true, text: `Wrote ${written[0]}. The host restarts to load it.` } }
+		try {
+			await this.container.feature('helpers').loadFile('clients', file)
+		} catch (err: any) {
+			// A file that does not load would fail at every start. Do not leave a new one behind.
+			if (fresh) fs.rmSync(file)
+			return { status: 422, body: { error: `The client did not load${fresh ? ', so its file was not kept' : ''}: ${err?.message ?? err}` } }
+		}
+		this.originsChanged?.()
+		const made = this.create(view.id, '')
+		return { status: 200, body: { ok: true, id: view.id, key: made.body.instance?.key ?? null, written, restart: false, text: `Wrote ${written[0]}` } }
+	}
 
 	private introspection(id: string): any {
 		try { return (this.container as any).clients.introspect(id) } catch { return undefined }
@@ -300,7 +353,8 @@ export class ClientWorkbench extends Feature<ClientWorkbenchState, ClientWorkben
 		let options: Record<string, any> = {}
 		try { options = { ...(instance.options ?? {}) } } catch {}
 		for (const key of ['cached', '_cacheKey', 'name', 'baseURL']) delete options[key]
-		const pairs = Object.entries(options).filter(([, v]) => v !== undefined)
+		// A client may take its token as an option, and this line is on screen.
+		const pairs = Object.entries(redactRestPayload(options)).filter(([, v]) => v !== undefined)
 		return pairs.length ? pairs.map(([k, v]) => `${k}=${short(v)}`).join('  ') : 'default options'
 	}
 
@@ -480,7 +534,8 @@ export class ClientWorkbench extends Feature<ClientWorkbenchState, ClientWorkben
 		return {
 			instance: this.row(t),
 			summary: firstLine(docs?.description, 400),
-			methods: methodsOf(ctor ?? t.instance.constructor, docs),
+			// Hooks the client calls itself are not for a person to call.
+			methods: methodsOf(ctor ?? t.instance.constructor, docs).filter((m) => !HOOKS.has(m.name)),
 			log: t.log,
 			consoleSession: `client-${key}`,
 		}

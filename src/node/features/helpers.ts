@@ -523,6 +523,48 @@ export class Helpers extends Feature<HelpersState, HelpersOptions> {
     return names
   }
 
+  /**
+   * Load one helper file written after discovery ran, and register it, with
+   * no restart. For a feature, client or server whose file default-exports
+   * its class. A helper that is registered already is not replaced: a new
+   * version of it needs a new process.
+   *
+   * @param type - `features`, `clients` or `servers`
+   * @param file - Absolute path of the source file
+   * @returns The registry name of the helper
+   *
+   * @example
+   * ```typescript
+   * const { fs } = container
+   * fs.ensureFolder('clients')
+   * fs.writeFile('clients/shop.ts', [
+   *   "import { Client, RestClient } from 'luca/client'",
+   *   "export default class Shop extends RestClient {",
+   *   "  static override shortcut = 'clients.shop'",
+   *   "  static { Client.register(this, 'shop') }",
+   *   "}",
+   * ].join('\n'))
+   * const name = await container.helpers.loadFile('clients', container.paths.resolve('clients/shop.ts'))
+   * console.log(name, container.clients.has('shop')) // shop true
+   * ```
+   */
+  async loadFile(type: RegistryType, file: string): Promise<string> {
+    if (!CLASS_BASED.includes(type)) throw new Error(`loadFile takes features, clients or servers, not ${type}`)
+    const { registry, baseClass } = this.registryMap[type]
+    const mod = await this.loadModuleExports(file, { cacheBust: true })
+    const ExportedClass = mod.default
+    if (typeof ExportedClass !== 'function' || !isNativeHelperClass(ExportedClass, baseClass)) {
+      throw new Error(`${file} does not default-export a ${type.replace(/s$/, '')} class`)
+    }
+    const shortcut = (ExportedClass as any).shortcut as string | undefined
+    const name = shortcut ? shortcut.replace(`${type}.`, '') : this.fileNameToRegistryName(this.container.paths.parse(file).name)
+    if (!registry.has(name)) registry.register(name, ExportedClass as any)
+    const existing = this.state.get('registered') || []
+    if (!existing.includes(`${type}.${name}`)) this.state.set('registered', [...existing, `${type}.${name}`])
+    this.emit('registered' as any, type, name, ExportedClass)
+    return name
+  }
+
   /** Internal: performs the actual discovery work for a single type. */
   private async _doDiscover(type: RegistryType, options: { directory?: string } = {}): Promise<string[]> {
     const dir = options.directory || this.resolveFolderPath(type)
