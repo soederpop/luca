@@ -51,8 +51,6 @@ export const argsSchema = CommandOptionsSchema.extend({
 
 // --- Browser feature loading (build-time concern, lives here not in ContainerDescriber) ---
 
-const WEB_FEATURE_IDS = ['speech', 'voice', 'assetLoader', 'network', 'vault', 'vm', 'esbuild', 'helpers', 'containerLink']
-
 let _browserData: BrowserFeatureData | null = null
 
 /**
@@ -76,23 +74,16 @@ async function loadBrowserFeatures(): Promise<BrowserFeatureData> {
 
 	await import('../introspection/generated.web.js')
 
-	await Promise.all([
-		import('../web/features/speech.js'),
-		import('../web/features/voice-recognition.js'),
-		import('../web/features/asset-loader.js'),
-		import('../web/features/network.js'),
-		import('../web/features/vault.js'),
-		import('../web/features/vm.js'),
-		import('../web/features/esbuild.js'),
-		import('../web/features/helpers.js'),
-		import('../web/features/container-link.js'),
-	])
+	// Everything the browser container registers. What is new or replaced in the
+	// registry afterwards is the list, so a new web feature needs no edit here.
+	await import('../web/extension.js')
+	const webFeatureIds = features.available.filter((id) => features.lookup(id) !== nodeConstructors.get(id))
 
 	const browserIntrospection = new Map<string, HelperIntrospection>()
 	const browserConstructors = new Map<string, any>()
 	const collidingIds = new Set<string>()
 
-	for (const id of WEB_FEATURE_IDS) {
+	for (const id of webFeatureIds) {
 		const key = `features.${id}`
 		const data = __INTROSPECTION__.get(key)
 		if (data) browserIntrospection.set(key, structuredClone(data))
@@ -108,7 +99,7 @@ async function loadBrowserFeatures(): Promise<BrowserFeatureData> {
 		__INTROSPECTION__.set(key, data)
 	}
 
-	for (const id of WEB_FEATURE_IDS) {
+	for (const id of webFeatureIds) {
 		const key = `features.${id}`
 		if (!nodeIntrospection.has(key)) __INTROSPECTION__.delete(key)
 		if (!nodeFeatureIds.has(id)) features.unregister(id)
@@ -121,7 +112,7 @@ async function loadBrowserFeatures(): Promise<BrowserFeatureData> {
 	_browserData = {
 		introspection: browserIntrospection,
 		constructors: browserConstructors,
-		available: WEB_FEATURE_IDS.filter(id => browserIntrospection.has(`features.${id}`)),
+		available: webFeatureIds.filter(id => browserIntrospection.has(`features.${id}`)),
 		collidingIds,
 	}
 

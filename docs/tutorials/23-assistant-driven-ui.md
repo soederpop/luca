@@ -26,7 +26,7 @@ The *only* new problem is a **location gap**: the assistant runs in a Node proce
 │  assistant.use(remote)      │  ws     │  container.feature('app')│
 │  remote.addTodo(args) ──────┼────────▶│  .addTodo(args)          │
 │         ▲ result            │  eval   │   → mutates state        │
-│         └───────────────────┼─────────┤   → emit('changed')      │
+│         └───────────────────┼─────────┤   → emits 'stateChange'  │
 └─────────────────────────────┘         │   → UI re-renders        │
                                          └──────────────────────────┘
 ```
@@ -44,11 +44,11 @@ The trust is **one-directional**: the host can eval in the browser, never the re
 
 ## Step 1 — the browser app, with methods worth calling
 
-Start from tutorial 22's store-as-feature. The only thing that matters for remote control: **each mutating method ends with `emit('changed')`**, so when the assistant calls it, the human watching the page sees the update. Reference the app through `container.feature('app')` (that's what's in scope on the browser side) — not `window.app`.
+Start from tutorial 22's store-as-feature. The only thing that matters for remote control: **each method changes state with `state.set()`**, so the view that follows that state shows the human what the assistant did. Reference the app through `container.feature('app')` (that's what's in scope on the browser side) — not `window.app`.
 
 ```html
 <script type="module">
-  import container from "https://esm.sh/luca@3.3.3/web"
+  import container from "https://esm.sh/luca@3.34.1/web"
   const { Feature } = container
 
   class TodoApp extends Feature {
@@ -59,13 +59,11 @@ Start from tutorial 22's store-as-feature. The only thing that matters for remot
 
     async addTodo({ title }) {
       const todo = { id: container.utils.uuid(), title, done: false }
-      this.state.set('todos', [...this.todos, todo])
-      this.emit('changed')                 // ← the user sees it appear
+      this.state.set('todos', [...this.todos, todo])   // ← the user sees it appear
       return todo
     }
     async toggleTodo({ id }) {
       this.state.set('todos', this.todos.map((t) => t.id === id ? { ...t, done: !t.done } : t))
-      this.emit('changed')
       return { id }
     }
     async listTodos() { return this.todos }
@@ -187,18 +185,19 @@ console.log(await assistant.ask('Add todos for milk, eggs, and bread, then show 
 // listTodos returns the real state — the assistant narrates what's on screen.
 ```
 
-The loop is closed: the model calls a tool → the handler evals into the browser → the method mutates state and emits `changed` → the user's UI re-renders → the result flows back to the model. Everything you already learned about tool providers and reactive features composes; `containerLink` just carries the call across the process boundary.
+The loop is closed: the model calls a tool → the handler evals into the browser → the method changes state → the user's UI re-renders → the result flows back to the model. Everything you already learned about tool providers and reactive features composes; `containerLink` just carries the call across the process boundary.
 
 ## Scaling up: let the browser own its tool surface
 
 Hardcoding `TodoRemote`'s schemas on the server is right when *you* wrote the UI. But if UIs are generated on the fly — an assistant writes a new workflow, serves it, and wants to drive it without anyone updating server code — the tool contract has to come *from the browser*.
 
-The shape: have the browser app expose its own tools (in the browser, schemas are plain JSON Schema — there's no Zod), and fetch them over the link at connect time:
+The shape: have the browser app declare `static tools` (Zod is on `container.zod` in the page), and fetch their JSON Schemas over the link at connect time:
 
 ```ts
 // host: discover the app's declared tools
-const schemas = await link.eval(uiId,
-  `JSON.stringify(container.feature('app').toTools().schemas)`)   // returns { toolName: jsonSchema }
+const schemas = await link.eval(uiId, `JSON.stringify(Object.fromEntries(
+  Object.entries(container.feature('app').toTools().schemas).map(([name, schema]) => [name, schema.toJSONSchema()])
+))`)   // returns { toolName: jsonSchema }
 
 // build one proxy handler per tool, each evaling the matching method in the browser
 for (const name of Object.keys(JSON.parse(schemas))) {
@@ -208,12 +207,14 @@ for (const name of Object.keys(JSON.parse(schemas))) {
 
 One friction point to plan for: **`assistant.addTool()` wants a Zod schema** (it calls `schema.toJSONSchema()` internally). Browser-declared schemas arrive as JSON Schema, so a fully dynamic path needs a JSON-Schema→Zod step on the host. That conversion is the reason most apps keep the tool contract on the server (Step 2) and only reach for dynamic discovery when the set of UIs genuinely isn't known ahead of time.
 
+> **Starting from the page instead?** `container.feature('browserAssistant')` runs the other way round: the page opens a chat on a Luca `chatService` server, and tools you add in the page run in the page. No schemas on the server and no link to wire. See `luca describe browserAssistant --platform web`.
+
 > **Alternate transport.** If your app runs in *native* windows you spawn (not a persistent WebSocket link), you can inject and evaluate JS in a window directly and poll a result global instead of using `containerLink.eval`. Same author-facing idea — the app exposes `toTools()`; only the pipe differs.
 
 ## Gotchas
 
 - **Host→browser eval runs arbitrary code in the user's page.** Only connect a browser to a host you control, and treat the `containerLink` port like any other trusted local service. Connections are token-authenticated per session.
-- **`emit('changed')` in every mutating method**, or the assistant will change state the user can't see — defeating the point.
+- **Change state with `state.set()` and a new value**, never in place, or the assistant changes state the user can't see.
 - **Results must be JSON-serializable.** `eval` marshals the return value over WebSocket; return plain objects, not class instances or DOM nodes.
 - **Handle "no UI connected."** The assistant may call a tool before any browser has opened the app — fail with a clear message (as `callUi` does) rather than evaling into `undefined`.
 - **Pass arguments via the eval context, not string interpolation** — `link.eval(id, 'fn(args)', { args })` keeps model-supplied values out of the code string.

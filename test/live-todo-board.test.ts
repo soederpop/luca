@@ -113,7 +113,8 @@ describe('docs/examples/live-todo-board', () => {
     expect(await api.get('/todos')).toEqual([])
   })
 
-  it('keeps both frontends in sync, and recovers when the server restarts', async () => {
+  // Bun.WebView needs no browser install on macOS, where CI runs.
+  it.skipIf(process.platform !== 'darwin')('keeps both frontends in sync, and recovers when the server restarts', async () => {
     const plain = await open('/')
     const react = await open('/react/')
     await plain.is('Live')

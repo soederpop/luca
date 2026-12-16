@@ -317,6 +317,10 @@ export class ContainerLink extends Feature<ContainerLinkState, ContainerLinkOpti
     try {
       const vm = this.container.feature('vm') as any
       const result = await vm.run(data.code, data.context || {})
+      // vm.run() gives back what the code threw instead of throwing it. Sent as a
+      // result it would reach the host as `{}`, and a failed tool call would look
+      // like a success. The tag also matches errors from the vm's own realm.
+      if (Object.prototype.toString.call(result) === '[object Error]') throw result
 
       const response = this.createMessage(MessageTypes.evalResult, {
         requestId: data.requestId,
