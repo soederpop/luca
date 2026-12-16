@@ -16,6 +16,9 @@ import { Transformers } from './features/transformers.js'
 import { LocalLlm } from './features/local-llm.js'
 import { Transcriber } from './features/transcriber.js'
 import { Vision } from './features/vision.js'
+import { Diffusers } from './features/diffusers.js'
+import { ImageGenerator } from './features/image-generator.js'
+import { MusicGenerator } from './features/music-generator.js'
 import { BrowserAssistant } from './features/browser-assistant.js'
 
 export function attach<K extends Container & ClientsInterface>(container: K, options?: any) : Container & ClientsInterface {
@@ -36,6 +39,9 @@ export function attach<K extends Container & ClientsInterface>(container: K, opt
     .use(LocalLlm)
     .use(Transcriber)
     .use(Vision)
+    .use(Diffusers)
+    .use(ImageGenerator)
+    .use(MusicGenerator)
     .use(BrowserAssistant)
 
   return container

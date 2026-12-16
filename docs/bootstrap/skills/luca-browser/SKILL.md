@@ -132,6 +132,7 @@ Pass `--platform web`. `vault`, `vm`, `helpers` and `containerLink` exist on bot
 
 - **Speech:** `speech` says text (`say()`), `voice` listens (`result` event). `voice` throws in a browser without `webkitSpeechRecognition`, Firefox for one.
 - **Models that run in the page:** `localLlm`, `transcriber`, `vision`, `embeddings`. The first use downloads from 23 MB to 500 MB, so ask first and show progress from their state.
+- **Make images and music in the page:** `imageGenerator` (3.3 GB first download), `musicGenerator` (11 GB). They need WebGPU and have no fallback, so call `checkAvailability()` first. Download progress is in `.diffusers.state`.
 - **Data and libraries:** `vault` encrypts local data, `network` follows online and offline, `assetLoader` loads scripts and `importModule('d3@7')` from unpkg.
 
 Browsers add two rules. The microphone works only on `https` or `localhost`, and sound plays only after the person has clicked something.

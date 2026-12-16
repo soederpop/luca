@@ -22,6 +22,9 @@ import type { Transformers } from './features/transformers.js'
 import type { LocalLlm } from './features/local-llm.js'
 import type { Transcriber } from './features/transcriber.js'
 import type { Vision } from './features/vision.js'
+import type { Diffusers } from './features/diffusers.js'
+import type { ImageGenerator } from './features/image-generator.js'
+import type { MusicGenerator } from './features/music-generator.js'
 import type { BrowserAssistant } from './features/browser-assistant.js'
 
 import * as WebContainerExtensions from './extension.js'
@@ -44,6 +47,9 @@ export interface WebFeatures extends AvailableFeatures {
   localLlm: typeof LocalLlm
   transcriber: typeof Transcriber
   vision: typeof Vision
+  diffusers: typeof Diffusers
+  imageGenerator: typeof ImageGenerator
+  musicGenerator: typeof MusicGenerator
   browserAssistant: typeof BrowserAssistant
 }
 
@@ -60,6 +66,9 @@ export interface WebContainer extends ClientsInterface {
   localLlm?: LocalLlm
   transcriber?: Transcriber
   vision?: Vision
+  diffusers?: Diffusers
+  imageGenerator?: ImageGenerator
+  musicGenerator?: MusicGenerator
   browserAssistant?: BrowserAssistant
 }
 
