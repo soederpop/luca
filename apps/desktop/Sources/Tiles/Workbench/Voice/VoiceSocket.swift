@@ -7,6 +7,7 @@ protocol VoiceSocketDelegate: AnyObject {
     func voiceSocket(_ socket: VoiceSocket, didReceiveAudio pcm: Data, sampleRate: Int, turnId: UUID)
     func voiceSocket(_ socket: VoiceSocket, didEndAudio turnId: UUID)
     func voiceSocket(_ socket: VoiceSocket, didInterrupt turnId: UUID)
+    func voiceSocket(_ socket: VoiceSocket, didTakeCommand turnId: UUID)
     func voiceSocketClosed(_ socket: VoiceSocket)
 }
 
@@ -18,6 +19,8 @@ final class VoiceSocket: ObservableObject {
     @Published private(set) var isActive = false
     @Published private(set) var state: VoiceState = .idle
     @Published private(set) var lastTranscript = ""
+    /// What the last spoken command did, until the user talks again.
+    @Published private(set) var lastCommand: String?
     @Published private(set) var lastError: String?
     @Published private(set) var turnId: UUID?
 
@@ -61,6 +64,7 @@ final class VoiceSocket: ObservableObject {
         guard isActive else { return nil }
         let id = UUID()
         turnId = id
+        lastCommand = nil
         state = .listening
         send(json: ["type": "voice.input.started", "turnId": id.voiceId, "sampleRate": voiceInputSampleRate])
         return id
@@ -77,6 +81,17 @@ final class VoiceSocket: ObservableObject {
         task.send(.data(frame)) { [weak self] _ in
             Task { @MainActor in self?.inFlight = max(0, (self?.inFlight ?? 1) - 1) }
         }
+    }
+
+    /// The user went quiet for a moment. The host may take the words as a command.
+    func pauseInput(turnId id: UUID) {
+        guard isActive, turnId == id else { return }
+        send(json: ["type": "voice.input.paused", "turnId": id.voiceId])
+    }
+
+    func resumeInput(turnId id: UUID) {
+        guard isActive, turnId == id else { return }
+        send(json: ["type": "voice.input.resumed", "turnId": id.voiceId])
     }
 
     func endInput(turnId id: UUID) {
@@ -151,6 +166,15 @@ final class VoiceSocket: ObservableObject {
             applyState(message, turn: messageTurn)
         case "voice.transcript":
             if messageTurn == turnId, let said = message["text"] as? String { lastTranscript = said }
+        case "voice.command":
+            guard let id = messageTurn, id == turnId else { break }
+            let said = message["text"] as? String ?? ""
+            switch message["status"] as? String {
+            case "running": delegate?.voiceSocket(self, didTakeCommand: id)
+            case "done": lastError = nil; lastCommand = said
+            case "failed": lastError = said
+            default: break
+            }
         case "voice.audio.started":
             if messageTurn == turnId { state = .speaking }
         case "voice.audio.ended":

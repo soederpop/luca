@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync, chmodSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pcm16ToWav } from '../src/voice/audio'
@@ -18,6 +18,8 @@ tempDirs.push(cacheHome)
 
 let audio: ReturnType<typeof Bun.serve>
 const spoken: string[] = []
+/** What the fake speech server hears. */
+let heard = 'hello there'
 
 const stubCli = (audioBase: string) => `export async function main(container: any) {
   const providers = container.feature('modelProviders')
@@ -54,7 +56,35 @@ async function firstLine(proc: Proc): Promise<string> {
   throw new Error('no handshake: ' + buf)
 }
 
-async function start(): Promise<Running> {
+/** A stand-in cua-driver. It appends each tool call to `log` and touches nothing. */
+const fakeDriver = (log: string) => `#!/usr/bin/env bun
+import { appendFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+if (args[0] === '--version') { console.log('cua-driver 9.9.9'); process.exit(0) }
+if (args[0] === 'status') { console.log('Cua Driver daemon is running'); process.exit(0) }
+if (args[0] === 'permissions') { console.log(JSON.stringify({ accessibility: true, screen_recording: true })); process.exit(0) }
+const facts = { check_permissions: { accessibility: true, screen_recording: true }, get_cursor_position: { x: 10, y: 20 }, get_screen_size: { width: 800, height: 600, scale_factor: 2 }, list_apps: { apps: [] } }
+const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n')
+let buf = ''
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let i
+  while ((i = buf.indexOf('\\n')) >= 0) {
+    const line = buf.slice(0, i); buf = buf.slice(i + 1)
+    if (!line.trim()) continue
+    const m = JSON.parse(line)
+    if (m.method === 'initialize') send({ id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '1' } } })
+    else if (m.method === 'tools/list') send({ id: m.id, result: { tools: [{ name: 'scroll', inputSchema: { type: 'object', properties: {} } }] } })
+    else if (m.method === 'tools/call') {
+      appendFileSync(${JSON.stringify(log)}, JSON.stringify({ ...m.params, at: Date.now() }) + '\\n')
+      send({ id: m.id, result: { content: [{ type: 'text', text: 'ok' }], structuredContent: facts[m.params.name] || {} } })
+    } else if (m.id !== undefined) send({ id: m.id, error: { code: -32601, message: 'unknown method' } })
+  }
+})
+process.stdin.on('end', () => process.exit(0))
+`
+
+async function start(env: Record<string, string> = {}): Promise<Running> {
   const dir = mkdtempSync(join(base, 'luca-workbench-voice-'))
   tempDirs.push(dir)
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'wb-voice', version: '0.0.0' }))
@@ -64,7 +94,7 @@ async function start(): Promise<Running> {
   const proc = Bun.spawn(['bun', 'run', CLI, 'workbench'], {
     cwd: dir, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore',
     // HOME and LUCA_HOME are scratch: voice setup writes ~/.luca/model-providers.yml and ~/.luca/store/voice.json.
-    env: { ...process.env, XDG_CACHE_HOME: cacheHome, HOME: join(cacheHome, 'home'), LUCA_HOME: join(cacheHome, 'home', '.luca'), LUCA_PLUGINS: '' },
+    env: { ...process.env, XDG_CACHE_HOME: cacheHome, HOME: join(cacheHome, 'home'), LUCA_HOME: join(cacheHome, 'home', '.luca'), LUCA_PLUGINS: '', ...env },
   })
   const info = JSON.parse(await firstLine(proc))
   const wb = { proc, port: info.port, token: info.token }
@@ -103,7 +133,7 @@ beforeAll(() => {
     port: 0,
     async fetch(req) {
       const path = new URL(req.url).pathname
-      if (path === '/v1/audio/transcriptions') return Response.json({ text: 'hello there' })
+      if (path === '/v1/audio/transcriptions') return Response.json({ text: heard })
       if (path === '/v1/audio/speech') {
         spoken.push((await req.json()).input)
         return new Response(pcm16ToWav(new Uint8Array(2400), 24_000) as any)
@@ -194,6 +224,65 @@ describe('workbench voice', () => {
     expect(key.status).toBe(200)
     expect(JSON.stringify(key.body)).not.toContain('sk_test')
     expect(key.body.view.engines.find((e: any) => e.id === 'elevenlabs').status).toBe('ready')
+  }, 90_000)
+
+  it('runs a spoken command with no model turn, only while the chat has computer use on', async () => {
+    const bin = mkdtempSync(join(base, 'luca-workbench-voice-bin-'))
+    tempDirs.push(bin)
+    const driver = join(bin, 'cua-driver')
+    const log = join(bin, 'calls.jsonl')
+    writeFileSync(driver, fakeDriver(log))
+    chmodSync(driver, 0o755)
+    const scrolls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []).filter((c) => c.name === 'scroll')
+    const until = async (check: () => boolean | Promise<boolean>) => {
+      for (let i = 0; i < 200; i++) { if (await check()) return true; await Bun.sleep(50) }
+      return false
+    }
+
+    const wb = await start({ LUCA_CUA_DRIVER: driver })
+    const headers = { Authorization: `Bearer ${wb.token}`, 'content-type': 'application/json' }
+    const post = async (path: string, body: any) => (await fetch(`http://127.0.0.1:${wb.port}${path}`, { method: 'POST', headers, body: JSON.stringify(body) })).json()
+    const chat = { assistant: 'talker', conversationId: 'voice-cmd' }
+    await post('/chat/open', chat)
+    await post('/ai/computer-use', { enabled: true })
+    const frames = await socket(`ws://127.0.0.1:${wb.port}/ws?token=${wb.token}`)
+    const voice = await socket(`ws://127.0.0.1:${wb.port}/voice?token=${wb.token}&assistant=talker&conversationId=voice-cmd&stt=fakestt&tts=faketts`)
+    voice.ws.send(JSON.stringify({ type: 'voice.session.start', protocolVersion: 1 }))
+    await voice.next('voice.session.started')
+    heard = 'Scroll down.'
+    const say = () => {
+      const turnId = crypto.randomUUID()
+      const send = (type: string, more = {}) => voice.ws.send(JSON.stringify({ type, turnId, ...more }))
+      send('voice.input.started', { sampleRate: 16_000 })
+      voice.ws.send(encodeVoiceFrame({ kind: 'input-pcm', turnId, sampleRate: 16_000, flags: 0, pcm: new Uint8Array(16_000) }))
+      send('voice.input.paused')
+      return turnId
+    }
+    const commandsDone = () => voice.got.filter((m) => m.type === 'voice.command' && m.status === 'done').length
+    try {
+      // The machine switch alone is not enough: this chat never asked.
+      say()
+      await Bun.sleep(400)
+      expect(commandsDone()).toBe(0)
+
+      await post('/chat/computer-use', { ...chat, enabled: true })
+      // The driver connects in the background; until then words go to the model.
+      expect(await until(async () => { say(); await Bun.sleep(300); return commandsDone() > 0 })).toBe(true)
+      expect(scrolls()[0].arguments).toMatchObject({ scope: 'desktop', x: 20, y: 40, direction: 'down' })
+      expect(voice.got.find((m) => m.type === 'voice.command' && m.status === 'done').text).toBe('Scrolled down')
+      expect(frames.got.some((m) => m.type === 'chat-start' && m.conversationId === 'voice-cmd')).toBe(false)
+
+      // Off for the chat is off for its voice, at once.
+      await post('/chat/computer-use', { ...chat, enabled: false })
+      const before = scrolls().length
+      say()
+      await Bun.sleep(400)
+      expect(scrolls().length).toBe(before)
+    } finally {
+      heard = 'hello there'
+      voice.ws.close()
+      frames.ws.close()
+    }
   }, 90_000)
 
   it('refuses a voice socket without a chat', async () => {

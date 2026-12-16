@@ -313,6 +313,23 @@ export class VoiceProviders extends Feature<z.infer<typeof VoiceProvidersStateSc
 		return out
 	}
 
+	/**
+	 * True when an engine is a paid cloud service, where each extra request
+	 * costs money. False for one on this Mac or on your own server.
+	 *
+	 * @param kind - stt or tts
+	 * @param spec - Engine spec. Default: defaultSpec(kind)
+	 *
+	 * @example
+	 * ```typescript
+	 * container.feature('voiceProviders').isCloud('stt', 'whisper-cli')   // false
+	 * ```
+	 */
+	isCloud(kind: 'stt' | 'tts', spec?: string): boolean {
+		const id = (spec || this.defaultSpec(kind) || '').split(':')[0]
+		return CLOUD.test(this.list().find((e) => e.kind === kind && e.id === id)?.where ?? '')
+	}
+
 	private whereOf(apiMode: string): string {
 		if (apiMode === 'elevenlabs') return 'https://api.elevenlabs.io'
 		if (apiMode === 'telnyx') return 'https://api.telnyx.com'

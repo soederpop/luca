@@ -40,6 +40,16 @@ export interface VoiceChatHost {
 	runTurn(text: string, options: { turnId: string; signal: AbortSignal; onTextDelta: (delta: string) => void }): Promise<void>
 	/** Stop the reply now (barge-in). */
 	abort(): void
+	/** Commands that run with no model. Leave it out when the chat has none. */
+	commands?: VoiceChatCommands
+}
+
+/** Spoken commands a host runs itself, so the words never reach the model. */
+export interface VoiceChatCommands {
+	/** True when a command can run now. While false, voiceChat does no early work. */
+	readonly ready: boolean
+	/** The command these words are, or null when they are for the model. `run` answers what it did, or throws one line. */
+	match(text: string): { run(): Promise<string> } | null
 }
 
 /** Per-session engine choice. Missing fields use voiceProviders' defaults. */
@@ -55,6 +65,9 @@ export const VoiceChatOptionsSchema = FeatureOptionsSchema.extend({
 	maxOutputLeadSeconds: z.number().default(3).describe('Most synthesized audio sent ahead of real time, so an interrupt does not leave a long tail queued on the client'),
 	outputFrameMilliseconds: z.number().default(40).describe('Duration of each output PCM frame'),
 	minChunkLength: z.number().default(12).describe('Shortest text clause sent to text-to-speech'),
+	commandPauseMilliseconds: z.number().default(180).describe('How long the user must stay quiet after voice.input.paused before a spoken command runs'),
+	maxCommandSeconds: z.number().default(4).describe('Longer utterances are not transcribed early: they are not commands'),
+	maxEarlyTranscriptions: z.number().default(2).describe('Early transcriptions per utterance, so a speaker who pauses often does not load the engine'),
 })
 export type VoiceChatOptions = z.infer<typeof VoiceChatOptionsSchema>
 
@@ -66,6 +79,7 @@ export type VoiceChatState = z.infer<typeof VoiceChatStateSchema>
 
 export const VoiceChatEventsSchema = FeatureEventsSchema.extend({
 	transcript: z.tuple([z.string().describe('turnId'), z.string().describe('What the user said')]).describe('Speech was turned into text'),
+	command: z.tuple([z.string().describe('turnId'), z.string().describe('What the user said'), z.boolean().describe('Whether it worked'), z.string().describe('What it did, or why it failed')]).describe('Spoken words ran as a command, with no model'),
 	voiceError: z.tuple([z.string().describe('code'), z.string().describe('message')]).describe('A voice step failed'),
 })
 
@@ -98,6 +112,15 @@ interface Runtime {
 	audioEnded: boolean
 	outputStartedAt: number
 	outputSecondsSent: number
+	/** A transcription started while the user paused. Dropped when they talk again. */
+	early: EarlyTranscript | null
+	earlyCount: number
+}
+
+interface EarlyTranscript {
+	abort: AbortController
+	/** The words, or null when it failed or was dropped. */
+	text: Promise<string | null>
 }
 
 /**
@@ -110,6 +133,13 @@ interface Runtime {
  * The host decides turn state: idle, listening, transcribing, thinking,
  * speaking. Barge-in is `voice.turn.interrupt`, or simply starting a new
  * utterance: it aborts synthesis and the chat reply at once.
+ *
+ * A host with `commands` gets a fast path. When the client says the user
+ * paused (`voice.input.paused`), transcription starts at once. If the words
+ * are a command and the user stays quiet, it runs with no model, no speech
+ * and no wait for the end of the utterance. Any other words take the normal
+ * turn, which transcribes the whole utterance: the early words can miss a
+ * quiet end.
  *
  * The wire protocol is `luca/voice/protocol` (VOICE_PROTOCOL_VERSION). The
  * transport is the host's: hand `open()` a peer for each socket.
@@ -245,6 +275,12 @@ export class VoiceChat extends Feature<VoiceChatState, VoiceChatOptions> {
 			case 'voice.input.started':
 				this.beginInput(runtime, message.turnId, message.sampleRate)
 				return
+			case 'voice.input.paused':
+				if (runtime.turnId === message.turnId) this.pauseInput(runtime, message.turnId)
+				return
+			case 'voice.input.resumed':
+				if (runtime.turnId === message.turnId) this.dropEarly(runtime)
+				return
 			case 'voice.input.ended':
 				if (runtime.turnId === message.turnId) await this.processInput(runtime, message.turnId)
 				return
@@ -293,7 +329,7 @@ export class VoiceChat extends Feature<VoiceChatState, VoiceChatOptions> {
 	}
 
 	private createRuntime(id: string, peer: VoicePeer, host: VoiceChatHost, engines: VoiceSessionOptions): Runtime {
-		return { id, peer, host, engines, state: 'listening', turnId: null, sampleRate: VOICE_INPUT_SAMPLE_RATE, inputChunks: [], abort: null, speechTurn: null, hostTurn: false, audioStarted: false, audioEnded: false, outputStartedAt: 0, outputSecondsSent: 0 }
+		return { id, peer, host, engines, state: 'listening', turnId: null, sampleRate: VOICE_INPUT_SAMPLE_RATE, inputChunks: [], abort: null, speechTurn: null, hostTurn: false, audioStarted: false, audioEnded: false, outputStartedAt: 0, outputSecondsSent: 0, early: null, earlyCount: 0 }
 	}
 
 	private beginInput(runtime: Runtime, turnId: string, sampleRate: number): void {
@@ -307,14 +343,84 @@ export class VoiceChat extends Feature<VoiceChatState, VoiceChatOptions> {
 		runtime.audioEnded = false
 		runtime.outputStartedAt = 0
 		runtime.outputSecondsSent = 0
+		runtime.earlyCount = 0
 		runtime.state = 'listening'
 		this.send(runtime.peer, { type: 'voice.sync', turnId, state: 'listening' })
 		this.updateCounts()
 	}
 
+	private dropEarly(runtime: Runtime): void {
+		runtime.early?.abort.abort()
+		runtime.early = null
+	}
+
+	/**
+	 * The user paused. Transcribe what there is now, and run it if it is a
+	 * command and they stay quiet. Nothing happens for a chat with no commands,
+	 * or with a paid engine, where a guess would cost a request.
+	 */
+	private pauseInput(runtime: Runtime, turnId: string): void {
+		const commands = runtime.host.commands
+		if (!commands?.ready || runtime.state !== 'listening' || runtime.early) return
+		if (runtime.earlyCount >= this.options.maxEarlyTranscriptions) return
+		const seconds = runtime.inputChunks.reduce((n, c) => n + c.byteLength, 0) / (runtime.sampleRate * 2)
+		if (seconds < this.options.minUtteranceSeconds || seconds > this.options.maxCommandSeconds) return
+		if (this.providers.isCloud('stt', runtime.engines.stt)) return
+
+		const pausedAt = Date.now()
+		const pcm = concat(runtime.inputChunks)
+		const abort = new AbortController()
+		const text = (async () => {
+			try {
+				return String(await this.providers.speechToText(runtime.engines.stt).transcribe(pcm, { sampleRate: runtime.sampleRate, language: runtime.engines.language, signal: abort.signal }) || '').trim()
+			} catch {
+				return null
+			}
+		})()
+		const early: EarlyTranscript = { abort, text }
+		runtime.early = early
+		runtime.earlyCount++
+
+		void text.then(async (said) => {
+			// voice.input.ended takes `early` away: from there processInput decides.
+			const mine = () => runtime.early === early && runtime.turnId === turnId && runtime.state === 'listening'
+			if (!said || !mine() || !commands.match(said)) return
+			await delay(this.options.commandPauseMilliseconds - (Date.now() - pausedAt), abort.signal)
+			if (!mine()) return
+			const command = commands.match(said)
+			if (command) await this.runCommand(runtime, turnId, said, command)
+		}).catch((error) => this.sendError(runtime.peer, turnId, 'voice-failed', error))
+	}
+
+	private async runCommand(runtime: Runtime, turnId: string, text: string, command: { run(): Promise<string> }): Promise<void> {
+		const abort = runtime.abort
+		if (!abort) return
+		runtime.early = null
+		runtime.inputChunks = []
+		// Leaving `listening` first makes a late voice.input.ended do nothing.
+		runtime.state = 'thinking'
+		this.emit('transcript', turnId, text)
+		this.send(runtime.peer, { type: 'voice.transcript', turnId, text })
+		this.send(runtime.peer, { type: 'voice.command', turnId, status: 'running', text: '' })
+		let ok = true
+		let result = ''
+		try {
+			result = await command.run()
+		} catch (error) {
+			ok = false
+			result = error instanceof Error ? error.message : String(error)
+		}
+		this.emit('command', turnId, text, ok, result)
+		this.send(runtime.peer, { type: 'voice.command', turnId, status: ok ? 'done' : 'failed', text: result })
+		if (this.isCurrent(runtime, turnId, abort)) this.finishEmptyTurn(runtime, turnId)
+	}
+
 	private async processInput(runtime: Runtime, turnId: string): Promise<void> {
 		const abort = runtime.abort
-		if (!abort || runtime.turnId !== turnId) return
+		if (!abort || runtime.turnId !== turnId || runtime.state !== 'listening') return
+		// The early transcript is only good for spotting a command. Quiet speech
+		// counts as a pause in the app, so it can miss the end of a sentence.
+		this.dropEarly(runtime)
 
 		const pcm = concat(runtime.inputChunks)
 		runtime.inputChunks = []
@@ -337,6 +443,13 @@ export class VoiceChat extends Feature<VoiceChatState, VoiceChatOptions> {
 		if (!this.isCurrent(runtime, turnId, abort)) return
 		if (!transcript) {
 			this.finishEmptyTurn(runtime, turnId)
+			return
+		}
+
+		// An engine too slow for the pause, or a paid one, finds its command here.
+		const command = runtime.host.commands?.ready ? runtime.host.commands.match(transcript) : null
+		if (command) {
+			await this.runCommand(runtime, turnId, transcript, command)
 			return
 		}
 
@@ -433,6 +546,7 @@ export class VoiceChat extends Feature<VoiceChatState, VoiceChatOptions> {
 		const abort = runtime.abort
 		runtime.abort = null
 		abort?.abort()
+		this.dropEarly(runtime)
 		runtime.speechTurn?.interrupt()
 		runtime.speechTurn = null
 		if (runtime.hostTurn) { try { runtime.host.abort() } catch {} }

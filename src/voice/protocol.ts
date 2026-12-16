@@ -33,6 +33,10 @@ export type VoiceClientMessage =
   | { type: 'voice.session.stop' }
   | { type: 'voice.sync.request' }
   | { type: 'voice.input.started'; turnId: string; sampleRate: number }
+  /** The user went quiet for a moment. The turn goes on unless the host takes it as a command. */
+  | { type: 'voice.input.paused'; turnId: string }
+  /** The user talks again after a `voice.input.paused`. */
+  | { type: 'voice.input.resumed'; turnId: string }
   | { type: 'voice.input.ended'; turnId: string }
   | { type: 'voice.turn.interrupt'; turnId: string }
   | { type: 'voice.playback.completed'; turnId: string }
@@ -42,6 +46,8 @@ export type VoiceServerMessage =
   | { type: 'voice.sync'; turnId: string | null; state: VoiceState }
   | { type: 'voice.state'; turnId: string | null; state: VoiceState }
   | { type: 'voice.transcript'; turnId: string; text: string }
+  /** The words were a built-in command. `running` ends the recording: send no `voice.input.ended`. */
+  | { type: 'voice.command'; turnId: string; status: 'running' | 'done' | 'failed'; text: string }
   | { type: 'voice.audio.started'; turnId: string; sampleRate: number }
   | { type: 'voice.audio.ended'; turnId: string }
   | { type: 'voice.turn.interrupted'; turnId: string }

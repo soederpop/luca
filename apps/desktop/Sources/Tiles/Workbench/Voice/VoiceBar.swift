@@ -50,6 +50,13 @@ struct LucaChatVoiceBar: View {
                     .foregroundStyle(p.textMuted.color)
                     .lineLimit(1)
                     .truncationMode(.head)
+                if let did = socket.lastCommand {
+                    Text(did)
+                        .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs))
+                        .foregroundStyle(p.good.color)
+                        .lineLimit(1)
+                        .help("A spoken command. It ran without the model and is not in the chat.")
+                }
             }
             Spacer(minLength: KitTokens.Space.s4)
             if !audio.bargeInEnabled {
