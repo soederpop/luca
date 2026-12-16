@@ -86,8 +86,22 @@
         <div class="k">transcriber → localLlm → speech</div>
         <div class="size">whisper + SmolLM2 · 290 MB</div>
       </a>
-      <a class="card" href="bench.html" style="--cat:var(--red)">
+      <a class="card" href="image.html" style="--cat:var(--amber)">
         <div class="no">6 <i></i></div>
+        <h3>Text to image</h3>
+        <p>Describe a picture and your GPU paints it. Same seed, same picture. Needs WebGPU and a large download.</p>
+        <div class="k">container.feature('imageGenerator')</div>
+        <div class="size">Bonsai Image 4B · 3.3 GB</div>
+      </a>
+      <a class="card" href="music.html" style="--cat:var(--violet)">
+        <div class="no">7 <i></i></div>
+        <h3>Text to music</h3>
+        <p>Describe a sound, add lyrics if you want them sung, and get a song. Needs WebGPU and a very large download.</p>
+        <div class="k">container.feature('musicGenerator')</div>
+        <div class="size">ACE-Step 1.5 XL Turbo · 11 GB</div>
+      </a>
+      <a class="card" href="bench.html" style="--cat:var(--red)">
+        <div class="no">8 <i></i></div>
         <h3>WebGPU vs WASM</h3>
         <p>The same model on both engines. Load time, warm-up, and texts per second, on your hardware.</p>
         <div class="k">embeddings.benchmark()</div>
@@ -99,8 +113,8 @@
       <h2>How it is built.</h2>
       <div class="steps">
         <div class="step" style="--cat:var(--blue)"><b>One container</b><span>The same <code>container</code> that runs Luca on the server runs in the browser. Features, state, and an event bus.</span></div>
-        <div class="step" style="--cat:var(--amber)"><b>One loader</b><span><code>transformers</code> loads transformers.js, picks WebGPU or WASM, and turns download progress into state.</span></div>
-        <div class="step" style="--cat:var(--violet)"><b>One part per task</b><span><code>embeddings</code>, <code>localLlm</code>, <code>transcriber</code>, <code>vision</code>. Each owns one model and a small state schema.</span></div>
+        <div class="step" style="--cat:var(--amber)"><b>One loader per engine</b><span><code>transformers</code> loads transformers.js, picks WebGPU or WASM, and turns download progress into state. <code>diffusers</code> does the same for diffusers.js, which makes the images and music.</span></div>
+        <div class="step" style="--cat:var(--violet)"><b>One part per task</b><span><code>embeddings</code>, <code>localLlm</code>, <code>transcriber</code>, <code>vision</code>, <code>imageGenerator</code>, <code>musicGenerator</code>. Each owns one model and a small state schema.</span></div>
         <div class="step" style="--cat:var(--teal)"><b>The page reads state</b><span>Pages watch <code>feature.state.observe()</code> and <code>feature.on('*')</code>. No framework needed. React works too.</span></div>
       </div>
       <p>Every demo is a few lines against the container. This is the chat page, without the markup:</p>
@@ -109,7 +123,7 @@ const llm = container.feature('localLlm', { model: 'HuggingFaceTB/SmolLM2-360M-I
 llm.on('token', (piece) => output.textContent += piece)
 await llm.chat('What is a container?')
 llm.state.get('tokensPerSecond')   <span class="c">// decoding speed on your GPU</span></code></pre>
-      <p>Models download once from the Hugging Face hub and stay in your browser's cache. After that, every page here works offline. WebGPU works in Chrome and Edge 113+ and Safari 26+. Everything else falls back to WASM.</p>
+      <p>Models download once from the Hugging Face hub and stay in your browser's cache. After that, the pages here work offline, except image and music, which may still need a connection to open their models. WebGPU works in Chrome and Edge 113+ and Safari 26+. Everything else falls back to WASM, except the image and music demos, which need WebGPU.</p>
       <h2 style="margin-top:2.5rem">Put it in any page.</h2>
       <p>No install and no build step. One script tag loads the whole web container from esm.sh, and it is also on <code>window.luca</code>.</p>
 <pre><code>&lt;script type="module"&gt;

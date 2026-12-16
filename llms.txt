@@ -26,4 +26,4 @@ Key ideas:
 - [CLI](https://luca-js.soederpop.com/cli/): the luca binary. Coding agent, foreman for Claude Code, Codex and Hermes, and the bundler.
 - [SDK](https://luca-js.soederpop.com/sdk/): the parts catalog of 90 features, clients, and servers, grouped by category.
 - [Desktop](https://luca-js.soederpop.com/desktop/): Luca Desktop, an optional macOS workbench on top of the CLI.
-- [Browser AI](https://luca-js.soederpop.com/local/): six demos of models running in the browser on the web container.
+- [Browser AI](https://luca-js.soederpop.com/local/): eight demos of models running in the browser on the web container.

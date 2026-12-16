@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Text to music in your browser — Luca Browser AI</title>
+    <meta name="description" content="Describe a sound, add lyrics, and your own GPU makes the song, in the page, through the Luca musicGenerator feature." />
+    <meta property="og:title" content="Text to music in your browser — Luca Browser AI" />
+    <meta property="og:image" content="https://luca-js.soederpop.com/assets/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="shared.css" />
+    <script type="importmap">{ "imports": { "react": "https://esm.sh/react@19", "react-dom": "https://esm.sh/react-dom@19" } }</script>
+    <style>
+      .stack { display: grid; gap: 0.35rem; margin-bottom: 1rem; color: var(--muted); }
+      #out { min-height: 90px; display: grid; gap: 0.6rem; align-content: center; color: var(--muted); }
+      #out audio { width: 100%; }
+      #lyrics { min-height: 9rem; }
+      .check { display: flex; gap: 0.5rem; align-items: baseline; color: var(--muted); font-size: 0.9rem; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <main>
+        <h1>Describe a song.</h1>
+        <p class="lead">Say how it should sound and write the words, or leave them out. <code>music.generate(prompt, { lyrics })</code> gives you a 48 kHz stereo WAV, made on your GPU.</p>
+        <div class="panel">
+          <h3>Before you start</h3>
+          <p class="hint">The first run downloads <b>11 GB</b>. It needs WebGPU, a computer with a strong GPU, and has no slower fallback. Nothing downloads until you press the button. After that the model stays in your browser's cache.</p>
+          <p class="hint">Want it faster? In Chrome, turn on <code>chrome://flags/#enable-unsafe-webgpu</code> and relaunch. It opens experimental GPU features to every site, so turn it off when you are done.</p>
+        </div>
+        <label class="stack" style="margin-top:1rem">How it sounds
+          <textarea id="prompt">Upbeat indie folk, fingerpicked acoustic guitar, hand claps, warm vocals, hopeful</textarea>
+        </label>
+        <label class="stack">Lyrics. Leave empty for an instrumental.
+          <textarea id="lyrics">[Verse]
+One small brick upon the floor
+Then another, then one more
+
+[Chorus]
+Build it once and keep it near
+Everything you made is here</textarea>
+        </label>
+        <div class="row">
+          <label class="field">Length
+            <select id="duration"><option value="15">15 seconds</option><option value="30" selected>30 seconds</option><option value="60">60 seconds</option></select>
+          </label>
+          <label class="field">Tempo <input id="bpm" type="number" min="40" max="220" placeholder="any" style="width:6rem" /></label>
+          <label class="field">Seed <input id="seed" type="number" min="0" placeholder="random" style="width:9rem" /></label>
+          <button id="again" data-keep>Clear seed</button>
+        </div>
+        <div class="row">
+          <label class="check"><input id="offload" type="checkbox" /> Use less GPU memory (each song starts slower)</label>
+        </div>
+        <div class="row">
+          <button id="go" class="primary">Make song</button>
+          <button id="stop" data-keep disabled>Stop</button>
+          <span class="status" id="status" role="status"></span>
+        </div>
+        <div id="out"><span>Your song appears here</span></div>
+        <h2>Log</h2>
+        <pre class="log" id="log"></pre>
+      </main>
+      <aside class="inspector"></aside>
+    </div>
+    <script type="module">
+      import { container, mount, fmtBytes } from './shell.js'
+      const $ = (id) => document.getElementById(id)
+      const SIZE = '11 GB'
+      const music = container.feature('musicGenerator', { offload: new URLSearchParams(location.search).has('offload') })
+      const { status, log, busy } = mount({ features: [music], loader: music.diffusers, inspectorNote: 'The weights arrive during the first run. weightsLoaded turns true when it ends.' })
+
+      // Only a label: the browser owns the cache and can clear it at any time.
+      const downloaded = () => localStorage.getItem('luca-demo:musicGenerator') === '1'
+      const label = () => { $('go').textContent = downloaded() ? 'Make song' : `Download ${SIZE} and make song` }
+      label()
+
+      const support = await music.checkAvailability()
+      if (!support.ok) {
+        $('go').disabled = true
+        $('go').dataset.keep = ''
+        status(support.reason, true)
+      }
+
+      const READING = { text_encoder: 'reading the prompt', condition_encoder: 'reading the lyrics' }
+      music.diffusers.state.observe(() => {
+        const s = music.diffusers.state.current
+        if (s.status === 'loading') status('opening the model…')
+        else if (s.status !== 'running') return
+        else if (Object.keys(s.downloading).length) status(s.fromCache ? 'reading the model from the cache…' : 'downloading the model…')
+        else if (s.stage === 'vae') status('turning it into sound…')
+        // The library names other stages between steps, so the step count wins once there is one.
+        else if (s.step) status(`step ${s.step} of ${s.totalSteps} done…`)
+        else status(`${READING[s.stage] ?? 'composing'}…`)
+      })
+
+      async function go() {
+        $('stop').disabled = false
+        try {
+          await make()
+          localStorage.setItem('luca-demo:musicGenerator', '1')
+        } catch (error) {
+          if (error.name !== 'AbortError') throw error
+          status('stopped')
+          log('stopped. A partial download picks up where it left off.')
+        } finally {
+          $('stop').disabled = true
+          label()
+        }
+      }
+      const seed = () => $('seed').value === '' ? undefined : Number($('seed').value)
+      $('go').onclick = () => busy(go)
+      $('stop').onclick = () => music.stop()
+      $('again').onclick = () => { $('seed').value = '' }
+
+      // Offload is fixed when the model opens, so changing it starts the page fresh.
+      $('offload').checked = music.options.offload
+      $('offload').onchange = (e) => { location.search = e.target.checked ? '?offload' : '' }
+
+      let url
+      async function make() {
+        const prompt = $('prompt').value
+        const r = await music.generate(prompt, {
+          lyrics: $('lyrics').value.trim(),
+          duration: Number($('duration').value),
+          bpm: Number($('bpm').value) || undefined,
+          seed: seed(),
+        })
+        URL.revokeObjectURL(url)
+        url = URL.createObjectURL(r.blob)
+        const audio = Object.assign(document.createElement('audio'), { src: url, controls: true })
+        const save = Object.assign(document.createElement('a'), { href: url, download: `luca-${r.seed}.wav`, textContent: `Save WAV (${fmtBytes(r.blob.size)})` })
+        $('out').replaceChildren(audio, save)
+        $('seed').value = r.seed
+        status(`${(r.ms / 1000).toFixed(1)}s for ${Math.round(r.duration)}s of music`)
+        log(`${r.duration.toFixed(1)}s, seed ${r.seed}, made in ${(r.ms / 1000).toFixed(1)}s`)
+      }
+    </script>
+  </body>
+</html>

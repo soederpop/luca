@@ -22,6 +22,8 @@ const PAGES = [
   ['transcribe.html', 'Transcribe'],
   ['vision.html', 'Vision'],
   ['voice.html', 'Voice'],
+  ['image.html', 'Image'],
+  ['music.html', 'Music'],
   ['bench.html', 'Benchmark'],
 ]
 
@@ -40,9 +42,10 @@ const fmtValue = (v) => {
 
 /**
  * Mount the page chrome. `features` are the feature instances this page
- * drives; the inspector shows their state live. Returns helpers for the page.
+ * drives; the inspector shows their state live. `loader` is the feature whose
+ * downloads fill the progress strip. Returns helpers for the page.
  */
-export function mount({ features = [], inspectorNote } = {}) {
+export function mount({ features = [], loader, inspectorNote } = {}) {
   const here = location.pathname.split('/').pop() || 'index.html'
   const siteBar = document.createElement('header')
   siteBar.className = 'sitebar'
@@ -60,8 +63,9 @@ export function mount({ features = [], inspectorNote } = {}) {
   progressLabel.className = 'progress-label'
   document.body.prepend(siteBar, header, progress, progressLabel)
 
-  // One transformers loader is shared by every feature; its state is the download strip.
-  const transformers = container.feature('transformers')
+  // The loaders feed the download strip. One transformers loader is shared by
+  // every feature that uses it; image and music pages pass their own loader.
+  const transformers = loader ?? container.feature('transformers')
   const fill = progress.querySelector('.fill')
   const renderProgress = () => {
     const s = transformers.state.current
@@ -70,11 +74,13 @@ export function mount({ features = [], inspectorNote } = {}) {
     const total = files.reduce((a, [, f]) => a + f.total, 0)
     if (files.length === 0) {
       fill.style.width = '0'
-      progressLabel.textContent = s.status === 'loading' ? 'Loading transformers.js from CDN…' : ''
+      progressLabel.textContent = s.status === 'loading' ? `Loading ${loader ? 'diffusers.js' : 'transformers.js'} from CDN…` : ''
       return
     }
     fill.style.width = `${s.progress}%`
-    progressLabel.textContent = `Downloading ${files.length} file${files.length > 1 ? 's' : ''} · ${fmtBytes(loaded)} / ${fmtBytes(total)} (${s.progress}%) · cached by the browser after this`
+    progressLabel.textContent = s.fromCache
+      ? `Reading ${files.map(([name]) => name).join(', ')} from this browser's cache · ${fmtBytes(loaded)} / ${fmtBytes(total)} (${s.progress}%)`
+      : `Downloading ${files.length} file${files.length > 1 ? 's' : ''} · ${fmtBytes(loaded)} / ${fmtBytes(total)} (${s.progress}%) · cached by the browser after this`
   }
   transformers.state.observe(renderProgress)
 

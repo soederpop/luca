@@ -18742,6 +18742,3806 @@ var require_inflect = __commonJS(function(exports) {
   require_default_inflections();
 });
 
+// node_modules/axios/dist/browser/axios.cjs
+var require_axios = __commonJS(function(exports, module) {
+  /*! Axios v1.21.0 Copyright (c) 2026 Matt Zabriskie and contributors */
+  function bind(fn, thisArg) {
+    return function wrap() {
+      return fn.apply(thisArg, arguments);
+    };
+  }
+  var { toString } = Object.prototype;
+  var { getPrototypeOf } = Object;
+  var { iterator, toStringTag } = Symbol;
+  var hasOwnProperty = (({ hasOwnProperty }) => (obj, prop) => hasOwnProperty.call(obj, prop))(Object.prototype);
+  var isUnsafeObjectKey = (prop) => typeof prop === "string" && (prop === "__proto__" || prop === "constructor" || prop === "prototype");
+  var isPrototypeBoundary = (obj, prototype, source) => obj === Object.prototype || !source && prototype === null;
+  var isSafeAndFullyMutable = (obj) => {
+    if (!Object.isExtensible(obj)) {
+      return false;
+    }
+    const props = Object.getOwnPropertyNames(obj);
+    if (Object.getOwnPropertySymbols) {
+      props.push(...Object.getOwnPropertySymbols(obj));
+    }
+    return props.every((prop) => {
+      if (isUnsafeObjectKey(prop)) {
+        return false;
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(obj, prop);
+      return !!descriptor && descriptor.configurable && descriptor.writable === true;
+    });
+  };
+  var hasOwnInPrototypeChain = (thing, prop) => {
+    let obj = thing;
+    const seen = [];
+    while (obj != null) {
+      if (seen.indexOf(obj) !== -1) {
+        return false;
+      }
+      seen.push(obj);
+      const prototype = getPrototypeOf(obj);
+      if (isPrototypeBoundary(obj, prototype, obj === thing)) {
+        return false;
+      }
+      if (hasOwnProperty(obj, prop)) {
+        return true;
+      }
+      obj = prototype;
+    }
+    return false;
+  };
+  var getSafeProp = (obj, prop) => obj != null && hasOwnInPrototypeChain(obj, prop) ? obj[prop] : undefined;
+  var toSafeFlatObject = (thing) => {
+    if (thing == null || typeof thing !== "object" && typeof thing !== "function") {
+      return thing;
+    }
+    const sourcePrototype = getPrototypeOf(thing);
+    if (sourcePrototype === null && isSafeAndFullyMutable(thing)) {
+      return thing;
+    }
+    const result = Object.create(null);
+    const merged = Object.create(null);
+    const seen = [];
+    let current = thing;
+    while (current != null) {
+      if (seen.indexOf(current) !== -1) {
+        break;
+      }
+      seen.push(current);
+      const prototype = current === thing ? sourcePrototype : getPrototypeOf(current);
+      if (isPrototypeBoundary(current, prototype, current === thing)) {
+        break;
+      }
+      const props = Object.getOwnPropertyNames(current);
+      if (Object.getOwnPropertySymbols) {
+        props.push(...Object.getOwnPropertySymbols(current));
+      }
+      for (const prop of props) {
+        if (isUnsafeObjectKey(prop)) {
+          continue;
+        }
+        if (!hasOwnProperty(merged, prop)) {
+          result[prop] = thing[prop];
+          merged[prop] = true;
+        }
+      }
+      current = prototype;
+    }
+    return result;
+  };
+  var kindOf = ((cache) => (thing) => {
+    const str = toString.call(thing);
+    return cache[str] || (cache[str] = str.slice(8, -1).toLowerCase());
+  })(Object.create(null));
+  var kindOfTest = (type) => {
+    type = type.toLowerCase();
+    return (thing) => kindOf(thing) === type;
+  };
+  var typeOfTest = (type) => (thing) => typeof thing === type;
+  var { isArray } = Array;
+  var isUndefined = typeOfTest("undefined");
+  function isBuffer(val) {
+    return val !== null && !isUndefined(val) && val.constructor !== null && !isUndefined(val.constructor) && isFunction$1(val.constructor.isBuffer) && val.constructor.isBuffer(val);
+  }
+  var isArrayBuffer = kindOfTest("ArrayBuffer");
+  function isArrayBufferView(val) {
+    let result;
+    if (typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView) {
+      result = ArrayBuffer.isView(val);
+    } else {
+      result = val && val.buffer && isArrayBuffer(val.buffer);
+    }
+    return result;
+  }
+  var isString = typeOfTest("string");
+  var isFunction$1 = typeOfTest("function");
+  var isNumber = typeOfTest("number");
+  var isObject = (thing) => thing !== null && typeof thing === "object";
+  var isBoolean = (thing) => thing === true || thing === false;
+  var isPlainObject = (val) => {
+    if (!isObject(val)) {
+      return false;
+    }
+    const prototype = getPrototypeOf(val);
+    return (prototype === null || prototype === Object.prototype || getPrototypeOf(prototype) === null) && (isPrototypeBoundary(val, prototype, true) || !hasOwnProperty(val, toStringTag) && !hasOwnProperty(val, iterator));
+  };
+  var isEmptyObject = (val) => {
+    if (!isObject(val) || isBuffer(val)) {
+      return false;
+    }
+    try {
+      return Object.keys(val).length === 0 && Object.getPrototypeOf(val) === Object.prototype;
+    } catch (e) {
+      return false;
+    }
+  };
+  var isDate = kindOfTest("Date");
+  var isFile = kindOfTest("File");
+  var isReactNativeBlob = (value) => {
+    return !!(value && typeof value.uri !== "undefined");
+  };
+  var isReactNative = (formData) => formData && typeof formData.getParts !== "undefined";
+  var isBlob = kindOfTest("Blob");
+  var isFileList = kindOfTest("FileList");
+  var isSet = kindOfTest("Set");
+  var isStream = (val) => isObject(val) && isFunction$1(val.pipe);
+  function getGlobal() {
+    if (typeof globalThis !== "undefined")
+      return globalThis;
+    if (typeof self !== "undefined")
+      return self;
+    if (typeof window !== "undefined")
+      return window;
+    if (typeof global !== "undefined")
+      return global;
+    return {};
+  }
+  var G = getGlobal();
+  var FormDataCtor = typeof G.FormData !== "undefined" ? G.FormData : undefined;
+  var isFormData = (thing) => {
+    if (!thing)
+      return false;
+    if (FormDataCtor && thing instanceof FormDataCtor)
+      return true;
+    const proto = getPrototypeOf(thing);
+    if (!proto || proto === Object.prototype)
+      return false;
+    if (!isFunction$1(thing.append))
+      return false;
+    const kind = kindOf(thing);
+    return kind === "formdata" || kind === "object" && isFunction$1(thing.toString) && thing.toString() === "[object FormData]";
+  };
+  var isURLSearchParams = kindOfTest("URLSearchParams");
+  var [isReadableStream, isRequest, isResponse, isHeaders] = [
+    "ReadableStream",
+    "Request",
+    "Response",
+    "Headers"
+  ].map(kindOfTest);
+  var trim = (str) => {
+    return str.trim ? str.trim() : str.replace(/^[\s\uFEFF\xA0]+|[\s\uFEFF\xA0]+$/g, "");
+  };
+  function forEach(obj, fn, { allOwnKeys = false } = {}) {
+    if (obj === null || typeof obj === "undefined") {
+      return;
+    }
+    let i;
+    let l;
+    if (typeof obj !== "object") {
+      obj = [obj];
+    }
+    if (isArray(obj)) {
+      for (i = 0, l = obj.length;i < l; i++) {
+        fn.call(null, obj[i], i, obj);
+      }
+    } else {
+      if (isBuffer(obj)) {
+        return;
+      }
+      const keys = allOwnKeys ? Object.getOwnPropertyNames(obj) : Object.keys(obj);
+      const len = keys.length;
+      let key;
+      for (i = 0;i < len; i++) {
+        key = keys[i];
+        fn.call(null, obj[key], key, obj);
+      }
+    }
+  }
+  function findKey(obj, key) {
+    if (isBuffer(obj)) {
+      return null;
+    }
+    key = key.toLowerCase();
+    const keys = Object.keys(obj);
+    let i = keys.length;
+    let _key;
+    while (i-- > 0) {
+      _key = keys[i];
+      if (key === _key.toLowerCase()) {
+        return _key;
+      }
+    }
+    return null;
+  }
+  var _global = (() => {
+    if (typeof globalThis !== "undefined")
+      return globalThis;
+    return typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : global;
+  })();
+  var isContextDefined = (context) => !isUndefined(context) && context !== _global;
+  function merge(...objs) {
+    const { caseless, skipUndefined } = isContextDefined(this) && this || {};
+    const result = {};
+    const lowerCaseKeys = caseless ? Object.create(null) : null;
+    const assignValue = (val, key) => {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        return;
+      }
+      let targetKey = key;
+      if (lowerCaseKeys && typeof key === "string") {
+        const lowerKey = key.toLowerCase();
+        const knownKey = lowerCaseKeys[lowerKey];
+        if (knownKey !== undefined && hasOwnProperty(result, knownKey)) {
+          targetKey = knownKey;
+        } else {
+          lowerCaseKeys[lowerKey] = key;
+        }
+      }
+      const existing = hasOwnProperty(result, targetKey) ? result[targetKey] : undefined;
+      if (isPlainObject(existing) && isPlainObject(val)) {
+        result[targetKey] = merge(existing, val);
+      } else if (isPlainObject(val)) {
+        result[targetKey] = merge({}, val);
+      } else if (isArray(val)) {
+        result[targetKey] = val.slice();
+      } else if (!skipUndefined || !isUndefined(val)) {
+        result[targetKey] = val;
+      }
+    };
+    for (let i = 0, l = objs.length;i < l; i++) {
+      const source = objs[i];
+      if (!source || isBuffer(source)) {
+        continue;
+      }
+      forEach(source, assignValue);
+      if (typeof source !== "object" || isArray(source) || !Object.getOwnPropertySymbols) {
+        continue;
+      }
+      const symbols = Object.getOwnPropertySymbols(source);
+      for (let j = 0;j < symbols.length; j++) {
+        const symbol = symbols[j];
+        if (propertyIsEnumerable.call(source, symbol)) {
+          assignValue(source[symbol], symbol);
+        }
+      }
+    }
+    return result;
+  }
+  var extend = (a, b, thisArg, { allOwnKeys } = {}) => {
+    forEach(b, (val, key) => {
+      if (thisArg && isFunction$1(val)) {
+        Object.defineProperty(a, key, {
+          __proto__: null,
+          value: bind(val, thisArg),
+          writable: true,
+          enumerable: true,
+          configurable: true
+        });
+      } else {
+        Object.defineProperty(a, key, {
+          __proto__: null,
+          value: val,
+          writable: true,
+          enumerable: true,
+          configurable: true
+        });
+      }
+    }, { allOwnKeys });
+    return a;
+  };
+  var stripBOM = (content) => {
+    if (content.charCodeAt(0) === 65279) {
+      content = content.slice(1);
+    }
+    return content;
+  };
+  var inherits = (constructor, superConstructor, props, descriptors) => {
+    constructor.prototype = Object.create(superConstructor.prototype, descriptors);
+    Object.defineProperty(constructor.prototype, "constructor", {
+      __proto__: null,
+      value: constructor,
+      writable: true,
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(constructor, "super", {
+      __proto__: null,
+      value: superConstructor.prototype
+    });
+    props && Object.assign(constructor.prototype, props);
+  };
+  var toFlatObject = (sourceObj, destObj, filter, propFilter) => {
+    let props;
+    let i;
+    let prop;
+    const merged = {};
+    destObj = destObj || {};
+    if (sourceObj == null)
+      return destObj;
+    do {
+      props = Object.getOwnPropertyNames(sourceObj);
+      i = props.length;
+      while (i-- > 0) {
+        prop = props[i];
+        if ((!propFilter || propFilter(prop, sourceObj, destObj)) && !merged[prop]) {
+          destObj[prop] = sourceObj[prop];
+          merged[prop] = true;
+        }
+      }
+      sourceObj = filter !== false && getPrototypeOf(sourceObj);
+    } while (sourceObj && (!filter || filter(sourceObj, destObj)) && sourceObj !== Object.prototype);
+    return destObj;
+  };
+  var endsWith = (str, searchString, position) => {
+    str = String(str);
+    if (position === undefined || position > str.length) {
+      position = str.length;
+    }
+    position -= searchString.length;
+    const lastIndex = str.indexOf(searchString, position);
+    return lastIndex !== -1 && lastIndex === position;
+  };
+  var toArray = (thing) => {
+    if (!thing)
+      return null;
+    if (isArray(thing))
+      return thing;
+    let i = thing.length;
+    if (!Number.isSafeInteger(i) || i < 0 || i > 4294967295)
+      return null;
+    const indexes = new Set;
+    const seen = new Set;
+    let source = thing;
+    while (source != null && indexes.size < i) {
+      if (seen.has(source))
+        return null;
+      seen.add(source);
+      const prototype = getPrototypeOf(source);
+      if (isPrototypeBoundary(source, prototype, source === thing))
+        break;
+      Object.getOwnPropertyNames(source).forEach((key) => {
+        const index = +key;
+        if (Number.isInteger(index) && index >= 0 && index < i && String(index) === key && hasOwnProperty(source, key)) {
+          indexes.add(index);
+        }
+      });
+      source = prototype;
+    }
+    if (indexes.size !== i)
+      return null;
+    const arr = new Array(i);
+    while (i-- > 0) {
+      arr[i] = thing[i];
+    }
+    return arr;
+  };
+  var isTypedArray = ((TypedArray) => {
+    return (thing) => {
+      return TypedArray && thing instanceof TypedArray;
+    };
+  })(typeof Uint8Array !== "undefined" && getPrototypeOf(Uint8Array));
+  var forEachEntry = (obj, fn) => {
+    const generator = obj && obj[iterator];
+    const _iterator = generator.call(obj);
+    let result;
+    while ((result = _iterator.next()) && !result.done) {
+      const pair = result.value;
+      fn.call(obj, pair[0], pair[1]);
+    }
+  };
+  var matchAll = (regExp, str) => {
+    let matches;
+    const arr = [];
+    while ((matches = regExp.exec(str)) !== null) {
+      arr.push(matches);
+    }
+    return arr;
+  };
+  var isHTMLForm = kindOfTest("HTMLFormElement");
+  var toCamelCase = (str) => {
+    return str.toLowerCase().replace(/[-_\s]([a-z\d])(\w*)/g, function replacer(m, p1, p2) {
+      return p1.toUpperCase() + p2;
+    });
+  };
+  var { propertyIsEnumerable } = Object.prototype;
+  var isRegExp = kindOfTest("RegExp");
+  var reduceDescriptors = (obj, reducer) => {
+    const descriptors = Object.getOwnPropertyDescriptors(obj);
+    const reducedDescriptors = {};
+    forEach(descriptors, (descriptor, name) => {
+      let ret;
+      if ((ret = reducer(descriptor, name, obj)) !== false) {
+        reducedDescriptors[name] = ret || descriptor;
+      }
+    });
+    Object.defineProperties(obj, reducedDescriptors);
+  };
+  var freezeMethods = (obj) => {
+    reduceDescriptors(obj, (descriptor, name) => {
+      if (isFunction$1(obj) && ["arguments", "caller", "callee"].includes(name)) {
+        return false;
+      }
+      const value = obj[name];
+      if (!isFunction$1(value))
+        return;
+      descriptor.enumerable = false;
+      if ("writable" in descriptor) {
+        descriptor.writable = false;
+        return;
+      }
+      if (!descriptor.set) {
+        descriptor.set = () => {
+          throw Error("Can not rewrite read-only method '" + name + "'");
+        };
+      }
+    });
+  };
+  var toObjectSet = (arrayOrString, delimiter) => {
+    const obj = {};
+    const define2 = (arr) => {
+      arr.forEach((value) => {
+        obj[value] = true;
+      });
+    };
+    isArray(arrayOrString) ? define2(arrayOrString) : define2(String(arrayOrString).split(delimiter));
+    return obj;
+  };
+  var noop = () => {};
+  var toFiniteNumber = (value, defaultValue) => {
+    return value != null && Number.isFinite(value = +value) ? value : defaultValue;
+  };
+  function isSpecCompliantForm(thing) {
+    return !!(thing && isFunction$1(thing.append) && thing[toStringTag] === "FormData" && thing[iterator]);
+  }
+  var toJSONObject = (obj) => {
+    const visited = new WeakSet;
+    const visit = (source) => {
+      if (isObject(source)) {
+        if (visited.has(source)) {
+          return;
+        }
+        if (isBuffer(source)) {
+          return source;
+        }
+        if (!("toJSON" in source)) {
+          visited.add(source);
+          let target;
+          if (isSet(source)) {
+            target = [];
+            for (const value of source) {
+              const reducedValue = visit(value);
+              !isUndefined(reducedValue) && target.push(reducedValue);
+            }
+          } else {
+            target = isArray(source) ? [] : {};
+            forEach(source, (value, key) => {
+              const reducedValue = visit(value);
+              !isUndefined(reducedValue) && (target[key] = reducedValue);
+            });
+          }
+          visited.delete(source);
+          return target;
+        }
+      }
+      return source;
+    };
+    return visit(obj);
+  };
+  var isAsyncFn = kindOfTest("AsyncFunction");
+  var isThenable = (thing) => thing && (isObject(thing) || isFunction$1(thing)) && isFunction$1(thing.then) && isFunction$1(thing.catch);
+  var _setImmediate = ((setImmediateSupported, postMessageSupported) => {
+    if (setImmediateSupported) {
+      return setImmediate;
+    }
+    return postMessageSupported ? ((token, callbacks) => {
+      _global.addEventListener("message", ({ source, data }) => {
+        if (source === _global && data === token) {
+          callbacks.length && callbacks.shift()();
+        }
+      }, false);
+      return (cb) => {
+        callbacks.push(cb);
+        _global.postMessage(token, "*");
+      };
+    })(`axios@${Math.random()}`, []) : (cb) => setTimeout(cb);
+  })(typeof setImmediate === "function", isFunction$1(_global.postMessage));
+  var asap = typeof queueMicrotask !== "undefined" ? queueMicrotask.bind(_global) : typeof process !== "undefined" && process.nextTick || _setImmediate;
+  var isIterable = (thing) => thing != null && isFunction$1(thing[iterator]);
+  var isSafeIterable = (thing) => thing != null && hasOwnInPrototypeChain(thing, iterator) && isIterable(thing);
+  var utils$1 = {
+    isArray,
+    isArrayBuffer,
+    isBuffer,
+    isFormData,
+    isArrayBufferView,
+    isString,
+    isNumber,
+    isBoolean,
+    isObject,
+    isPlainObject,
+    isEmptyObject,
+    isReadableStream,
+    isRequest,
+    isResponse,
+    isHeaders,
+    isUndefined,
+    isDate,
+    isFile,
+    isReactNativeBlob,
+    isReactNative,
+    isBlob,
+    isRegExp,
+    isFunction: isFunction$1,
+    isStream,
+    isURLSearchParams,
+    isTypedArray,
+    isFileList,
+    forEach,
+    merge,
+    extend,
+    trim,
+    stripBOM,
+    inherits,
+    toFlatObject,
+    kindOf,
+    kindOfTest,
+    endsWith,
+    toArray,
+    forEachEntry,
+    matchAll,
+    isHTMLForm,
+    hasOwnProperty,
+    hasOwnProp: hasOwnProperty,
+    hasOwnInPrototypeChain,
+    getSafeProp,
+    toSafeFlatObject,
+    reduceDescriptors,
+    freezeMethods,
+    toObjectSet,
+    toCamelCase,
+    noop,
+    toFiniteNumber,
+    findKey,
+    global: _global,
+    isContextDefined,
+    isSpecCompliantForm,
+    toJSONObject,
+    isAsyncFn,
+    isThenable,
+    setImmediate: _setImmediate,
+    asap,
+    isIterable,
+    isSafeIterable
+  };
+  var ignoreDuplicateOf = utils$1.toObjectSet([
+    "age",
+    "authorization",
+    "content-length",
+    "content-type",
+    "etag",
+    "expires",
+    "from",
+    "host",
+    "if-modified-since",
+    "if-unmodified-since",
+    "last-modified",
+    "location",
+    "max-forwards",
+    "proxy-authorization",
+    "referer",
+    "retry-after",
+    "user-agent"
+  ]);
+  var parseHeaders = (rawHeaders) => {
+    const parsed = Object.create(null);
+    let key;
+    let val;
+    let i;
+    rawHeaders && rawHeaders.split(`
+`).forEach(function parser(line) {
+      i = line.indexOf(":");
+      key = line.substring(0, i).trim().toLowerCase();
+      val = line.substring(i + 1).trim();
+      const hasKey = utils$1.hasOwnProp(parsed, key);
+      if (!key || hasKey && utils$1.hasOwnProp(ignoreDuplicateOf, key)) {
+        return;
+      }
+      if (key === "set-cookie") {
+        if (hasKey) {
+          parsed[key].push(val);
+        } else {
+          parsed[key] = [val];
+        }
+      } else {
+        parsed[key] = hasKey ? parsed[key] + ", " + val : val;
+      }
+    });
+    return parsed;
+  };
+  function trimSPorHTAB(str) {
+    let start = 0;
+    let end = str.length;
+    while (start < end) {
+      const code = str.charCodeAt(start);
+      if (code !== 9 && code !== 32) {
+        break;
+      }
+      start += 1;
+    }
+    while (end > start) {
+      const code = str.charCodeAt(end - 1);
+      if (code !== 9 && code !== 32) {
+        break;
+      }
+      end -= 1;
+    }
+    return start === 0 && end === str.length ? str : str.slice(start, end);
+  }
+  var INVALID_UNICODE_HEADER_VALUE_CHARS = new RegExp("[\\u0000-\\u0008\\u000a-\\u001f\\u007f]+", "g");
+  var INVALID_BYTE_STRING_HEADER_VALUE_CHARS = new RegExp("[^\\u0009\\u0020-\\u007e\\u0080-\\u00ff]+", "g");
+  function sanitizeValue(value, invalidChars) {
+    if (utils$1.isArray(value)) {
+      return value.map((item) => sanitizeValue(item, invalidChars));
+    }
+    return trimSPorHTAB(String(value).replace(invalidChars, ""));
+  }
+  var sanitizeHeaderValue = (value) => sanitizeValue(value, INVALID_UNICODE_HEADER_VALUE_CHARS);
+  var sanitizeByteStringHeaderValue = (value) => sanitizeValue(value, INVALID_BYTE_STRING_HEADER_VALUE_CHARS);
+  function toByteStringHeaderObject(headers) {
+    const byteStringHeaders = Object.create(null);
+    utils$1.forEach(headers.toJSON(), (value, header) => {
+      byteStringHeaders[header] = sanitizeByteStringHeaderValue(value);
+    });
+    return byteStringHeaders;
+  }
+  var $internals$1 = Symbol("internals");
+  function normalizeHeader(header) {
+    return header && String(header).trim().toLowerCase();
+  }
+  function normalizeValue(value) {
+    if (value === false || value == null) {
+      return value;
+    }
+    return utils$1.isArray(value) ? value.map(normalizeValue) : sanitizeHeaderValue(String(value));
+  }
+  function parseTokens(str) {
+    const tokens = Object.create(null);
+    const tokensRE = /([^\s,;=]+)\s*(?:=\s*([^,;]+))?/g;
+    let match;
+    while (match = tokensRE.exec(str)) {
+      tokens[match[1]] = match[2];
+    }
+    return tokens;
+  }
+  var parameterNameRE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+  function trimOWS(value) {
+    let start = 0;
+    let end = value.length;
+    while (start < end) {
+      const code = value.charCodeAt(start);
+      if (code !== 9 && code !== 32) {
+        break;
+      }
+      start += 1;
+    }
+    while (end > start) {
+      const code = value.charCodeAt(end - 1);
+      if (code !== 9 && code !== 32) {
+        break;
+      }
+      end -= 1;
+    }
+    return start === 0 && end === value.length ? value : value.slice(start, end);
+  }
+  function decodeQuotedString(value) {
+    const last = value.length - 1;
+    if (last < 1 || value.charCodeAt(0) !== 34 || value.charCodeAt(last) !== 34) {
+      return value;
+    }
+    let decoded = "";
+    for (let i = 1;i < last; i++) {
+      const code = value.charCodeAt(i);
+      if (code === 34) {
+        return value;
+      }
+      if (code === 92) {
+        i += 1;
+        if (i >= last) {
+          return value;
+        }
+      }
+      decoded += value[i];
+    }
+    return decoded;
+  }
+  function parseParameters(value) {
+    const parameters = Object.create(null);
+    const str = String(value);
+    let start = 0;
+    let quoted = false;
+    let escaped = false;
+    function parseParameter(end) {
+      const part = trimOWS(str.slice(start, end));
+      const equals = part.indexOf("=");
+      if (equals < 1) {
+        return;
+      }
+      const name = trimOWS(part.slice(0, equals));
+      if (!parameterNameRE.test(name)) {
+        return;
+      }
+      const normalizedName = name.toLowerCase();
+      if (normalizedName === "__proto__" || normalizedName === "constructor" || normalizedName === "prototype") {
+        return;
+      }
+      const parameterValue = trimOWS(part.slice(equals + 1));
+      parameters[normalizedName] = decodeQuotedString(parameterValue);
+    }
+    for (let i = 0;i < str.length; i++) {
+      const code = str.charCodeAt(i);
+      if (quoted) {
+        if (escaped) {
+          escaped = false;
+        } else if (code === 92) {
+          escaped = true;
+        } else if (code === 34) {
+          quoted = false;
+        }
+      } else if (code === 34) {
+        quoted = true;
+      } else if (code === 44 || code === 59) {
+        parseParameter(i);
+        start = i + 1;
+      }
+    }
+    parseParameter(str.length);
+    return parameters;
+  }
+  var isValidHeaderName = (str) => /^[-_a-zA-Z0-9^`|~,!#$%&'*+.]+$/.test(str.trim());
+  var PROTO_HEADER_SLOT = "__Proto__";
+  var headerSlot = (name) => name === "__proto__" ? PROTO_HEADER_SLOT : name;
+  function matchHeaderValue(context, value, header, filter, isHeaderNameFilter) {
+    if (utils$1.isFunction(filter)) {
+      return filter.call(context, value, header);
+    }
+    if (isHeaderNameFilter) {
+      value = header;
+    }
+    if (!utils$1.isString(value))
+      return;
+    if (utils$1.isString(filter)) {
+      return value.indexOf(filter) !== -1;
+    }
+    if (utils$1.isRegExp(filter)) {
+      return filter.test(value);
+    }
+  }
+  function formatHeader(header) {
+    return header.trim().toLowerCase().replace(/([a-z\d])(\w*)/g, (w, char, str) => {
+      return char.toUpperCase() + str;
+    });
+  }
+  function buildAccessors(obj, header) {
+    const accessorName = utils$1.toCamelCase(" " + header);
+    ["get", "set", "has"].forEach((methodName) => {
+      Object.defineProperty(obj, methodName + accessorName, {
+        __proto__: null,
+        value: function(arg1, arg2, arg3) {
+          return this[methodName].call(this, header, arg1, arg2, arg3);
+        },
+        configurable: true
+      });
+    });
+  }
+
+  class AxiosHeaders {
+    constructor(headers) {
+      headers && this.set(headers);
+    }
+    set(header, valueOrRewrite, rewrite) {
+      const self2 = this;
+      function setHeader(_value, _header, _rewrite) {
+        const lHeader = normalizeHeader(_header);
+        if (!lHeader) {
+          return;
+        }
+        const key = utils$1.findKey(self2, lHeader);
+        if (!key || self2[key] === undefined || _rewrite === true || _rewrite === undefined && self2[key] !== false) {
+          self2[headerSlot(key || _header)] = normalizeValue(_value);
+        }
+      }
+      const setHeaders = (headers, _rewrite) => utils$1.forEach(headers, (_value, _header) => setHeader(_value, _header, _rewrite));
+      if (utils$1.isPlainObject(header) || header instanceof this.constructor) {
+        setHeaders(header, valueOrRewrite);
+      } else if (utils$1.isString(header) && (header = header.trim()) && !isValidHeaderName(header)) {
+        setHeaders(parseHeaders(header), valueOrRewrite);
+      } else if (utils$1.isObject(header) && utils$1.isSafeIterable(header)) {
+        let obj = Object.create(null), dest, key;
+        for (const entry of header) {
+          if (!utils$1.isArray(entry)) {
+            throw new TypeError("Object iterator must return a key-value pair");
+          }
+          key = entry[0];
+          if (utils$1.hasOwnProp(obj, key)) {
+            dest = obj[key];
+            obj[key] = utils$1.isArray(dest) ? [...dest, entry[1]] : [dest, entry[1]];
+          } else {
+            obj[key] = entry[1];
+          }
+        }
+        setHeaders(obj, valueOrRewrite);
+      } else {
+        header != null && setHeader(valueOrRewrite, header, rewrite);
+      }
+      return this;
+    }
+    get(header, parser) {
+      header = normalizeHeader(header);
+      if (header) {
+        const key = utils$1.findKey(this, header);
+        if (key) {
+          const value = this[key];
+          if (!parser) {
+            return value;
+          }
+          if (parser === true) {
+            return parseTokens(value);
+          }
+          if (utils$1.isFunction(parser)) {
+            return parser.call(this, value, key);
+          }
+          if (utils$1.isRegExp(parser)) {
+            return parser.exec(value);
+          }
+          throw new TypeError("parser must be boolean|regexp|function");
+        }
+      }
+    }
+    has(header, matcher) {
+      header = normalizeHeader(header);
+      if (header) {
+        const key = utils$1.findKey(this, header);
+        return !!(key && this[key] !== undefined && (!matcher || matchHeaderValue(this, this[key], key, matcher)));
+      }
+      return false;
+    }
+    delete(header, matcher) {
+      const self2 = this;
+      let deleted = false;
+      function deleteHeader(_header) {
+        _header = normalizeHeader(_header);
+        if (_header) {
+          const key = utils$1.findKey(self2, _header);
+          if (key && (!matcher || matchHeaderValue(self2, self2[key], key, matcher))) {
+            delete self2[key];
+            deleted = true;
+          }
+        }
+      }
+      if (utils$1.isArray(header)) {
+        header.forEach(deleteHeader);
+      } else {
+        deleteHeader(header);
+      }
+      return deleted;
+    }
+    clear(matcher) {
+      const keys = Object.keys(this);
+      let i = keys.length;
+      let deleted = false;
+      while (i--) {
+        const key = keys[i];
+        if (!matcher || matchHeaderValue(this, this[key], key, matcher, true)) {
+          delete this[key];
+          deleted = true;
+        }
+      }
+      return deleted;
+    }
+    normalize(format) {
+      const self2 = this;
+      const headers = Object.create(null);
+      utils$1.forEach(this, (value, header) => {
+        const key = utils$1.findKey(headers, header);
+        if (key) {
+          self2[key] = normalizeValue(value);
+          delete self2[header];
+          return;
+        }
+        const normalized = headerSlot(format ? formatHeader(header) : String(header).trim());
+        if (normalized !== header) {
+          delete self2[header];
+        }
+        self2[normalized] = normalizeValue(value);
+        headers[normalized] = true;
+      });
+      return this;
+    }
+    concat(...targets) {
+      return this.constructor.concat(this, ...targets);
+    }
+    toJSON(asStrings) {
+      const obj = Object.create(null);
+      utils$1.forEach(this, (value, header) => {
+        value != null && value !== false && (obj[header] = asStrings && utils$1.isArray(value) ? value.join(", ") : value);
+      });
+      return obj;
+    }
+    [Symbol.iterator]() {
+      return Object.entries(this.toJSON())[Symbol.iterator]();
+    }
+    toString() {
+      return Object.entries(this.toJSON()).map(([header, value]) => header + ": " + value).join(`
+`);
+    }
+    getSetCookie() {
+      const value = this.get("set-cookie");
+      return utils$1.isArray(value) ? value : value == null || value === false ? [] : [value];
+    }
+    get [Symbol.toStringTag]() {
+      return "AxiosHeaders";
+    }
+    static from(thing) {
+      return thing instanceof this ? thing : new this(thing);
+    }
+    static parseParameters(value) {
+      return parseParameters(value);
+    }
+    static concat(first, ...targets) {
+      const computed = new this(first);
+      targets.forEach((target) => computed.set(target));
+      return computed;
+    }
+    static accessor(header) {
+      const internals = this[$internals$1] = this[$internals$1] = {
+        accessors: {}
+      };
+      const accessors = internals.accessors;
+      const prototype = this.prototype;
+      function defineAccessor(_header) {
+        const lHeader = normalizeHeader(_header);
+        if (!accessors[lHeader]) {
+          buildAccessors(prototype, _header);
+          accessors[lHeader] = true;
+        }
+      }
+      utils$1.isArray(header) ? header.forEach(defineAccessor) : defineAccessor(header);
+      return this;
+    }
+  }
+  AxiosHeaders.accessor([
+    "Content-Type",
+    "Content-Length",
+    "Accept",
+    "Accept-Encoding",
+    "User-Agent",
+    "Authorization"
+  ]);
+  utils$1.reduceDescriptors(AxiosHeaders.prototype, ({ value }, key) => {
+    let mapped = key[0].toUpperCase() + key.slice(1);
+    return {
+      get: () => value,
+      set(headerValue) {
+        this[mapped] = headerValue;
+      }
+    };
+  });
+  utils$1.freezeMethods(AxiosHeaders);
+  var REDACTED = "[REDACTED ****]";
+  function hasOwnOrPrototypeToJSON(source) {
+    if (utils$1.hasOwnProp(source, "toJSON")) {
+      return true;
+    }
+    let prototype = Object.getPrototypeOf(source);
+    while (prototype && prototype !== Object.prototype) {
+      if (utils$1.hasOwnProp(prototype, "toJSON")) {
+        return true;
+      }
+      prototype = Object.getPrototypeOf(prototype);
+    }
+    return false;
+  }
+  function redactConfig(config, redactKeys) {
+    const lowerKeys = new Set(redactKeys.map((k) => String(k).toLowerCase()));
+    const seen = [];
+    const visit = (source) => {
+      if (source === null || typeof source !== "object")
+        return source;
+      if (utils$1.isBuffer(source))
+        return source;
+      if (seen.indexOf(source) !== -1)
+        return;
+      if (source instanceof AxiosHeaders) {
+        source = source.toJSON();
+      }
+      seen.push(source);
+      let result;
+      if (utils$1.isArray(source)) {
+        result = [];
+        source.forEach((v, i) => {
+          const reducedValue = visit(v);
+          if (!utils$1.isUndefined(reducedValue)) {
+            result[i] = reducedValue;
+          }
+        });
+      } else {
+        if (!utils$1.isPlainObject(source) && hasOwnOrPrototypeToJSON(source)) {
+          seen.pop();
+          return source;
+        }
+        result = Object.create(null);
+        for (const [key, value] of Object.entries(source)) {
+          const reducedValue = lowerKeys.has(key.toLowerCase()) ? REDACTED : visit(value);
+          if (!utils$1.isUndefined(reducedValue)) {
+            result[key] = reducedValue;
+          }
+        }
+      }
+      seen.pop();
+      return result;
+    };
+    return visit(config);
+  }
+  function stringifySafely$1(value) {
+    try {
+      return String(value);
+    } catch (err) {
+      return "";
+    }
+  }
+  function aggregateErrorMessage(error) {
+    const message = error.errors.map((entry) => {
+      try {
+        return entry && entry.message ? stringifySafely$1(entry.message) : stringifySafely$1(entry);
+      } catch (err) {
+        return "";
+      }
+    }).filter(Boolean).join("; ");
+    return message || error.name || "AggregateError";
+  }
+  var CAUSED_BY_SEPARATOR = `
+Caused by: `;
+  var $causeStack = Symbol("causeStack");
+  function getCauseStackIndex(error, stack) {
+    const causeStack = utils$1.hasOwnProp(error, $causeStack) && error[$causeStack];
+    return causeStack && stack.endsWith(causeStack) ? stack.length - causeStack.length : -1;
+  }
+  function appendCauseStack(target, source) {
+    try {
+      const sourceStack = source && source.stack;
+      if (typeof sourceStack !== "string" || !sourceStack) {
+        return;
+      }
+      const targetStack = target.stack;
+      if (typeof targetStack !== "string" || !targetStack) {
+        return;
+      }
+      const causeStack = CAUSED_BY_SEPARATOR + sourceStack;
+      target.stack = targetStack + causeStack;
+      Object.defineProperty(target, $causeStack, { __proto__: null, value: causeStack });
+    } catch (e) {}
+  }
+
+  class AxiosError extends Error {
+    static from(error, code, config, request, response, customProps) {
+      let message = error.message;
+      if (!message && utils$1.isArray(error.errors) && error.errors.length) {
+        message = aggregateErrorMessage(error);
+      }
+      const axiosError = new AxiosError(message, code || error.code, config, request, response);
+      Object.defineProperty(axiosError, "cause", {
+        __proto__: null,
+        value: error,
+        writable: true,
+        enumerable: false,
+        configurable: true
+      });
+      axiosError.name = error.name;
+      appendCauseStack(axiosError, error);
+      if (error.status != null && axiosError.status == null) {
+        axiosError.status = error.status;
+      }
+      customProps && Object.assign(axiosError, customProps);
+      return axiosError;
+    }
+    constructor(message, code, config, request, response) {
+      super(message);
+      Object.defineProperty(this, "message", {
+        __proto__: null,
+        value: message,
+        enumerable: true,
+        writable: true,
+        configurable: true
+      });
+      this.name = "AxiosError";
+      this.isAxiosError = true;
+      code && (this.code = code);
+      config && (this.config = config);
+      request && (this.request = request);
+      if (response) {
+        this.response = response;
+        this.status = response.status;
+      }
+    }
+    toJSON() {
+      const config = this.config;
+      const redactKeys = config && utils$1.hasOwnProp(config, "redact") ? config.redact : undefined;
+      const serializedConfig = utils$1.isArray(redactKeys) && redactKeys.length > 0 ? redactConfig(config, redactKeys) : utils$1.toJSONObject(config);
+      return {
+        message: this.message,
+        name: this.name,
+        description: this.description,
+        number: this.number,
+        fileName: this.fileName,
+        lineNumber: this.lineNumber,
+        columnNumber: this.columnNumber,
+        stack: this.stack,
+        config: serializedConfig,
+        code: this.code,
+        status: this.status
+      };
+    }
+  }
+  AxiosError.ERR_BAD_OPTION_VALUE = "ERR_BAD_OPTION_VALUE";
+  AxiosError.ERR_BAD_OPTION = "ERR_BAD_OPTION";
+  AxiosError.ECONNABORTED = "ECONNABORTED";
+  AxiosError.ETIMEDOUT = "ETIMEDOUT";
+  AxiosError.ECONNREFUSED = "ECONNREFUSED";
+  AxiosError.ERR_NETWORK = "ERR_NETWORK";
+  AxiosError.ERR_FR_TOO_MANY_REDIRECTS = "ERR_FR_TOO_MANY_REDIRECTS";
+  AxiosError.ERR_DEPRECATED = "ERR_DEPRECATED";
+  AxiosError.ERR_BAD_RESPONSE = "ERR_BAD_RESPONSE";
+  AxiosError.ERR_BAD_REQUEST = "ERR_BAD_REQUEST";
+  AxiosError.ERR_CANCELED = "ERR_CANCELED";
+  AxiosError.ERR_NOT_SUPPORT = "ERR_NOT_SUPPORT";
+  AxiosError.ERR_INVALID_URL = "ERR_INVALID_URL";
+  AxiosError.ERR_FORM_DATA_DEPTH_EXCEEDED = "ERR_FORM_DATA_DEPTH_EXCEEDED";
+  var httpAdapter = null;
+  var DEFAULT_FORM_DATA_MAX_DEPTH = 100;
+  function isVisitable(thing) {
+    return utils$1.isPlainObject(thing) || utils$1.isArray(thing);
+  }
+  function removeBrackets(key) {
+    return utils$1.endsWith(key, "[]") ? key.slice(0, -2) : key;
+  }
+  function renderKey(path, key, dots) {
+    if (!path)
+      return key;
+    return path.concat(key).map(function each(token, i) {
+      token = removeBrackets(token);
+      return !dots && i ? "[" + token + "]" : token;
+    }).join(dots ? "." : "");
+  }
+  function isFlatArray(arr) {
+    return utils$1.isArray(arr) && !arr.some(isVisitable);
+  }
+  var predicates = utils$1.toFlatObject(utils$1, {}, null, function filter(prop) {
+    return /^is[A-Z]/.test(prop);
+  });
+  function toFormData(obj, formData, options) {
+    if (!utils$1.isObject(obj)) {
+      throw new TypeError("target must be an object");
+    }
+    formData = formData || new FormData;
+    const option = (name, fallback) => {
+      const value = utils$1.getSafeProp(options, name);
+      return utils$1.isUndefined(value) ? fallback : value;
+    };
+    const metaTokens = option("metaTokens", true);
+    const visitor = option("visitor") || defaultVisitor;
+    const dots = option("dots", false);
+    const indexes = option("indexes", false);
+    const _Blob = option("Blob") || typeof Blob !== "undefined" && Blob;
+    const maxDepth = option("maxDepth", DEFAULT_FORM_DATA_MAX_DEPTH);
+    const useBlob = _Blob && utils$1.isSpecCompliantForm(formData);
+    const stack = [];
+    if (!utils$1.isFunction(visitor)) {
+      throw new TypeError("visitor must be a function");
+    }
+    function convertValue(value) {
+      if (value === null)
+        return "";
+      if (utils$1.isDate(value)) {
+        return value.toISOString();
+      }
+      if (utils$1.isBoolean(value)) {
+        return value.toString();
+      }
+      if (!useBlob && utils$1.isBlob(value)) {
+        throw new AxiosError("Blob is not supported. Use a Buffer instead.");
+      }
+      if (utils$1.isArrayBuffer(value) || utils$1.isTypedArray(value)) {
+        if (useBlob && typeof _Blob === "function") {
+          return new _Blob([value]);
+        }
+        throw new AxiosError("Blob is not supported. Use a Buffer instead.", AxiosError.ERR_NOT_SUPPORT);
+      }
+      return value;
+    }
+    function throwIfMaxDepthExceeded(depth) {
+      if (depth > maxDepth) {
+        throw new AxiosError("Object is too deeply nested (" + depth + " levels). Max depth: " + maxDepth, AxiosError.ERR_FORM_DATA_DEPTH_EXCEEDED);
+      }
+    }
+    function stringifyWithDepthLimit(value, depth) {
+      if (maxDepth === Infinity) {
+        return JSON.stringify(value);
+      }
+      const ancestors = [];
+      return JSON.stringify(value, function limitDepth(_key, currentValue) {
+        if (!utils$1.isObject(currentValue)) {
+          return currentValue;
+        }
+        while (ancestors.length && ancestors[ancestors.length - 1] !== this) {
+          ancestors.pop();
+        }
+        ancestors.push(currentValue);
+        throwIfMaxDepthExceeded(depth + ancestors.length - 1);
+        return currentValue;
+      });
+    }
+    function defaultVisitor(value, key, path) {
+      let arr = value;
+      if (utils$1.isReactNative(formData) && utils$1.isReactNativeBlob(value)) {
+        formData.append(renderKey(path, key, dots), convertValue(value));
+        return false;
+      }
+      if (value && !path && typeof value === "object") {
+        if (utils$1.endsWith(key, "{}")) {
+          key = metaTokens ? key : key.slice(0, -2);
+          value = stringifyWithDepthLimit(value, 1);
+        } else if (utils$1.isArray(value) && isFlatArray(value) || (utils$1.isFileList(value) || utils$1.endsWith(key, "[]")) && (arr = utils$1.toArray(value))) {
+          key = removeBrackets(key);
+          arr.forEach(function each(el, index) {
+            !(utils$1.isUndefined(el) || el === null) && formData.append(indexes === true ? renderKey([key], index, dots) : indexes === null ? key : key + "[]", convertValue(el));
+          });
+          return false;
+        }
+      }
+      if (isVisitable(value)) {
+        return true;
+      }
+      formData.append(renderKey(path, key, dots), convertValue(value));
+      return false;
+    }
+    const exposedHelpers = Object.assign(predicates, {
+      defaultVisitor,
+      convertValue,
+      isVisitable
+    });
+    function build(value, path, depth = 0) {
+      if (utils$1.isUndefined(value))
+        return;
+      throwIfMaxDepthExceeded(depth);
+      if (stack.indexOf(value) !== -1) {
+        throw new Error("Circular reference detected in " + path.join("."));
+      }
+      stack.push(value);
+      utils$1.forEach(value, function each(el, key) {
+        const result = !(utils$1.isUndefined(el) || el === null) && visitor.call(formData, el, utils$1.isString(key) ? key.trim() : key, path, exposedHelpers);
+        if (result === true) {
+          build(el, path ? path.concat(key) : [key], depth + 1);
+        }
+      });
+      stack.pop();
+    }
+    if (!utils$1.isObject(obj)) {
+      throw new TypeError("data must be an object");
+    }
+    build(obj);
+    return formData;
+  }
+  function encode$1(str) {
+    const charMap = {
+      "!": "%21",
+      "'": "%27",
+      "(": "%28",
+      ")": "%29",
+      "~": "%7E",
+      "%20": "+"
+    };
+    return encodeURIComponent(str).replace(/[!'()~]|%20/g, function replacer(match) {
+      return charMap[match];
+    });
+  }
+  function AxiosURLSearchParams(params, options) {
+    this._pairs = [];
+    params && toFormData(params, this, options);
+  }
+  var prototype = AxiosURLSearchParams.prototype;
+  prototype.append = function append(name, value) {
+    this._pairs.push([name, value]);
+  };
+  prototype.toString = function toString(encoder) {
+    const _encode = encoder ? (value) => encoder.call(this, value, encode$1) : encode$1;
+    return this._pairs.map(function each(pair) {
+      return _encode(pair[0]) + "=" + _encode(pair[1]);
+    }, "").join("&");
+  };
+  function encode(val) {
+    return encodeURIComponent(val).replace(/%3A/gi, ":").replace(/%24/g, "$").replace(/%2C/gi, ",").replace(/%20/g, "+");
+  }
+  function buildURL(url, params, options) {
+    if (!params) {
+      return url;
+    }
+    url = url || "";
+    const _options = utils$1.isFunction(options) ? {
+      serialize: options
+    } : options;
+    const _encode = utils$1.getSafeProp(_options, "encode") || encode;
+    const serializeFn = utils$1.getSafeProp(_options, "serialize");
+    let serializedParams;
+    if (serializeFn) {
+      serializedParams = serializeFn(params, _options);
+    } else {
+      serializedParams = utils$1.isURLSearchParams(params) ? params.toString() : new AxiosURLSearchParams(params, _options).toString(_encode);
+    }
+    if (serializedParams) {
+      const hashmarkIndex = url.indexOf("#");
+      if (hashmarkIndex !== -1) {
+        url = url.slice(0, hashmarkIndex);
+      }
+      url += (url.indexOf("?") === -1 ? "?" : "&") + serializedParams;
+    }
+    return url;
+  }
+  var $internals = Symbol("internals");
+  function countHandlers(handlers) {
+    return handlers ? handlers.length : 0;
+  }
+  function trimHandlers(handlers) {
+    if (!handlers) {
+      return;
+    }
+    while (handlers.length && handlers[handlers.length - 1] === null) {
+      handlers.pop();
+    }
+  }
+  function normalizeHandlerId(id) {
+    if (typeof id === "string" && id !== "" && String(Number(id)) === id) {
+      return Number(id);
+    }
+    return id;
+  }
+  function syncHandlerEntries(manager, internals) {
+    const handlers = manager.handlers;
+    const length = countHandlers(handlers);
+    if (handlers !== internals.handlersRef) {
+      internals.handlersRef = handlers;
+      internals.handlerEntries.clear();
+    } else if (length !== internals.handlersLength) {
+      if (!length) {
+        internals.handlerEntries.clear();
+      } else {
+        internals.handlerEntries.forEach(function removeStaleEntry(entry, id) {
+          if (handlers[entry.index] !== entry.handler) {
+            internals.handlerEntries.delete(id);
+          }
+        });
+      }
+    }
+    internals.handlersLength = length;
+  }
+
+  class InterceptorManager {
+    constructor() {
+      this.handlers = [];
+      this[$internals] = {
+        handlersRef: this.handlers,
+        handlersLength: this.handlers.length,
+        handlerEntries: new Map,
+        iterationDepth: 0,
+        nextId: 0
+      };
+    }
+    use(fulfilled, rejected, options) {
+      const handler = {
+        fulfilled,
+        rejected,
+        synchronous: options ? options.synchronous : false,
+        runWhen: options ? options.runWhen : null
+      };
+      const internals = this[$internals];
+      if (this.handlers == null) {
+        this.handlers = [];
+      }
+      syncHandlerEntries(this, internals);
+      const id = internals.nextId++;
+      this.handlers.push(handler);
+      internals.handlerEntries.set(id, {
+        handler,
+        index: this.handlers.length - 1
+      });
+      internals.handlersLength = this.handlers.length;
+      return id;
+    }
+    eject(id) {
+      const internals = this[$internals];
+      syncHandlerEntries(this, internals);
+      const handlerId = normalizeHandlerId(id);
+      const entry = internals.handlerEntries.get(handlerId);
+      if (entry) {
+        internals.handlerEntries.delete(handlerId);
+        if (this.handlers[entry.index] !== entry.handler) {
+          return;
+        }
+        this.handlers[entry.index] = null;
+        if (!internals.iterationDepth) {
+          trimHandlers(this.handlers);
+          internals.handlersLength = this.handlers.length;
+        }
+      }
+    }
+    clear() {
+      if (this.handlers) {
+        this.handlers = [];
+        syncHandlerEntries(this, this[$internals]);
+      }
+    }
+    forEach(fn) {
+      const internals = this[$internals];
+      syncHandlerEntries(this, internals);
+      internals.iterationDepth++;
+      try {
+        utils$1.forEach(this.handlers, function forEachHandler(h) {
+          if (h !== null) {
+            fn(h);
+          }
+        });
+      } finally {
+        if (!--internals.iterationDepth) {
+          syncHandlerEntries(this, internals);
+          trimHandlers(this.handlers);
+          internals.handlersLength = countHandlers(this.handlers);
+        }
+      }
+    }
+  }
+  var transitionalDefaults = {
+    silentJSONParsing: true,
+    forcedJSONParsing: true,
+    clarifyTimeoutError: false,
+    legacyInterceptorReqResOrdering: true,
+    advertiseZstdAcceptEncoding: false,
+    validateStatusUndefinedResolves: true,
+    encodeBasicAuthUsername: false
+  };
+  var URLSearchParams$1 = typeof URLSearchParams !== "undefined" ? URLSearchParams : AxiosURLSearchParams;
+  var FormData$1 = typeof FormData !== "undefined" ? FormData : null;
+  var Blob$1 = typeof Blob !== "undefined" ? Blob : null;
+  var platform$1 = {
+    isBrowser: true,
+    classes: {
+      URLSearchParams: URLSearchParams$1,
+      FormData: FormData$1,
+      Blob: Blob$1
+    },
+    protocols: ["http", "https", "file", "blob", "url", "data"]
+  };
+  var hasBrowserEnv = typeof window !== "undefined" && typeof document !== "undefined";
+  var _navigator = typeof navigator === "object" && navigator || undefined;
+  var hasStandardBrowserEnv = hasBrowserEnv && (!_navigator || ["ReactNative", "NativeScript", "NS"].indexOf(_navigator.product) < 0);
+  var hasStandardBrowserWebWorkerEnv = (() => {
+    return typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope && typeof self.importScripts === "function";
+  })();
+  var origin = hasBrowserEnv && window.location.href || "http://localhost";
+  var utils = /* @__PURE__ */ Object.freeze({
+    __proto__: null,
+    hasBrowserEnv,
+    hasStandardBrowserEnv,
+    hasStandardBrowserWebWorkerEnv,
+    navigator: _navigator,
+    origin
+  });
+  var platform = {
+    ...utils,
+    ...platform$1
+  };
+  function toURLEncodedForm(data, options) {
+    return toFormData(data, new platform.classes.URLSearchParams, {
+      visitor: function(value, key, path, helpers) {
+        if (platform.isNode && utils$1.isBuffer(value)) {
+          this.append(key, value.toString("base64"));
+          return false;
+        }
+        return helpers.defaultVisitor.apply(this, arguments);
+      },
+      ...options
+    });
+  }
+  var MAX_DEPTH = DEFAULT_FORM_DATA_MAX_DEPTH;
+  function throwIfDepthExceeded(index) {
+    if (index > MAX_DEPTH) {
+      throw new AxiosError("FormData field is too deeply nested (" + index + " levels). Max depth: " + MAX_DEPTH, AxiosError.ERR_FORM_DATA_DEPTH_EXCEEDED);
+    }
+  }
+  function parsePropPath(name) {
+    const path = [];
+    const pattern = /[^.[\]]+|\[([^.[\]]*)]/g;
+    let match;
+    while ((match = pattern.exec(name)) !== null) {
+      throwIfDepthExceeded(path.length);
+      path.push(match[0] === "[]" ? "" : match[1] || match[0]);
+    }
+    return path;
+  }
+  function arrayToObject(arr) {
+    const obj = {};
+    const keys = Object.keys(arr);
+    let i;
+    const len = keys.length;
+    let key;
+    for (i = 0;i < len; i++) {
+      key = keys[i];
+      obj[key] = arr[key];
+    }
+    return obj;
+  }
+  function normalizeArray(value) {
+    if (!utils$1.isArray(value))
+      return value;
+    const keys = Object.keys(value);
+    return keys.length !== value.length || keys.some((key, index) => key !== String(index)) ? arrayToObject(value) : value;
+  }
+  function normalizeArrays(obj) {
+    const pending = [obj];
+    while (pending.length) {
+      const target = pending.pop();
+      Object.keys(target).forEach((key) => {
+        const value = target[key] = normalizeArray(target[key]);
+        if (utils$1.isArray(value) || utils$1.isPlainObject(value)) {
+          pending.push(value);
+        }
+      });
+    }
+    return obj;
+  }
+  function formDataToJSON(formData) {
+    function buildPath(path, value, target, index) {
+      throwIfDepthExceeded(index);
+      let name = path[index++];
+      if (name === "__proto__")
+        return true;
+      const isNumericKey = Number.isFinite(+name);
+      const isLast = index >= path.length;
+      name = !name && utils$1.isArray(target) ? target.length : name;
+      if (isLast) {
+        if (utils$1.hasOwnProp(target, name)) {
+          target[name] = normalizeArray(target[name]);
+          target[name] = utils$1.isArray(target[name]) ? target[name].concat(value) : [target[name], value];
+        } else {
+          target[name] = value;
+        }
+        return !isNumericKey;
+      }
+      if (!utils$1.hasOwnProp(target, name) || !utils$1.isObject(target[name])) {
+        target[name] = [];
+      }
+      const result = buildPath(path, value, target[name], index);
+      if (result && utils$1.isArray(target[name])) {
+        target[name] = arrayToObject(target[name]);
+      }
+      return !isNumericKey;
+    }
+    if (utils$1.isFormData(formData) && utils$1.isFunction(formData.entries)) {
+      const obj = {};
+      utils$1.forEachEntry(formData, (name, value) => {
+        buildPath(parsePropPath(name), value, obj, 0);
+      });
+      return normalizeArrays(obj);
+    }
+    return null;
+  }
+  var methodList = Object.freeze([
+    "get",
+    "delete",
+    "head",
+    "options",
+    "post",
+    "put",
+    "patch",
+    "purge",
+    "link",
+    "unlink",
+    "query"
+  ]);
+  var own = (obj, key) => obj != null && utils$1.hasOwnProp(obj, key) ? obj[key] : undefined;
+  function stringifySafely(rawValue, parser, encoder) {
+    if (utils$1.isString(rawValue)) {
+      try {
+        (parser || JSON.parse)(rawValue);
+        return utils$1.trim(rawValue);
+      } catch (e) {
+        if (e.name !== "SyntaxError") {
+          throw e;
+        }
+      }
+    }
+    return (encoder || JSON.stringify)(rawValue);
+  }
+  var defaults = {
+    transitional: transitionalDefaults,
+    adapter: ["xhr", "http", "fetch"],
+    transformRequest: [
+      function transformRequest(data, headers) {
+        const contentType = headers.getContentType() || "";
+        const hasJSONContentType = contentType.indexOf("application/json") > -1;
+        const isObjectPayload = utils$1.isObject(data);
+        if (isObjectPayload && utils$1.isHTMLForm(data)) {
+          data = new FormData(data);
+        }
+        const isFormData = utils$1.isFormData(data);
+        if (isFormData) {
+          return hasJSONContentType ? JSON.stringify(formDataToJSON(data)) : data;
+        }
+        if (utils$1.isArrayBuffer(data) || utils$1.isBuffer(data) || utils$1.isStream(data) || utils$1.isFile(data) || utils$1.isBlob(data) || utils$1.isReadableStream(data)) {
+          return data;
+        }
+        if (utils$1.isArrayBufferView(data)) {
+          return data.buffer;
+        }
+        if (utils$1.isURLSearchParams(data)) {
+          headers.setContentType("application/x-www-form-urlencoded;charset=utf-8", false);
+          return data.toString();
+        }
+        let isFileList;
+        if (isObjectPayload) {
+          const formSerializer = own(this, "formSerializer");
+          if (contentType.indexOf("application/x-www-form-urlencoded") > -1) {
+            return toURLEncodedForm(data, formSerializer).toString();
+          }
+          if ((isFileList = utils$1.isFileList(data)) || contentType.indexOf("multipart/form-data") > -1) {
+            const env = own(this, "env");
+            const _FormData = env && env.FormData;
+            return toFormData(isFileList ? { "files[]": data } : data, _FormData && new _FormData, formSerializer);
+          }
+        }
+        if (isObjectPayload || hasJSONContentType) {
+          headers.setContentType("application/json", false);
+          return stringifySafely(data);
+        }
+        return data;
+      }
+    ],
+    transformResponse: [
+      function transformResponse(data) {
+        const transitional = own(this, "transitional") || defaults.transitional;
+        const forcedJSONParsing = transitional && transitional.forcedJSONParsing;
+        const responseType = own(this, "responseType");
+        const JSONRequested = responseType === "json";
+        if (utils$1.isResponse(data) || utils$1.isReadableStream(data)) {
+          return data;
+        }
+        if (data && utils$1.isString(data) && (forcedJSONParsing && !responseType || JSONRequested)) {
+          const silentJSONParsing = transitional && transitional.silentJSONParsing;
+          const strictJSONParsing = !silentJSONParsing && JSONRequested;
+          try {
+            return JSON.parse(data, own(this, "parseReviver"));
+          } catch (e) {
+            if (strictJSONParsing) {
+              if (e.name === "SyntaxError") {
+                throw AxiosError.from(e, AxiosError.ERR_BAD_RESPONSE, this, null, own(this, "response"));
+              }
+              throw e;
+            }
+          }
+        }
+        return data;
+      }
+    ],
+    timeout: 0,
+    xsrfCookieName: "XSRF-TOKEN",
+    xsrfHeaderName: "X-XSRF-TOKEN",
+    maxContentLength: -1,
+    maxBodyLength: -1,
+    env: {
+      FormData: platform.classes.FormData,
+      Blob: platform.classes.Blob
+    },
+    validateStatus: function validateStatus(status) {
+      return status >= 200 && status < 300;
+    },
+    headers: {
+      common: {
+        Accept: "application/json, text/plain, */*",
+        "Content-Type": undefined
+      }
+    }
+  };
+  utils$1.forEach(methodList, (method) => {
+    defaults.headers[method] = {};
+  });
+  function transformData(fns, response) {
+    const config = this || defaults;
+    const context = response || config;
+    const headers = AxiosHeaders.from(context.headers);
+    let data = context.data;
+    utils$1.forEach(fns, function transform(fn) {
+      data = fn.call(config, data, headers.normalize(), response ? response.status : undefined);
+    });
+    headers.normalize();
+    return data;
+  }
+  function isCancel(value) {
+    return !!(value && value.__CANCEL__);
+  }
+
+  class CanceledError extends AxiosError {
+    constructor(message, config, request) {
+      super(message == null ? "canceled" : message, AxiosError.ERR_CANCELED, config, request);
+      this.name = "CanceledError";
+      this.__CANCEL__ = true;
+    }
+  }
+  function settle(resolve, reject, response) {
+    const validateStatus = response.config.validateStatus;
+    if (!response.status || !validateStatus || validateStatus(response.status)) {
+      resolve(response);
+    } else {
+      reject(new AxiosError("Request failed with status code " + response.status, response.status >= 400 && response.status < 500 ? AxiosError.ERR_BAD_REQUEST : AxiosError.ERR_BAD_RESPONSE, response.config, response.request, response));
+    }
+  }
+  var urlParserControlCharacters = /[\t\n\r]/g;
+  function normalizeURLForProtocolCheck(url) {
+    if (typeof url !== "string") {
+      return url;
+    }
+    let start = 0;
+    while (start < url.length && url.charCodeAt(start) <= 32) {
+      start++;
+    }
+    return url.slice(start).replace(urlParserControlCharacters, "");
+  }
+  function parseProtocol(url) {
+    const match = /^([-+\w]{1,25}):(?:\/\/)?/.exec(url);
+    return match && match[1].toLowerCase() || "";
+  }
+  var decodeCookieValue = (value) => {
+    try {
+      return decodeURIComponent(value);
+    } catch (e) {
+      return value;
+    }
+  };
+  var cookies = platform.hasStandardBrowserEnv ? {
+    write(name, value, expires, path, domain, secure, sameSite) {
+      if (typeof document === "undefined")
+        return;
+      const cookie = [`${name}=${encodeURIComponent(value)}`];
+      if (utils$1.isNumber(expires)) {
+        cookie.push(`expires=${new Date(expires).toUTCString()}`);
+      }
+      if (utils$1.isString(path)) {
+        cookie.push(`path=${path}`);
+      }
+      if (utils$1.isString(domain)) {
+        cookie.push(`domain=${domain}`);
+      }
+      if (secure === true) {
+        cookie.push("secure");
+      }
+      if (utils$1.isString(sameSite)) {
+        cookie.push(`SameSite=${sameSite}`);
+      }
+      document.cookie = cookie.join("; ");
+    },
+    read(name) {
+      if (typeof document === "undefined")
+        return null;
+      const cookieString = document.cookie;
+      if (!cookieString)
+        return null;
+      const cookies = cookieString.split(";");
+      for (let i = 0;i < cookies.length; i++) {
+        const cookie = cookies[i].replace(/^\s+/, "");
+        const eq = cookie.indexOf("=");
+        if (eq !== -1 && cookie.slice(0, eq) === name) {
+          return decodeCookieValue(cookie.slice(eq + 1));
+        }
+      }
+      return null;
+    },
+    async readAsync(name) {
+      try {
+        const store = typeof window !== "undefined" && window.cookieStore;
+        if (store && utils$1.isFunction(store.get)) {
+          const cookie = await store.get(name);
+          return cookie ? decodeCookieValue(cookie.value) : null;
+        }
+      } catch (e) {}
+      return this.read(name);
+    },
+    remove(name) {
+      this.write(name, "", Date.now() - 86400000, "/");
+    }
+  } : {
+    write() {},
+    read() {
+      return null;
+    },
+    async readAsync() {
+      return null;
+    },
+    remove() {}
+  };
+  function speedometer(samplesCount, min) {
+    samplesCount = samplesCount || 10;
+    const bytes = new Array(samplesCount);
+    const timestamps = new Array(samplesCount);
+    let head = 0;
+    let tail = 0;
+    let firstSampleTS;
+    min = min !== undefined ? min : 1000;
+    return function push(chunkLength) {
+      const now = Date.now();
+      const startedAt = timestamps[tail];
+      if (!firstSampleTS) {
+        firstSampleTS = now;
+      }
+      bytes[head] = chunkLength;
+      timestamps[head] = now;
+      let i = tail;
+      let bytesCount = 0;
+      while (i !== head) {
+        bytesCount += bytes[i++];
+        i = i % samplesCount;
+      }
+      head = (head + 1) % samplesCount;
+      if (head === tail) {
+        tail = (tail + 1) % samplesCount;
+      }
+      if (now - firstSampleTS < min) {
+        return;
+      }
+      const passed = startedAt && now - startedAt;
+      return passed ? Math.round(bytesCount * 1000 / passed) : undefined;
+    };
+  }
+  function throttle(fn, freq) {
+    let timestamp = 0;
+    let threshold = 1000 / freq;
+    let lastArgs;
+    let timer;
+    const invoke = (args, now = Date.now()) => {
+      timestamp = now;
+      lastArgs = null;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      fn(...args);
+    };
+    const throttled = (...args) => {
+      const now = Date.now();
+      const passed = now - timestamp;
+      if (passed >= threshold) {
+        invoke(args, now);
+      } else {
+        lastArgs = args;
+        if (!timer) {
+          timer = setTimeout(() => {
+            timer = null;
+            invoke(lastArgs);
+          }, threshold - passed);
+        }
+      }
+    };
+    const flush = () => lastArgs && invoke(lastArgs);
+    const flushWith = (...args) => invoke(args);
+    return [throttled, flush, flushWith];
+  }
+  var progressEventReducer = (listener, isDownloadStream, freq = 3) => {
+    let bytesNotified = 0;
+    const _speedometer = speedometer(50, 250);
+    return throttle((e) => {
+      if (!e || !utils$1.isNumber(e.loaded)) {
+        return;
+      }
+      const rawLoaded = e.loaded;
+      const total = e.lengthComputable ? e.total : undefined;
+      const loaded = Math.max(0, total != null ? Math.min(rawLoaded, total) : rawLoaded);
+      const progressBytes = Math.max(0, loaded - bytesNotified);
+      const rate = _speedometer(progressBytes);
+      bytesNotified = Math.max(bytesNotified, loaded);
+      const data = {
+        loaded,
+        total,
+        progress: total ? loaded / total : undefined,
+        bytes: progressBytes,
+        rate: rate ? rate : undefined,
+        estimated: rate && total ? (total - loaded) / rate : undefined,
+        event: e,
+        lengthComputable: total != null,
+        [isDownloadStream ? "download" : "upload"]: true
+      };
+      listener(data);
+    }, freq);
+  };
+  var progressEventDecorator = (total, throttled) => {
+    const lengthComputable = total != null;
+    return [
+      (loaded) => throttled[0]({
+        lengthComputable,
+        total,
+        loaded
+      }),
+      throttled[1]
+    ];
+  };
+  var asyncDecorator = (fn, scheduler = utils$1.asap) => (...args) => scheduler(() => fn(...args));
+  var isURLSameOrigin = platform.hasStandardBrowserEnv ? ((origin) => (url) => {
+    url = new URL(url, document.baseURI || platform.origin);
+    return origin.protocol === url.protocol && origin.host === url.host && origin.port === url.port;
+  })(new URL(platform.origin)) : () => true;
+  function isAbsoluteURL(url) {
+    if (typeof url !== "string") {
+      return false;
+    }
+    return /^([a-z][a-z\d+\-.]*:)?\/\//i.test(url);
+  }
+  function combineURLs(baseURL, relativeURL) {
+    if (!relativeURL) {
+      return baseURL;
+    }
+    let end = baseURL.length;
+    while (end > 0 && baseURL.charCodeAt(end - 1) === 47) {
+      end--;
+    }
+    return baseURL.slice(0, end) + "/" + relativeURL.replace(/^\/+/, "");
+  }
+  var malformedHttpProtocol = /^https?:(?!\/\/)/i;
+  function redactFragment(fragment) {
+    if (!fragment) {
+      return fragment;
+    }
+    return fragment.replace(/(^|&)([^=&]*=)?[^&]+/g, (match, separator, parameterName = "") => {
+      return `${separator}${parameterName}${REDACTED}`;
+    });
+  }
+  function redactSensitiveURLParts(url) {
+    const redactedURL = url.replace(/^(https?:\/{0,2})[^/?#]*@/i, `$1${REDACTED}@`);
+    const fragmentIndex = redactedURL.indexOf("#");
+    const urlWithoutFragment = fragmentIndex === -1 ? redactedURL : redactedURL.slice(0, fragmentIndex);
+    const redactedURLWithoutFragment = urlWithoutFragment.replace(/([?&][^=&#]*=)[^&#]*/g, `$1${REDACTED}`);
+    if (fragmentIndex === -1) {
+      return redactedURLWithoutFragment;
+    }
+    return `${redactedURLWithoutFragment}#${redactFragment(redactedURL.slice(fragmentIndex + 1))}`;
+  }
+  function assertValidHttpProtocolURL(url, config) {
+    if (typeof url === "string") {
+      const normalizedURL = normalizeURLForProtocolCheck(url);
+      if (malformedHttpProtocol.test(normalizedURL)) {
+        throw new AxiosError(`Invalid URL ${JSON.stringify(redactSensitiveURLParts(normalizedURL))}: missing "//" after protocol`, AxiosError.ERR_INVALID_URL, config);
+      }
+    }
+  }
+  function buildFullPath(baseURL, requestedURL, allowAbsoluteUrls, config) {
+    assertValidHttpProtocolURL(requestedURL, config);
+    let isRelativeUrl = !isAbsoluteURL(requestedURL);
+    if (baseURL && (isRelativeUrl || allowAbsoluteUrls === false)) {
+      assertValidHttpProtocolURL(baseURL, config);
+      return combineURLs(baseURL, requestedURL);
+    }
+    return requestedURL;
+  }
+  function assertParamsAcyclic(params) {
+    const pending = [{ value: params }];
+    const active = new WeakSet;
+    const visited = new WeakSet;
+    while (pending.length) {
+      const { value, done } = pending.pop();
+      if (!utils$1.isPlainObject(value) && !utils$1.isArray(value))
+        continue;
+      if (done) {
+        active.delete(value);
+        continue;
+      }
+      if (active.has(value)) {
+        throw new AxiosError("Circular reference detected in params", AxiosError.ERR_BAD_OPTION_VALUE);
+      }
+      if (visited.has(value))
+        continue;
+      visited.add(value);
+      active.add(value);
+      pending.push({ value, done: true });
+      const keys = Object.keys(value);
+      if (Object.getOwnPropertySymbols && Object.getOwnPropertyDescriptor) {
+        Object.getOwnPropertySymbols(value).forEach((key) => {
+          const descriptor = Object.getOwnPropertyDescriptor(value, key);
+          if (descriptor && descriptor.enumerable)
+            keys.push(key);
+        });
+      }
+      keys.forEach((key) => {
+        if (key === "__proto__" || key === "constructor" || key === "prototype") {
+          const descriptor = Object.getOwnPropertyDescriptor(value, key);
+          if (descriptor && utils$1.hasOwnProp(descriptor, "value")) {
+            pending.push({ value: descriptor.value });
+          }
+        } else {
+          pending.push({ value: value[key] });
+        }
+      });
+    }
+  }
+  var headersToObject = (thing) => thing instanceof AxiosHeaders ? { ...thing } : thing;
+  var ownEnumerableKeys = (thing) => {
+    if (Object.getOwnPropertySymbols && Object.getOwnPropertyDescriptor) {
+      return Object.keys(thing).concat(Object.getOwnPropertySymbols(thing).filter((symbol) => {
+        const descriptor = Object.getOwnPropertyDescriptor(thing, symbol);
+        return descriptor && descriptor.enumerable;
+      }));
+    }
+    return Object.keys(thing);
+  };
+  function mergeParams(a, b) {
+    const pending = [];
+    const copies = new WeakMap;
+    const empty = {};
+    function copy(target, source) {
+      if (!utils$1.isPlainObject(source)) {
+        return utils$1.isArray(source) ? source.slice() : source;
+      }
+      const base = utils$1.isPlainObject(target) ? target : empty;
+      let bases = copies.get(source);
+      if (!bases) {
+        bases = new WeakMap;
+        copies.set(source, bases);
+      }
+      if (bases.has(base))
+        return bases.get(base);
+      const result = {};
+      bases.set(base, result);
+      pending.push({ base, source, result });
+      return result;
+    }
+    const result = utils$1.isUndefined(b) ? copy(undefined, a) : copy(a, b);
+    while (pending.length) {
+      const { base, source, result: target } = pending.pop();
+      const baseKeys = new Set(ownEnumerableKeys(base));
+      const sourceKeys = new Set(ownEnumerableKeys(source));
+      const keys = new Set([...baseKeys, ...sourceKeys]);
+      keys.forEach((key) => {
+        if (key === "__proto__" || key === "constructor" || key === "prototype")
+          return;
+        const hasSource = sourceKeys.has(key);
+        const value = hasSource ? source[key] : undefined;
+        const previous = (!hasSource || utils$1.isPlainObject(value)) && baseKeys.has(key) ? base[key] : undefined;
+        target[key] = hasSource ? copy(previous, value) : copy(undefined, previous);
+      });
+    }
+    assertParamsAcyclic(result);
+    return result;
+  }
+  function getMergedValue(target, source, prop, caseless) {
+    if (utils$1.isPlainObject(target) && utils$1.isPlainObject(source)) {
+      return utils$1.merge.call({ caseless }, target, source);
+    } else if (utils$1.isPlainObject(source)) {
+      return utils$1.merge({}, source);
+    } else if (utils$1.isArray(source)) {
+      return source.slice();
+    }
+    return source;
+  }
+  function mergeDeepProperties(a, b, prop, caseless) {
+    if (!utils$1.isUndefined(b)) {
+      return getMergedValue(a, b, prop, caseless);
+    } else if (!utils$1.isUndefined(a)) {
+      return getMergedValue(undefined, a, prop, caseless);
+    }
+  }
+  function valueFromConfig2(a, b) {
+    if (!utils$1.isUndefined(b)) {
+      return getMergedValue(undefined, b);
+    }
+  }
+  function defaultToConfig2(a, b) {
+    if (!utils$1.isUndefined(b)) {
+      return getMergedValue(undefined, b);
+    } else if (!utils$1.isUndefined(a)) {
+      return getMergedValue(undefined, a);
+    }
+  }
+  function getMergedTransitionalOption(config1, config2, prop) {
+    const transitional2 = utils$1.hasOwnProp(config2, "transitional") ? config2.transitional : undefined;
+    if (!utils$1.isUndefined(transitional2)) {
+      if (utils$1.isPlainObject(transitional2)) {
+        if (utils$1.hasOwnProp(transitional2, prop)) {
+          return transitional2[prop];
+        }
+      } else {
+        return;
+      }
+    }
+    const transitional1 = utils$1.hasOwnProp(config1, "transitional") ? config1.transitional : undefined;
+    if (utils$1.isPlainObject(transitional1) && utils$1.hasOwnProp(transitional1, prop)) {
+      return transitional1[prop];
+    }
+    return;
+  }
+  function mergeDirectKeys(a, b, prop, config1, config2) {
+    if (utils$1.hasOwnProp(config2, prop)) {
+      return getMergedValue(a, b);
+    } else if (utils$1.hasOwnProp(config1, prop)) {
+      return getMergedValue(undefined, a);
+    }
+  }
+  function mergeHeaders(a, b, prop) {
+    return mergeDeepProperties(headersToObject(a), headersToObject(b), prop, true);
+  }
+  var hasOwnPropertyDescriptor = Object.freeze({
+    __proto__: null,
+    value: Object.prototype.hasOwnProperty,
+    enumerable: false,
+    writable: true,
+    configurable: true
+  });
+  var mergeMap = {
+    url: valueFromConfig2,
+    method: valueFromConfig2,
+    data: valueFromConfig2,
+    baseURL: defaultToConfig2,
+    transformRequest: defaultToConfig2,
+    transformResponse: defaultToConfig2,
+    params: mergeParams,
+    paramsSerializer: defaultToConfig2,
+    timeout: defaultToConfig2,
+    timeoutErrorMessage: defaultToConfig2,
+    withCredentials: defaultToConfig2,
+    withXSRFToken: defaultToConfig2,
+    adapter: defaultToConfig2,
+    responseType: defaultToConfig2,
+    xsrfCookieName: defaultToConfig2,
+    xsrfHeaderName: defaultToConfig2,
+    onUploadProgress: defaultToConfig2,
+    onDownloadProgress: defaultToConfig2,
+    decompress: defaultToConfig2,
+    maxContentLength: defaultToConfig2,
+    maxBodyLength: defaultToConfig2,
+    beforeRedirect: defaultToConfig2,
+    transport: defaultToConfig2,
+    httpAgent: defaultToConfig2,
+    httpsAgent: defaultToConfig2,
+    cancelToken: defaultToConfig2,
+    socketPath: defaultToConfig2,
+    allowedSocketPaths: defaultToConfig2,
+    responseEncoding: defaultToConfig2,
+    validateStatus: mergeDirectKeys,
+    headers: mergeHeaders
+  };
+  function mergeConfig(config1, config2) {
+    config1 = config1 || {};
+    config2 = config2 || {};
+    const config = Object.create(null);
+    Object.defineProperty(config, "hasOwnProperty", hasOwnPropertyDescriptor);
+    const keys = ownEnumerableKeys({ ...config1, ...config2 });
+    for (let i = 0, len = keys.length;i < len; i++) {
+      const prop = keys[i];
+      if (prop === "__proto__" || prop === "constructor" || prop === "prototype")
+        continue;
+      const merge = utils$1.hasOwnProp(mergeMap, prop) ? mergeMap[prop] : mergeDeepProperties;
+      const a = utils$1.hasOwnProp(config1, prop) ? config1[prop] : undefined;
+      const b = utils$1.hasOwnProp(config2, prop) ? config2[prop] : undefined;
+      const configValue = merge === mergeDirectKeys ? merge(a, b, prop, config1, config2) : merge(a, b, prop);
+      utils$1.isUndefined(configValue) && merge !== mergeDirectKeys || (config[prop] = configValue);
+    }
+    if (utils$1.hasOwnProp(config2, "validateStatus") && utils$1.isUndefined(config2.validateStatus) && getMergedTransitionalOption(config1, config2, "validateStatusUndefinedResolves") === false) {
+      if (utils$1.hasOwnProp(config1, "validateStatus")) {
+        config.validateStatus = getMergedValue(undefined, config1.validateStatus);
+      } else {
+        delete config.validateStatus;
+      }
+    }
+    return config;
+  }
+  var FORM_DATA_CONTENT_HEADERS = ["content-type", "content-length"];
+  function setFormDataHeaders(headers, formHeaders, policy) {
+    if (policy !== "content-only") {
+      headers.set(formHeaders);
+      return;
+    }
+    Object.entries(formHeaders || {}).forEach(([key, val]) => {
+      if (FORM_DATA_CONTENT_HEADERS.includes(key.toLowerCase())) {
+        headers.set(key, val);
+      }
+    });
+  }
+  var encodeUTF8$1 = (str) => encodeURIComponent(str).replace(/%([0-9A-F]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  var readCookie = (name) => cookies.read(name);
+  function resolveConfig(config, readXsrfCookie = readCookie) {
+    const newConfig = mergeConfig({}, config);
+    const own = (key) => utils$1.hasOwnProp(newConfig, key) ? newConfig[key] : undefined;
+    const data = own("data");
+    let withXSRFToken = own("withXSRFToken");
+    const xsrfHeaderName = own("xsrfHeaderName");
+    const xsrfCookieName = own("xsrfCookieName");
+    let headers = own("headers");
+    const auth = own("auth");
+    const baseURL = own("baseURL");
+    const allowAbsoluteUrls = own("allowAbsoluteUrls");
+    const url = own("url");
+    newConfig.headers = headers = AxiosHeaders.from(headers);
+    newConfig.url = buildURL(buildFullPath(baseURL, url, allowAbsoluteUrls, newConfig), own("params"), own("paramsSerializer"));
+    if (auth) {
+      const username = utils$1.getSafeProp(auth, "username") || "";
+      const password = utils$1.getSafeProp(auth, "password") || "";
+      const transitional = own("transitional");
+      const encodeUsername = transitional && utils$1.hasOwnProp(transitional, "encodeBasicAuthUsername") && transitional.encodeBasicAuthUsername === true;
+      try {
+        headers.set("Authorization", "Basic " + btoa((encodeUsername ? encodeUTF8$1(username) : username) + ":" + (password ? encodeUTF8$1(password) : "")));
+      } catch (e) {
+        throw AxiosError.from(e, AxiosError.ERR_BAD_OPTION_VALUE, config);
+      }
+    }
+    if (utils$1.isFormData(data)) {
+      const getHeaders = utils$1.getSafeProp(data, "getHeaders");
+      if (platform.hasStandardBrowserEnv || platform.hasStandardBrowserWebWorkerEnv || utils$1.isReactNative(data)) {
+        headers.setContentType(undefined);
+      } else if (utils$1.isFunction(getHeaders)) {
+        setFormDataHeaders(headers, getHeaders.call(data), own("formDataHeaderPolicy"));
+      }
+    }
+    if (platform.hasStandardBrowserEnv) {
+      if (utils$1.isFunction(withXSRFToken)) {
+        withXSRFToken = withXSRFToken(newConfig);
+      }
+      const shouldSendXSRF = withXSRFToken === true || withXSRFToken == null && isURLSameOrigin(newConfig.url);
+      if (shouldSendXSRF) {
+        const xsrfValue = xsrfHeaderName && xsrfCookieName && readXsrfCookie(xsrfCookieName);
+        if (xsrfValue) {
+          headers.set(xsrfHeaderName, xsrfValue);
+        }
+      }
+    }
+    return newConfig;
+  }
+  var isXHRAdapterSupported = typeof XMLHttpRequest !== "undefined";
+  var xhrAdapter = isXHRAdapterSupported && function(config) {
+    return new Promise(function dispatchXhrRequest(resolve, reject) {
+      let useAsyncXsrf;
+      try {
+        const store = platform.hasStandardBrowserEnv && typeof window !== "undefined" && window.cookieStore;
+        useAsyncXsrf = store && utils$1.isFunction(store.get);
+      } catch (e) {}
+      let xsrfCookieName;
+      const _config = resolveConfig(config, useAsyncXsrf ? (name) => {
+        xsrfCookieName = name;
+        return null;
+      } : undefined);
+      let requestData = _config.data;
+      const requestHeaders = AxiosHeaders.from(_config.headers).normalize();
+      let { responseType, onUploadProgress, onDownloadProgress } = _config;
+      let onCanceled;
+      let timeoutId;
+      let uploadThrottled, downloadThrottled;
+      let flushUpload, flushDownload, flushDownloadWithEvent;
+      function done() {
+        clearTimeout(timeoutId);
+        try {
+          flushUpload && flushUpload();
+        } catch (err) {
+          setTimeout(() => {
+            throw err;
+          });
+        }
+        try {
+          flushDownload && flushDownload();
+        } catch (err) {
+          setTimeout(() => {
+            throw err;
+          });
+        }
+        if (request) {
+          downloadThrottled && request.removeEventListener("progress", downloadThrottled);
+          if (request.upload) {
+            uploadThrottled && request.upload.removeEventListener("progress", uploadThrottled);
+            flushUpload && request.upload.removeEventListener("loadend", flushUpload);
+          }
+        }
+        _config.cancelToken && _config.cancelToken.unsubscribe(onCanceled);
+        _config.signal && _config.signal.removeEventListener("abort", onCanceled);
+      }
+      let request = new XMLHttpRequest;
+      request.open(_config.method.toUpperCase(), _config.url, true);
+      request.timeout = _config.timeout;
+      function onloadend(event) {
+        if (!request) {
+          return;
+        }
+        if (request.status === 0 && (parseProtocol(normalizeURLForProtocolCheck(_config.url)) || parseProtocol(platform.origin)) !== "file" && !(request.responseURL && request.responseURL.startsWith("file:"))) {
+          reject(new AxiosError("Request aborted", AxiosError.ECONNABORTED, config, request));
+          done();
+          request = null;
+          return;
+        }
+        try {
+          if (event) {
+            flushDownloadWithEvent && flushDownloadWithEvent(event);
+          } else {
+            flushDownload && flushDownload();
+          }
+        } catch (err) {
+          setTimeout(() => {
+            throw err;
+          });
+        }
+        if (!request) {
+          return;
+        }
+        const responseHeaders = AxiosHeaders.from("getAllResponseHeaders" in request && request.getAllResponseHeaders());
+        const responseData = !responseType || responseType === "text" || responseType === "json" ? request.responseText : request.response;
+        const response = {
+          data: responseData,
+          status: request.status,
+          statusText: request.statusText,
+          headers: responseHeaders,
+          config,
+          request
+        };
+        settle(function _resolve(value) {
+          resolve(value);
+          done();
+        }, function _reject(err) {
+          reject(err);
+          done();
+        }, response);
+        request = null;
+      }
+      if ("onloadend" in request) {
+        request.onloadend = onloadend;
+      } else {
+        request.onreadystatechange = function handleLoad() {
+          if (!request || request.readyState !== 4) {
+            return;
+          }
+          if (request.status === 0 && !(request.responseURL && request.responseURL.startsWith("file:"))) {
+            return;
+          }
+          setTimeout(onloadend);
+        };
+      }
+      request.onabort = function handleAbort() {
+        if (!request) {
+          return;
+        }
+        reject(new AxiosError("Request aborted", AxiosError.ECONNABORTED, config, request));
+        done();
+        request = null;
+      };
+      request.onerror = function handleError(event) {
+        const msg = event && event.message ? event.message : "Network Error";
+        const err = new AxiosError(msg, AxiosError.ERR_NETWORK, config, request);
+        err.event = event || null;
+        reject(err);
+        done();
+        request = null;
+      };
+      request.ontimeout = function handleTimeout() {
+        if (!request)
+          return;
+        let timeoutErrorMessage = _config.timeout ? "timeout of " + _config.timeout + "ms exceeded" : "timeout exceeded";
+        const transitional = _config.transitional || transitionalDefaults;
+        if (_config.timeoutErrorMessage) {
+          timeoutErrorMessage = _config.timeoutErrorMessage;
+        }
+        reject(new AxiosError(timeoutErrorMessage, transitional.clarifyTimeoutError ? AxiosError.ETIMEDOUT : AxiosError.ECONNABORTED, config, request));
+        done();
+        request = null;
+      };
+      requestData === undefined && requestHeaders.setContentType(null);
+      if (!utils$1.isUndefined(_config.withCredentials)) {
+        request.withCredentials = !!_config.withCredentials;
+      }
+      if (responseType && responseType !== "json") {
+        request.responseType = _config.responseType;
+      }
+      if (onDownloadProgress) {
+        [downloadThrottled, flushDownload, flushDownloadWithEvent] = progressEventReducer(onDownloadProgress, true);
+        request.addEventListener("progress", downloadThrottled);
+      }
+      if (onUploadProgress && request.upload) {
+        [uploadThrottled, flushUpload] = progressEventReducer(onUploadProgress);
+        request.upload.addEventListener("progress", uploadThrottled);
+        request.upload.addEventListener("loadend", flushUpload);
+      }
+      if (_config.cancelToken || _config.signal) {
+        onCanceled = (cancel) => {
+          if (!request) {
+            return;
+          }
+          reject(!cancel || cancel.type ? new CanceledError(null, config, request) : cancel);
+          const xhr = request;
+          done();
+          request = null;
+          xhr.abort();
+        };
+        _config.cancelToken && _config.cancelToken.subscribe(onCanceled);
+        if (!request)
+          return;
+        if (_config.signal) {
+          _config.signal.aborted ? onCanceled() : _config.signal.addEventListener("abort", onCanceled);
+        }
+      }
+      if (!request)
+        return;
+      const protocol = parseProtocol(_config.url);
+      if (protocol && !platform.protocols.includes(protocol)) {
+        reject(new AxiosError("Unsupported protocol " + protocol + ":", AxiosError.ERR_BAD_REQUEST, config));
+        done();
+        return;
+      }
+      const sendRequest = () => {
+        if (!request)
+          return;
+        if ("setRequestHeader" in request) {
+          utils$1.forEach(toByteStringHeaderObject(requestHeaders), function setRequestHeader(val, key) {
+            request.setRequestHeader(key, val);
+          });
+        }
+        request.send(requestData || null);
+      };
+      if (xsrfCookieName) {
+        const now = typeof performance !== "undefined" && utils$1.isFunction(performance.now) ? () => performance.now() : Date.now;
+        const deadline = request.timeout > 0 ? now() + Number(request.timeout) : undefined;
+        const abortOnTimeout = () => {
+          if (!request)
+            return;
+          const xhr = request;
+          xhr.ontimeout();
+          xhr.abort();
+        };
+        if (deadline !== undefined) {
+          const scheduleTimeout = () => {
+            const remaining = deadline - now();
+            if (remaining > 0) {
+              timeoutId = setTimeout(scheduleTimeout, Math.min(remaining, 2147483647));
+            } else {
+              abortOnTimeout();
+            }
+          };
+          scheduleTimeout();
+        }
+        cookies.readAsync(xsrfCookieName).then((value) => {
+          if (!request)
+            return;
+          if (deadline !== undefined && now() >= deadline) {
+            abortOnTimeout();
+            return;
+          }
+          if (value) {
+            const headerName = utils$1.hasOwnProp(_config, "xsrfHeaderName") && _config.xsrfHeaderName;
+            requestHeaders.set(headerName, value);
+          }
+          sendRequest();
+        }).catch((error) => {
+          if (!request)
+            return;
+          reject(AxiosError.from(error, null, config, request));
+          done();
+          request = null;
+        });
+      } else {
+        sendRequest();
+      }
+    });
+  };
+  var composeSignals = (signals, timeout) => {
+    signals = signals ? signals.filter(Boolean) : [];
+    if (!timeout && !signals.length) {
+      return;
+    }
+    const controller = new AbortController;
+    let aborted = false;
+    const onabort = function(reason) {
+      if (!aborted) {
+        aborted = true;
+        unsubscribe();
+        const err = reason instanceof Error ? reason : this.reason;
+        controller.abort(err instanceof AxiosError ? err : new CanceledError(err instanceof Error ? err.message : err));
+      }
+    };
+    let timer = timeout && setTimeout(() => {
+      timer = null;
+      onabort(new AxiosError(`timeout of ${timeout}ms exceeded`, AxiosError.ETIMEDOUT));
+    }, timeout);
+    const unsubscribe = () => {
+      if (!signals) {
+        return;
+      }
+      timer && clearTimeout(timer);
+      timer = null;
+      signals.forEach((signal) => {
+        const unsubscribeSignal = utils$1.getSafeProp(signal, "unsubscribe");
+        utils$1.isFunction(unsubscribeSignal) ? unsubscribeSignal.call(signal, onabort) : signal.removeEventListener("abort", onabort);
+      });
+      signals = null;
+    };
+    signals.forEach((signal) => {
+      if (aborted) {
+        return;
+      }
+      if (signal.aborted) {
+        onabort.call(signal);
+        return;
+      }
+      signal.addEventListener("abort", onabort, { once: true });
+    });
+    const { signal } = controller;
+    signal.unsubscribe = () => utils$1.asap(unsubscribe);
+    return signal;
+  };
+  var streamChunk = function* (chunk, chunkSize) {
+    let len = chunk.byteLength;
+    if (len < chunkSize) {
+      yield chunk;
+      return;
+    }
+    let pos = 0;
+    let end;
+    while (pos < len) {
+      end = pos + chunkSize;
+      yield chunk.slice(pos, end);
+      pos = end;
+    }
+  };
+  var readBytes = async function* (iterable, chunkSize) {
+    for await (const chunk of readStream(iterable)) {
+      yield* streamChunk(chunk, chunkSize);
+    }
+  };
+  var readStream = async function* (stream) {
+    if (stream[Symbol.asyncIterator]) {
+      yield* stream;
+      return;
+    }
+    const reader = stream.getReader();
+    try {
+      for (;; ) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        yield value;
+      }
+    } finally {
+      await reader.cancel();
+    }
+  };
+  var trackStream = (stream, chunkSize, onProgress, onFinish) => {
+    const iterator = readBytes(stream, chunkSize);
+    let bytes = 0;
+    let done;
+    let _onFinish = (e) => {
+      if (!done) {
+        done = true;
+        onFinish && onFinish(e);
+      }
+    };
+    return new ReadableStream({
+      async pull(controller) {
+        try {
+          const { done, value } = await iterator.next();
+          if (done) {
+            _onFinish();
+            controller.close();
+            return;
+          }
+          let len = value.byteLength;
+          if (onProgress) {
+            let loadedBytes = bytes += len;
+            onProgress(loadedBytes);
+          }
+          controller.enqueue(new Uint8Array(value));
+        } catch (err) {
+          _onFinish(err);
+          throw err;
+        }
+      },
+      cancel(reason) {
+        _onFinish(reason);
+        return iterator.return();
+      }
+    }, {
+      highWaterMark: 2
+    });
+  };
+  var CRLF = `\r
+`;
+  var normalizeLines = (value) => String(value).replace(/\r\n|\r|\n/g, CRLF);
+  var escapeName = (value) => String(value).replace(/[\r\n"]/g, (char) => char === "\r" ? "%0D" : char === `
+` ? "%0A" : "%22");
+  var stringBytes = (value, normalize) => {
+    let length = 0;
+    for (let i = 0;i < value.length; i++) {
+      const code = value.charCodeAt(i);
+      if (normalize && (code === 13 || code === 10)) {
+        if (code === 13 && value.charCodeAt(i + 1) === 10)
+          i++;
+        length += 2;
+      } else if (code < 128) {
+        length++;
+      } else if (code < 2048) {
+        length += 2;
+      } else if (code >= 55296 && code <= 56319 && value.charCodeAt(i + 1) >= 56320 && value.charCodeAt(i + 1) <= 57343) {
+        length += 4;
+        i++;
+      } else {
+        length += 3;
+      }
+    }
+    return length;
+  };
+
+  class FormDataError extends TypeError {
+    constructor(message, reason) {
+      super(message);
+      this.name = "FormDataError";
+      this.reason = reason;
+    }
+  }
+  function formDataToBlob(form, Blob2, limit, limitError, boundary) {
+    if (!utils$1.isFunction(Blob2)) {
+      throw new FormDataError("Blob is not supported", "blob");
+    }
+    if (!utils$1.isString(boundary) || !/^[A-Za-z0-9'()+_,./:=? -]{1,70}$/.test(boundary) || / $/.test(boundary)) {
+      throw new FormDataError("Invalid multipart boundary", "boundary");
+    }
+    const footer = "--" + boundary + "--" + CRLF;
+    let length = footer.length;
+    const parts = [];
+    const checkLength = (extra) => {
+      if (length + extra > limit)
+        throw limitError();
+    };
+    checkLength(0);
+    for (const [name, value] of form) {
+      const isString = utils$1.isString(value);
+      const valueLength = isString ? stringBytes(value, true) : value.size;
+      if (!Number.isFinite(valueLength) || valueLength < 0) {
+        throw new FormDataError("Unsupported FormData part size", "part");
+      }
+      checkLength(valueLength + stringBytes(name, true) + (!isString && value.name ? stringBytes(value.name, false) : 0) + (!isString && value.type ? stringBytes(value.type, false) : 0));
+      let header = "--" + boundary + CRLF + 'Content-Disposition: form-data; name="' + escapeName(normalizeLines(name)) + '"';
+      if (!isString) {
+        header += '; filename="' + escapeName(utils$1.isString(value.name) ? value.name : "blob") + '"' + CRLF + "Content-Type: " + String(value.type || "application/octet-stream").replace(/[\r\n]/g, "");
+      }
+      header += CRLF + CRLF;
+      const partLength = stringBytes(header, false) + valueLength + CRLF.length;
+      checkLength(partLength);
+      length += partLength;
+      parts.push({ header, value, isString });
+    }
+    const blobParts = [];
+    for (const part of parts) {
+      blobParts.push(part.header, part.isString ? normalizeLines(part.value) : part.value, CRLF);
+    }
+    blobParts.push(footer);
+    return new Blob2(blobParts, { type: "multipart/form-data; boundary=" + boundary });
+  }
+  function createMultipartBody(form, Blob2, limit, limitError, boundary) {
+    if (!utils$1.isFunction(Blob2)) {
+      throw new AxiosError("Blob is not supported", AxiosError.ERR_NOT_SUPPORT);
+    }
+    if (boundary === undefined) {
+      if (utils$1.isFunction(platform.generateString)) {
+        boundary = "axios-" + platform.generateString(36, "0123456789abcdef");
+      } else {
+        const crypto2 = utils$1.global.crypto;
+        if (!crypto2 || !utils$1.isFunction(crypto2.getRandomValues)) {
+          throw new AxiosError("Random byte generation is not supported", AxiosError.ERR_NOT_SUPPORT);
+        }
+        const random = new Uint8Array(18);
+        crypto2.getRandomValues(random);
+        boundary = "axios-" + Array.from(random, (value) => ("0" + value.toString(16)).slice(-2)).join("");
+      }
+    }
+    try {
+      return formDataToBlob(form, Blob2, limit, limitError, boundary);
+    } catch (error) {
+      if (error instanceof FormDataError) {
+        const code = error.reason === "boundary" ? AxiosError.ERR_BAD_OPTION_VALUE : AxiosError.ERR_BAD_REQUEST;
+        throw new AxiosError(error.message, code);
+      }
+      throw error;
+    }
+  }
+  var isHexDigit = (charCode) => charCode >= 48 && charCode <= 57 || charCode >= 65 && charCode <= 70 || charCode >= 97 && charCode <= 102;
+  var isPercentEncodedByte = (str, i, len) => i + 2 < len && isHexDigit(str.charCodeAt(i + 1)) && isHexDigit(str.charCodeAt(i + 2));
+  var hexValue = (charCode) => charCode <= 57 ? charCode - 48 : (charCode & 223) - 55;
+  var isBase64Char = (charCode) => charCode >= 65 && charCode <= 90 || charCode >= 97 && charCode <= 122 || charCode >= 48 && charCode <= 57 || charCode === 43 || charCode === 47 || charCode === 45 || charCode === 95;
+  var isBase64Whitespace = (charCode) => charCode === 9 || charCode === 10 || charCode === 12 || charCode === 13 || charCode === 32;
+  var base64Bytes = (significant) => {
+    const groups = Math.floor(significant / 4);
+    const remainder = significant % 4;
+    return groups * 3 + (remainder === 2 ? 1 : remainder === 3 ? 2 : 0);
+  };
+  var estimateBase64BufferAllocation = (body) => {
+    const len = body.length;
+    let padding = 0;
+    if (len > 0 && body.charCodeAt(len - 1) === 61) {
+      padding++;
+      if (len > 1 && body.charCodeAt(len - 2) === 61) {
+        padding++;
+      }
+    }
+    return Math.floor((len - padding) * 3 / 4);
+  };
+  var estimatePercentDecodedBase64Bytes = (body) => {
+    const len = body.length;
+    let significant = 0;
+    let padding = 0;
+    let invalid = false;
+    for (let i = 0;i < len; i++) {
+      let code = body.charCodeAt(i);
+      if (code === 37 && isPercentEncodedByte(body, i, len)) {
+        code = hexValue(body.charCodeAt(i + 1)) * 16 + hexValue(body.charCodeAt(i + 2));
+        i += 2;
+      }
+      if (isBase64Whitespace(code)) {
+        continue;
+      }
+      if (code === 61) {
+        padding++;
+        continue;
+      }
+      if (!isBase64Char(code) || padding > 0) {
+        invalid = true;
+        continue;
+      }
+      significant++;
+    }
+    if (invalid || padding > 2 || padding > 0 && (significant + padding) % 4 !== 0 || significant % 4 === 1) {
+      return estimateBase64BufferAllocation(body);
+    }
+    return base64Bytes(significant);
+  };
+  var estimateDataURLBytes = (url, estimateBase64, base64Pattern) => {
+    if (!url || typeof url !== "string")
+      return 0;
+    if (!/^data:/i.test(url))
+      return 0;
+    const comma = url.indexOf(",");
+    if (comma < 0)
+      return 0;
+    const meta = url.slice(5, comma);
+    const body = url.slice(comma + 1);
+    const isBase64 = base64Pattern.test(meta);
+    if (isBase64) {
+      return estimateBase64(body);
+    }
+    let bytes = 0;
+    for (let i = 0, len = body.length;i < len; i++) {
+      const c = body.charCodeAt(i);
+      if (c === 37 && isPercentEncodedByte(body, i, len)) {
+        bytes += 1;
+        i += 2;
+      } else if (c < 128) {
+        bytes += 1;
+      } else if (c < 2048) {
+        bytes += 2;
+      } else if (c >= 55296 && c <= 56319 && i + 1 < len) {
+        const next = body.charCodeAt(i + 1);
+        if (next >= 56320 && next <= 57343) {
+          bytes += 4;
+          i++;
+        } else {
+          bytes += 3;
+        }
+      } else {
+        bytes += 3;
+      }
+    }
+    return bytes;
+  };
+  function estimateDataURLDecodedBytes(url) {
+    const fragmentIndex = typeof url === "string" ? url.indexOf("#") : -1;
+    return estimateDataURLBytes(fragmentIndex === -1 ? url : url.slice(0, fragmentIndex), estimatePercentDecodedBase64Bytes, /; *base64[\t\n\f\r ]*$/i);
+  }
+  var VERSION = "1.21.0";
+  var DEFAULT_CHUNK_SIZE = 64 * 1024;
+  var DEFAULT_REQUEST_OPTIONS = {
+    cache: "default",
+    redirect: "follow",
+    referrer: "about:client",
+    referrerPolicy: "",
+    mode: "cors",
+    integrity: "",
+    keepalive: false,
+    priority: "auto",
+    window: null
+  };
+  var { isFunction } = utils$1;
+  var encodeUTF8 = (str) => encodeURIComponent(str).replace(/%([0-9A-F]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  var decodeURIComponentSafe = (value) => {
+    if (!utils$1.isString(value)) {
+      return value;
+    }
+    try {
+      return decodeURIComponent(value);
+    } catch (error) {
+      return value;
+    }
+  };
+  var test = (fn, ...args) => {
+    try {
+      return !!fn(...args);
+    } catch (e) {
+      return false;
+    }
+  };
+  var maybeWithAuthCredentials = (url) => {
+    const protocolIndex = url.indexOf("://");
+    let urlToCheck = url;
+    if (protocolIndex !== -1) {
+      urlToCheck = urlToCheck.slice(protocolIndex + 3);
+    }
+    return urlToCheck.includes("@") || urlToCheck.includes(":");
+  };
+  var factory = (env) => {
+    const globalObject = utils$1.global !== undefined && utils$1.global !== null ? utils$1.global : globalThis;
+    const { ReadableStream: ReadableStream2, TextEncoder: TextEncoder2 } = globalObject;
+    env = utils$1.merge.call({
+      skipUndefined: true
+    }, {
+      Request: globalObject.Request,
+      Response: globalObject.Response,
+      Blob: globalObject.Blob
+    }, env);
+    const envFetch = utils$1.hasOwnProp(env, "fetch") ? env.fetch : undefined;
+    const { Request, Response, Blob: Blob2 } = env;
+    const isFetchSupported = envFetch ? isFunction(envFetch) : typeof fetch === "function";
+    const isRequestSupported = isFunction(Request);
+    const isResponseSupported = isFunction(Response);
+    if (!isFetchSupported) {
+      return false;
+    }
+    const isReadableStreamSupported = isFetchSupported && isFunction(ReadableStream2);
+    const encodeText = isFetchSupported && (typeof TextEncoder2 === "function" ? ((encoder) => (str) => encoder.encode(str))(new TextEncoder2) : async (str) => new Uint8Array(await new Request(str).arrayBuffer()));
+    const supportsRequestStream = isRequestSupported && isReadableStreamSupported && test(() => {
+      let duplexAccessed = false;
+      const request = new Request(platform.origin, {
+        body: new ReadableStream2,
+        method: "POST",
+        get duplex() {
+          duplexAccessed = true;
+          return "half";
+        }
+      });
+      const hasContentType = request.headers.has("Content-Type");
+      if (request.body != null) {
+        request.body.cancel();
+      }
+      return duplexAccessed && !hasContentType;
+    });
+    const supportsResponseStream = isResponseSupported && isReadableStreamSupported && test(() => utils$1.isReadableStream(new Response("").body));
+    const requestDefaults = Object.assign(Object.create(null), DEFAULT_REQUEST_OPTIONS);
+    if (isRequestSupported && !test(() => new Request(platform.origin, requestDefaults))) {
+      delete requestDefaults.cache;
+      if (!test(() => new Request(platform.origin, requestDefaults))) {
+        requestDefaults.cache = DEFAULT_REQUEST_OPTIONS.cache;
+      }
+    }
+    const resolvers = {
+      stream: supportsResponseStream && ((res) => res.body)
+    };
+    isFetchSupported && (() => {
+      ["text", "arrayBuffer", "blob", "formData", "stream"].forEach((type) => {
+        !resolvers[type] && (resolvers[type] = (res, config) => {
+          let method = res && res[type];
+          if (method) {
+            return method.call(res);
+          }
+          throw new AxiosError(`Response type '${type}' is not supported`, AxiosError.ERR_NOT_SUPPORT, config);
+        });
+      });
+    })();
+    const getBodyLength = async (body) => {
+      if (body == null) {
+        return 0;
+      }
+      if (utils$1.isBlob(body)) {
+        return body.size;
+      }
+      if (utils$1.isArrayBufferView(body) || utils$1.isArrayBuffer(body)) {
+        return body.byteLength;
+      }
+      if (utils$1.isURLSearchParams(body)) {
+        body = body + "";
+      }
+      if (utils$1.isString(body)) {
+        return (await encodeText(body)).byteLength;
+      }
+    };
+    const resolveBodyLength = async (headers, body) => {
+      const length = utils$1.toFiniteNumber(headers.getContentLength());
+      return length == null ? getBodyLength(body) : length;
+    };
+    return async (config) => {
+      let {
+        url,
+        method,
+        data,
+        signal,
+        cancelToken,
+        timeout,
+        onDownloadProgress,
+        onUploadProgress,
+        responseType,
+        headers,
+        withCredentials = "same-origin",
+        fetchOptions,
+        maxContentLength,
+        maxBodyLength,
+        maxRedirects
+      } = resolveConfig(config);
+      const hasMaxContentLength = utils$1.isNumber(maxContentLength) && maxContentLength > -1;
+      const hasMaxBodyLength = utils$1.isNumber(maxBodyLength) && maxBodyLength > -1;
+      const own = (key) => utils$1.hasOwnProp(config, key) ? config[key] : undefined;
+      let _fetch = envFetch || fetch;
+      responseType = responseType ? (responseType + "").toLowerCase() : "text";
+      let composedSignal = composeSignals([signal, cancelToken && cancelToken.toAbortSignal()], timeout);
+      let request = null;
+      const unsubscribe = composedSignal && composedSignal.unsubscribe && (() => {
+        composedSignal.unsubscribe();
+      });
+      let requestContentLength;
+      let pendingBodyError = null;
+      let pendingResponseError = null;
+      const maxBodyLengthError = () => new AxiosError("Request body larger than maxBodyLength limit", AxiosError.ERR_BAD_REQUEST, config, request);
+      try {
+        let auth = undefined;
+        const configAuth = own("auth");
+        if (configAuth) {
+          const username = utils$1.getSafeProp(configAuth, "username") || "";
+          const password = utils$1.getSafeProp(configAuth, "password") || "";
+          auth = {
+            username,
+            password
+          };
+        }
+        let parsedURL;
+        if (maybeWithAuthCredentials(url)) {
+          parsedURL = new URL(url, platform.origin);
+          if (!auth && (parsedURL.username || parsedURL.password)) {
+            const urlUsername = decodeURIComponentSafe(parsedURL.username);
+            const urlPassword = decodeURIComponentSafe(parsedURL.password);
+            auth = {
+              username: urlUsername,
+              password: urlPassword
+            };
+          }
+          if (parsedURL.username || parsedURL.password) {
+            parsedURL.username = "";
+            parsedURL.password = "";
+            url = parsedURL.href;
+          }
+        }
+        if (auth) {
+          headers.delete("authorization");
+          headers.set("Authorization", "Basic " + btoa(encodeUTF8((auth.username || "") + ":" + (auth.password || ""))));
+        }
+        if (hasMaxContentLength && parsedURL && parsedURL.protocol === "data:") {
+          const estimated = estimateDataURLDecodedBytes(parsedURL.href);
+          if (estimated > maxContentLength) {
+            throw new AxiosError("maxContentLength size of " + maxContentLength + " exceeded", AxiosError.ERR_BAD_RESPONSE, config, request);
+          }
+        }
+        const formContentType = utils$1.isSpecCompliantForm(data) && AxiosHeaders.from(own("headers")).getContentType();
+        let formBoundary;
+        if (utils$1.isString(formContentType) && /^multipart\/form-data(?:\s*;|$)/i.test(formContentType.trim())) {
+          const parameters = AxiosHeaders.parseParameters(formContentType);
+          if (utils$1.hasOwnProp(parameters, "boundary"))
+            formBoundary = parameters.boundary;
+        }
+        if (utils$1.isSpecCompliantForm(data) && method !== "get" && method !== "head" && (hasMaxBodyLength || onUploadProgress && supportsRequestStream || formBoundary !== undefined)) {
+          data = createMultipartBody(data, Blob2, hasMaxBodyLength ? maxBodyLength : Infinity, maxBodyLengthError, formBoundary);
+          headers.setContentType(formBoundary === undefined ? data.type : formContentType);
+          requestContentLength = data.size;
+        }
+        if (hasMaxBodyLength && method !== "get" && method !== "head") {
+          const outboundLength = await getBodyLength(data);
+          if (typeof outboundLength === "number" && isFinite(outboundLength)) {
+            requestContentLength = outboundLength;
+            if (outboundLength > maxBodyLength) {
+              throw maxBodyLengthError();
+            }
+          }
+        }
+        const mustEnforceStreamBody = hasMaxBodyLength && (utils$1.isReadableStream(data) || utils$1.isStream(data));
+        const trackRequestStream = (stream, onProgress, flush) => trackStream(stream, DEFAULT_CHUNK_SIZE, (loadedBytes) => {
+          if (hasMaxBodyLength && loadedBytes > maxBodyLength) {
+            throw pendingBodyError = maxBodyLengthError();
+          }
+          onProgress && onProgress(loadedBytes);
+        }, flush);
+        if (supportsRequestStream && method !== "get" && method !== "head" && (onUploadProgress || mustEnforceStreamBody)) {
+          requestContentLength = requestContentLength == null ? await resolveBodyLength(headers, data) : requestContentLength;
+          if (requestContentLength !== 0 || mustEnforceStreamBody) {
+            let _request = new Request(url, {
+              method: "POST",
+              body: data,
+              duplex: "half"
+            });
+            let contentTypeHeader;
+            if (utils$1.isFormData(data) && (contentTypeHeader = _request.headers.get("content-type"))) {
+              headers.setContentType(contentTypeHeader);
+            }
+            if (_request.body) {
+              const [onProgress, flush] = onUploadProgress && progressEventDecorator(requestContentLength, progressEventReducer(asyncDecorator(onUploadProgress))) || [];
+              data = trackRequestStream(_request.body, onProgress, flush);
+            }
+          }
+        } else if (mustEnforceStreamBody && !isRequestSupported && isReadableStreamSupported && method !== "get" && method !== "head") {
+          data = trackRequestStream(data);
+        } else if (mustEnforceStreamBody && isRequestSupported && !supportsRequestStream && method !== "get" && method !== "head") {
+          throw new AxiosError("Stream request bodies are not supported by the current fetch implementation", AxiosError.ERR_NOT_SUPPORT, config, request);
+        }
+        if (!utils$1.isString(withCredentials)) {
+          withCredentials = withCredentials ? "include" : "omit";
+        }
+        const isCredentialsSupported = isRequestSupported && "credentials" in Request.prototype;
+        if (utils$1.isFormData(data)) {
+          const contentType = headers.getContentType();
+          if (contentType && /^multipart\/form-data/i.test(contentType) && !/boundary=/i.test(contentType)) {
+            headers.delete("content-type");
+          }
+        }
+        headers.set("User-Agent", "axios/" + VERSION, false);
+        const safeFetchOptions = fetchOptions == null ? fetchOptions : Object.assign(Object.create(null), fetchOptions);
+        if (safeFetchOptions) {
+          delete safeFetchOptions.body;
+          delete safeFetchOptions.headers;
+          delete safeFetchOptions.method;
+          delete safeFetchOptions.signal;
+          delete safeFetchOptions.duplex;
+          delete safeFetchOptions.credentials;
+        }
+        const resolvedOptions = Object.assign(Object.create(null), safeFetchOptions, {
+          signal: composedSignal,
+          method: method.toUpperCase(),
+          headers: toByteStringHeaderObject(headers.normalize()),
+          body: data,
+          duplex: "half",
+          credentials: isCredentialsSupported ? withCredentials : undefined
+        });
+        if (isRequestSupported) {
+          utils$1.forEach(requestDefaults, (value, key) => {
+            if (resolvedOptions[key] === undefined) {
+              resolvedOptions[key] = value;
+            }
+          });
+          if (resolvedOptions.signal === undefined) {
+            resolvedOptions.signal = null;
+          }
+          if (resolvedOptions.body === undefined) {
+            resolvedOptions.body = null;
+          }
+        }
+        if (maxRedirects === 0) {
+          resolvedOptions.redirect = "manual";
+          if (safeFetchOptions) {
+            safeFetchOptions.redirect = "manual";
+          }
+        }
+        request = isRequestSupported && new Request(url, resolvedOptions);
+        let response = await (isRequestSupported ? _fetch(request, safeFetchOptions) : _fetch(url, resolvedOptions));
+        const responseHeaders = AxiosHeaders.from(response.headers);
+        if (hasMaxContentLength) {
+          const declaredLength = utils$1.toFiniteNumber(responseHeaders.getContentLength());
+          if (declaredLength != null && declaredLength > maxContentLength) {
+            throw new AxiosError("maxContentLength size of " + maxContentLength + " exceeded", AxiosError.ERR_BAD_RESPONSE, config, request);
+          }
+        }
+        const isStreamResponse = supportsResponseStream && (responseType === "stream" || responseType === "response");
+        if (supportsResponseStream && response.body && (onDownloadProgress || hasMaxContentLength || isStreamResponse && unsubscribe)) {
+          const options = {};
+          ["status", "statusText", "headers"].forEach((prop) => {
+            options[prop] = response[prop];
+          });
+          const responseContentLength = utils$1.toFiniteNumber(responseHeaders.getContentLength());
+          const [onProgress, flush] = onDownloadProgress && progressEventDecorator(responseContentLength, progressEventReducer(asyncDecorator(onDownloadProgress), true)) || [];
+          let bytesRead = 0;
+          const onChunkProgress = (loadedBytes) => {
+            if (hasMaxContentLength) {
+              bytesRead = loadedBytes;
+              if (bytesRead > maxContentLength) {
+                throw pendingResponseError = new AxiosError("maxContentLength size of " + maxContentLength + " exceeded", AxiosError.ERR_BAD_RESPONSE, config, request);
+              }
+            }
+            onProgress && onProgress(loadedBytes);
+          };
+          response = new Response(trackStream(response.body, DEFAULT_CHUNK_SIZE, onChunkProgress, () => {
+            flush && flush();
+            unsubscribe && unsubscribe();
+          }), options);
+        }
+        responseType = responseType || "text";
+        let responseData = await resolvers[utils$1.findKey(resolvers, responseType) || "text"](response, config);
+        if (hasMaxContentLength && !supportsResponseStream && !isStreamResponse) {
+          let materializedSize;
+          if (responseData != null) {
+            if (typeof responseData.byteLength === "number") {
+              materializedSize = responseData.byteLength;
+            } else if (typeof responseData.size === "number") {
+              materializedSize = responseData.size;
+            } else if (typeof responseData === "string") {
+              materializedSize = typeof TextEncoder2 === "function" ? new TextEncoder2().encode(responseData).byteLength : responseData.length;
+            }
+          }
+          if (typeof materializedSize === "number" && materializedSize > maxContentLength) {
+            throw new AxiosError("maxContentLength size of " + maxContentLength + " exceeded", AxiosError.ERR_BAD_RESPONSE, config, request);
+          }
+        }
+        !isStreamResponse && unsubscribe && unsubscribe();
+        return await new Promise((resolve, reject) => {
+          settle(resolve, reject, {
+            data: responseData,
+            headers: AxiosHeaders.from(response.headers),
+            status: response.status,
+            statusText: response.statusText,
+            config,
+            request
+          });
+        });
+      } catch (err) {
+        unsubscribe && unsubscribe();
+        if (composedSignal && composedSignal.aborted && composedSignal.reason instanceof AxiosError) {
+          const canceledError = composedSignal.reason;
+          canceledError.config = config;
+          request && (canceledError.request = request);
+          if (err !== canceledError) {
+            Object.defineProperty(canceledError, "cause", {
+              __proto__: null,
+              value: err,
+              writable: true,
+              enumerable: false,
+              configurable: true
+            });
+          }
+          throw canceledError;
+        }
+        if (pendingBodyError) {
+          request && !pendingBodyError.request && (pendingBodyError.request = request);
+          throw pendingBodyError;
+        }
+        if (pendingResponseError) {
+          throw pendingResponseError;
+        }
+        if (err instanceof AxiosError) {
+          request && !err.request && (err.request = request);
+          throw err;
+        }
+        if (err && err.name === "TypeError" && /Load failed|fetch/i.test(err.message)) {
+          const networkError = new AxiosError("Network Error", AxiosError.ERR_NETWORK, config, request, err && err.response);
+          Object.defineProperty(networkError, "cause", {
+            __proto__: null,
+            value: err.cause || err,
+            writable: true,
+            enumerable: false,
+            configurable: true
+          });
+          throw networkError;
+        }
+        throw AxiosError.from(err, err && err.code, config, request, err && err.response);
+      }
+    };
+  };
+  var seedCache = new Map;
+  var getFetch = (config) => {
+    const env = Object.create(null);
+    const configuredEnv = config && utils$1.hasOwnProp(config, "env") && config.env;
+    ["fetch", "Request", "Response", "Blob"].forEach((key) => {
+      if (configuredEnv && utils$1.hasOwnProp(configuredEnv, key)) {
+        env[key] = configuredEnv[key];
+      }
+    });
+    const { fetch: fetch2, Request, Response, Blob: Blob2 } = env;
+    const seeds = [Request, Response, fetch2, Blob2];
+    let len = seeds.length, i = len, seed, target, map = seedCache;
+    while (i--) {
+      seed = seeds[i];
+      target = map.get(seed);
+      target === undefined && map.set(seed, target = i ? new Map : factory(env));
+      map = target;
+    }
+    return target;
+  };
+  getFetch();
+  var knownAdapters = {
+    http: httpAdapter,
+    xhr: xhrAdapter,
+    fetch: {
+      get: getFetch
+    }
+  };
+  utils$1.forEach(knownAdapters, (fn, value) => {
+    if (fn) {
+      try {
+        Object.defineProperty(fn, "name", { __proto__: null, value });
+      } catch (e) {}
+      Object.defineProperty(fn, "adapterName", { __proto__: null, value });
+    }
+  });
+  var renderReason = (reason) => `- ${reason}`;
+  var isResolvedHandle = (adapter) => utils$1.isFunction(adapter) || adapter === null || adapter === false;
+  function getAdapter(adapters, config) {
+    adapters = utils$1.isArray(adapters) ? adapters : [adapters];
+    const { length } = adapters;
+    let nameOrAdapter;
+    let adapter;
+    const rejectedReasons = {};
+    for (let i = 0;i < length; i++) {
+      nameOrAdapter = adapters[i];
+      let id;
+      adapter = nameOrAdapter;
+      if (!isResolvedHandle(nameOrAdapter)) {
+        adapter = knownAdapters[(id = String(nameOrAdapter)).toLowerCase()];
+        if (adapter === undefined) {
+          throw new AxiosError(`Unknown adapter '${id}'`);
+        }
+      }
+      if (adapter && (utils$1.isFunction(adapter) || (adapter = adapter.get(config)))) {
+        break;
+      }
+      rejectedReasons[id || "#" + i] = adapter;
+    }
+    if (!adapter) {
+      const reasons = Object.entries(rejectedReasons).map(([id, state]) => `adapter ${id} ` + (state === false ? "is not supported by the environment" : "is not available in the build"));
+      let s = length ? reasons.length > 1 ? `since :
+` + reasons.map(renderReason).join(`
+`) : " " + renderReason(reasons[0]) : "as no adapter specified";
+      throw new AxiosError(`There is no suitable adapter to dispatch the request ` + s, AxiosError.ERR_NOT_SUPPORT);
+    }
+    return adapter;
+  }
+  var adapters = {
+    getAdapter,
+    adapters: knownAdapters
+  };
+  function throwIfCancellationRequested(config) {
+    if (config.cancelToken) {
+      config.cancelToken.throwIfRequested();
+    }
+    if (config.signal && config.signal.aborted) {
+      throw new CanceledError(null, config);
+    }
+  }
+  function elapsedSince(start) {
+    return Math.max(0, Date.now() - start);
+  }
+  function dispatchRequest(_config) {
+    const config = utils$1.toSafeFlatObject(_config);
+    throwIfCancellationRequested(config);
+    config.headers = AxiosHeaders.from(utils$1.getSafeProp(config, "headers"));
+    config.data = transformData.call(config, config.transformRequest);
+    if (["post", "put", "patch"].indexOf(config.method) !== -1) {
+      config.headers.setContentType("application/x-www-form-urlencoded", false);
+    }
+    const adapter = adapters.getAdapter(config.adapter || defaults.adapter, config);
+    const start = Date.now();
+    return adapter(config).then(function onAdapterResolution(response) {
+      throwIfCancellationRequested(config);
+      response.duration = elapsedSince(start);
+      config.response = response;
+      try {
+        response.data = transformData.call(config, config.transformResponse, response);
+      } finally {
+        delete config.response;
+      }
+      response.headers = AxiosHeaders.from(response.headers);
+      return response;
+    }, function onAdapterRejection(reason) {
+      if (!isCancel(reason)) {
+        throwIfCancellationRequested(config);
+        if (reason && reason.response) {
+          reason.response.duration = elapsedSince(start);
+          config.response = reason.response;
+          try {
+            reason.response.data = transformData.call(config, config.transformResponse, reason.response);
+          } finally {
+            delete config.response;
+          }
+          reason.response.headers = AxiosHeaders.from(reason.response.headers);
+        }
+      }
+      return Promise.reject(reason);
+    });
+  }
+  var validators$1 = {};
+  ["object", "boolean", "number", "function", "string", "symbol"].forEach((type, i) => {
+    validators$1[type] = function validator(thing) {
+      return typeof thing === type || "a" + (i < 1 ? "n " : " ") + type;
+    };
+  });
+  var deprecatedWarnings = {};
+  validators$1.transitional = function transitional(validator, version, message) {
+    function formatMessage(opt, desc) {
+      return "[Axios v" + VERSION + "] Transitional option '" + opt + "'" + desc + (message ? ". " + message : "");
+    }
+    return (value, opt, opts) => {
+      if (validator === false) {
+        throw new AxiosError(formatMessage(opt, " has been removed" + (version ? " in " + version : "")), AxiosError.ERR_DEPRECATED);
+      }
+      if (version && !deprecatedWarnings[opt]) {
+        deprecatedWarnings[opt] = true;
+        console.warn(formatMessage(opt, " has been deprecated since v" + version + " and will be removed in the near future"));
+      }
+      return validator ? validator(value, opt, opts) : true;
+    };
+  };
+  validators$1.spelling = function spelling(correctSpelling) {
+    return (value, opt) => {
+      console.warn(`${opt} is likely a misspelling of ${correctSpelling}`);
+      return true;
+    };
+  };
+  function assertOptions(options, schema, allowUnknown) {
+    if (typeof options !== "object" || options === null) {
+      throw new AxiosError("options must be an object", AxiosError.ERR_BAD_OPTION_VALUE);
+    }
+    const keys = Object.keys(options);
+    let i = keys.length;
+    while (i-- > 0) {
+      const opt = keys[i];
+      const validator = Object.prototype.hasOwnProperty.call(schema, opt) ? schema[opt] : undefined;
+      if (validator) {
+        const value = options[opt];
+        const result = value === undefined || validator(value, opt, options);
+        if (result !== true) {
+          throw new AxiosError("option " + opt + " must be " + result, AxiosError.ERR_BAD_OPTION_VALUE);
+        }
+        continue;
+      }
+      if (allowUnknown !== true) {
+        throw new AxiosError("Unknown option " + opt, AxiosError.ERR_BAD_OPTION);
+      }
+    }
+  }
+  var validator = {
+    assertOptions,
+    validators: validators$1
+  };
+  var validators = validator.validators;
+  var isHeadersBucket = (value) => {
+    if (value == null || utils$1.isPlainObject(value) || value instanceof AxiosHeaders) {
+      return true;
+    }
+    try {
+      return utils$1.isObject(value) && utils$1.getSafeProp(value, Symbol.toStringTag) === "AxiosHeaders" && [
+        "toJSON",
+        "set",
+        "get",
+        "has",
+        "delete",
+        "clear",
+        "normalize",
+        "concat",
+        "toString",
+        Symbol.iterator
+      ].every((method) => utils$1.isFunction(utils$1.getSafeProp(value, method)));
+    } catch (e) {
+      return false;
+    }
+  };
+
+  class Axios {
+    constructor(instanceConfig) {
+      this.defaults = instanceConfig || {};
+      this.interceptors = {
+        request: new InterceptorManager,
+        response: new InterceptorManager
+      };
+    }
+    async request(configOrUrl, config) {
+      try {
+        return await this._request(configOrUrl, config);
+      } catch (err) {
+        if (err instanceof Error) {
+          try {
+            let dummy = {};
+            Error.captureStackTrace ? Error.captureStackTrace(dummy) : dummy = new Error;
+            const dummyStack = dummy.stack;
+            let stack = "";
+            if (typeof dummyStack === "string") {
+              const firstNewlineIndex = dummyStack.indexOf(`
+`);
+              stack = firstNewlineIndex === -1 ? "" : dummyStack.slice(firstNewlineIndex + 1);
+            }
+            if (!err.stack) {
+              err.stack = stack;
+            } else if (stack) {
+              const firstNewlineIndex = stack.indexOf(`
+`);
+              const secondNewlineIndex = firstNewlineIndex === -1 ? -1 : stack.indexOf(`
+`, firstNewlineIndex + 1);
+              const duplicateCheckSuffix = secondNewlineIndex === -1 ? stack : stack.slice(secondNewlineIndex + 1);
+              const currentStack = String(err.stack);
+              const causeIndex = getCauseStackIndex(err, currentStack);
+              const stackHead = causeIndex === -1 ? currentStack : currentStack.slice(0, causeIndex);
+              const causeSection = causeIndex === -1 ? "" : currentStack.slice(causeIndex);
+              if (!stackHead.endsWith(duplicateCheckSuffix)) {
+                err.stack = stackHead + `
+` + stack + causeSection;
+              }
+            }
+          } catch (e) {}
+        }
+        throw err;
+      }
+    }
+    _request(configOrUrl, config) {
+      if (typeof configOrUrl === "string") {
+        config = config || {};
+        config.url = configOrUrl;
+      } else {
+        config = configOrUrl || {};
+      }
+      config = mergeConfig(this.defaults, config);
+      const { transitional, paramsSerializer, headers } = config;
+      if (transitional !== undefined) {
+        validator.assertOptions(transitional, {
+          silentJSONParsing: validators.transitional(validators.boolean),
+          forcedJSONParsing: validators.transitional(validators.boolean),
+          clarifyTimeoutError: validators.transitional(validators.boolean),
+          legacyInterceptorReqResOrdering: validators.transitional(validators.boolean),
+          advertiseZstdAcceptEncoding: validators.transitional(validators.boolean),
+          validateStatusUndefinedResolves: validators.transitional(validators.boolean),
+          encodeBasicAuthUsername: validators.transitional(validators.boolean)
+        }, false);
+      }
+      if (paramsSerializer != null) {
+        if (utils$1.isFunction(paramsSerializer)) {
+          config.paramsSerializer = {
+            serialize: paramsSerializer
+          };
+        } else {
+          validator.assertOptions(paramsSerializer, {
+            encode: validators.function,
+            serialize: validators.function
+          }, true);
+        }
+      }
+      if (config.allowAbsoluteUrls !== undefined)
+        ;
+      else if (utils$1.hasOwnProp(this.defaults, "allowAbsoluteUrls") && this.defaults.allowAbsoluteUrls !== undefined) {
+        config.allowAbsoluteUrls = this.defaults.allowAbsoluteUrls;
+      } else {
+        config.allowAbsoluteUrls = true;
+      }
+      validator.assertOptions(config, {
+        baseUrl: validators.spelling("baseURL"),
+        withXsrfToken: validators.spelling("withXSRFToken")
+      }, true);
+      config.method = (utils$1.getSafeProp(config, "method") || utils$1.getSafeProp(this.defaults, "method") || "get").toLowerCase();
+      const commonHeaders = utils$1.getSafeProp(headers, "common");
+      const methodHeaders = utils$1.getSafeProp(headers, config.method);
+      const contextHeaders = headers && utils$1.merge(isHeadersBucket(commonHeaders) ? commonHeaders : undefined, isHeadersBucket(methodHeaders) ? methodHeaders : undefined);
+      headers && utils$1.forEach(methodList.concat("common"), (method) => {
+        if (isHeadersBucket(utils$1.getSafeProp(headers, method))) {
+          delete headers[method];
+        }
+      });
+      config.headers = AxiosHeaders.concat(contextHeaders, headers);
+      const requestInterceptorChain = [];
+      let synchronousRequestInterceptors = true;
+      this.interceptors.request.forEach(function unshiftRequestInterceptors(interceptor) {
+        if (typeof interceptor.runWhen === "function" && interceptor.runWhen(config) === false) {
+          return;
+        }
+        synchronousRequestInterceptors = synchronousRequestInterceptors && interceptor.synchronous;
+        const transitional = config.transitional || transitionalDefaults;
+        const legacyInterceptorReqResOrdering = transitional && transitional.legacyInterceptorReqResOrdering;
+        if (legacyInterceptorReqResOrdering) {
+          requestInterceptorChain.unshift(interceptor.fulfilled, interceptor.rejected);
+        } else {
+          requestInterceptorChain.push(interceptor.fulfilled, interceptor.rejected);
+        }
+      });
+      const responseInterceptorChain = [];
+      this.interceptors.response.forEach(function pushResponseInterceptors(interceptor) {
+        responseInterceptorChain.push(interceptor.fulfilled, interceptor.rejected);
+      });
+      let promise;
+      let i = 0;
+      let len;
+      if (!synchronousRequestInterceptors) {
+        const chain = [dispatchRequest.bind(this), undefined];
+        chain.unshift(...requestInterceptorChain);
+        chain.push(...responseInterceptorChain);
+        len = chain.length;
+        promise = Promise.resolve(config);
+        while (i < len) {
+          promise = promise.then(chain[i++], chain[i++]);
+        }
+        return promise;
+      }
+      len = requestInterceptorChain.length;
+      let newConfig = config;
+      while (i < len) {
+        const onFulfilled = requestInterceptorChain[i++];
+        const onRejected = requestInterceptorChain[i++];
+        try {
+          newConfig = onFulfilled ? onFulfilled(newConfig) : newConfig;
+        } catch (error) {
+          if (!onRejected) {
+            promise = Promise.reject(error);
+            break;
+          }
+          try {
+            const rejectedResult = onRejected.call(this, error);
+            if (utils$1.isThenable(rejectedResult)) {
+              promise = Promise.resolve(rejectedResult).then(() => dispatchRequest.call(this, newConfig));
+            }
+          } catch (rejectedError) {
+            promise = Promise.reject(rejectedError);
+          }
+          break;
+        }
+      }
+      if (!promise) {
+        try {
+          promise = dispatchRequest.call(this, newConfig);
+        } catch (error) {
+          promise = Promise.reject(error);
+        }
+      }
+      i = 0;
+      len = responseInterceptorChain.length;
+      while (i < len) {
+        promise = promise.then(responseInterceptorChain[i++], responseInterceptorChain[i++]);
+      }
+      return promise;
+    }
+    getUri(config) {
+      config = mergeConfig(this.defaults, config);
+      const fullPath = buildFullPath(config.baseURL, config.url, config.allowAbsoluteUrls, config);
+      return buildURL(fullPath, config.params, config.paramsSerializer);
+    }
+  }
+  utils$1.forEach(["delete", "get", "head", "options"], function forEachMethodNoData(method) {
+    Axios.prototype[method] = async function(url, config) {
+      return this.request(mergeConfig(config || {}, {
+        method,
+        url,
+        data: config && utils$1.hasOwnProp(config, "data") ? config.data : undefined
+      }));
+    };
+  });
+  utils$1.forEach(["post", "put", "patch", "query"], function forEachMethodWithData(method) {
+    function generateHTTPMethod(isForm) {
+      return async function httpMethod(url, data, config) {
+        return this.request(mergeConfig(config || {}, {
+          method,
+          headers: isForm ? {
+            "Content-Type": "multipart/form-data"
+          } : {},
+          url,
+          data
+        }));
+      };
+    }
+    Axios.prototype[method] = generateHTTPMethod();
+    if (method !== "query") {
+      Axios.prototype[method + "Form"] = generateHTTPMethod(true);
+    }
+  });
+
+  class CancelToken {
+    constructor(executor) {
+      if (typeof executor !== "function") {
+        throw new TypeError("executor must be a function.");
+      }
+      let resolvePromise;
+      this.promise = new Promise(function promiseExecutor(resolve) {
+        resolvePromise = resolve;
+      });
+      const token = this;
+      this.promise.then((cancel) => {
+        if (!token._listeners)
+          return;
+        let i = token._listeners.length;
+        while (i-- > 0) {
+          token._listeners[i](cancel);
+        }
+        token._listeners = null;
+      });
+      this.promise.then = (onfulfilled) => {
+        let _resolve;
+        const promise = new Promise((resolve) => {
+          token.subscribe(resolve);
+          _resolve = resolve;
+        }).then(onfulfilled);
+        promise.cancel = function reject() {
+          token.unsubscribe(_resolve);
+        };
+        return promise;
+      };
+      executor(function cancel(message, config, request) {
+        if (token.reason) {
+          return;
+        }
+        token.reason = new CanceledError(message, config, request);
+        resolvePromise(token.reason);
+      });
+    }
+    throwIfRequested() {
+      if (this.reason) {
+        throw this.reason;
+      }
+    }
+    subscribe(listener) {
+      if (this.reason) {
+        listener(this.reason);
+        return;
+      }
+      if (this._listeners) {
+        this._listeners.push(listener);
+      } else {
+        this._listeners = [listener];
+      }
+    }
+    unsubscribe(listener) {
+      if (!this._listeners) {
+        return;
+      }
+      const index = this._listeners.indexOf(listener);
+      if (index !== -1) {
+        this._listeners.splice(index, 1);
+      }
+    }
+    toAbortSignal() {
+      const controller = new AbortController;
+      const abort = (err) => {
+        controller.abort(err);
+      };
+      this.subscribe(abort);
+      controller.signal.unsubscribe = () => this.unsubscribe(abort);
+      return controller.signal;
+    }
+    static source() {
+      let cancel;
+      const token = new CancelToken(function executor(c) {
+        cancel = c;
+      });
+      return {
+        token,
+        cancel
+      };
+    }
+  }
+  function spread(callback) {
+    return function wrap(arr) {
+      return callback.apply(null, arr);
+    };
+  }
+  function isAxiosError(payload) {
+    return utils$1.isObject(payload) && payload.isAxiosError === true;
+  }
+  var HttpStatusCode = {
+    Continue: 100,
+    SwitchingProtocols: 101,
+    Processing: 102,
+    EarlyHints: 103,
+    Ok: 200,
+    Created: 201,
+    Accepted: 202,
+    NonAuthoritativeInformation: 203,
+    NoContent: 204,
+    ResetContent: 205,
+    PartialContent: 206,
+    MultiStatus: 207,
+    AlreadyReported: 208,
+    ImUsed: 226,
+    MultipleChoices: 300,
+    MovedPermanently: 301,
+    Found: 302,
+    SeeOther: 303,
+    NotModified: 304,
+    UseProxy: 305,
+    Unused: 306,
+    TemporaryRedirect: 307,
+    PermanentRedirect: 308,
+    BadRequest: 400,
+    Unauthorized: 401,
+    PaymentRequired: 402,
+    Forbidden: 403,
+    NotFound: 404,
+    MethodNotAllowed: 405,
+    NotAcceptable: 406,
+    ProxyAuthenticationRequired: 407,
+    RequestTimeout: 408,
+    Conflict: 409,
+    Gone: 410,
+    LengthRequired: 411,
+    PreconditionFailed: 412,
+    PayloadTooLarge: 413,
+    ContentTooLarge: 413,
+    UriTooLong: 414,
+    UnsupportedMediaType: 415,
+    RangeNotSatisfiable: 416,
+    ExpectationFailed: 417,
+    ImATeapot: 418,
+    MisdirectedRequest: 421,
+    UnprocessableEntity: 422,
+    UnprocessableContent: 422,
+    Locked: 423,
+    FailedDependency: 424,
+    TooEarly: 425,
+    UpgradeRequired: 426,
+    PreconditionRequired: 428,
+    TooManyRequests: 429,
+    RequestHeaderFieldsTooLarge: 431,
+    UnavailableForLegalReasons: 451,
+    InternalServerError: 500,
+    NotImplemented: 501,
+    BadGateway: 502,
+    ServiceUnavailable: 503,
+    GatewayTimeout: 504,
+    HttpVersionNotSupported: 505,
+    VariantAlsoNegotiates: 506,
+    InsufficientStorage: 507,
+    LoopDetected: 508,
+    NotExtended: 510,
+    NetworkAuthenticationRequired: 511,
+    WebServerReturnsAnUnknownError: 520,
+    WebServerIsDown: 521,
+    ConnectionTimedOut: 522,
+    OriginIsUnreachable: 523,
+    TimeoutOccurred: 524,
+    SslHandshakeFailed: 525,
+    InvalidSslCertificate: 526
+  };
+  Object.entries(HttpStatusCode).forEach(([key, value]) => {
+    if (HttpStatusCode[value] === undefined) {
+      HttpStatusCode[value] = key;
+    }
+  });
+  function createInstance(defaultConfig) {
+    const context = new Axios(defaultConfig);
+    const instance = bind(Axios.prototype.request, context);
+    utils$1.extend(instance, Axios.prototype, context, { allOwnKeys: true });
+    utils$1.extend(instance, context, null, { allOwnKeys: true });
+    instance.create = function create(instanceConfig) {
+      return createInstance(mergeConfig(defaultConfig, instanceConfig));
+    };
+    return instance;
+  }
+  var axios = createInstance(defaults);
+  axios.Axios = Axios;
+  axios.CanceledError = CanceledError;
+  axios.CancelToken = CancelToken;
+  axios.isCancel = isCancel;
+  axios.VERSION = VERSION;
+  axios.toFormData = toFormData;
+  axios.AxiosError = AxiosError;
+  axios.Cancel = axios.CanceledError;
+  axios.all = function all(promises) {
+    return Promise.all(promises);
+  };
+  axios.spread = spread;
+  axios.isAxiosError = isAxiosError;
+  axios.mergeConfig = mergeConfig;
+  axios.AxiosHeaders = AxiosHeaders;
+  axios.formToJSON = (thing) => formDataToJSON(utils$1.isHTMLForm(thing) ? new FormData(thing) : thing);
+  axios.getAdapter = adapters.getAdapter;
+  axios.HttpStatusCode = HttpStatusCode;
+  axios.default = axios;
+  module.exports = axios;
+});
+
 // node_modules/lodash-es/isBuffer.js
 var exports_isBuffer = {};
 __export(exports_isBuffer, {
@@ -19800,16 +23600,6 @@ __export(exports_coerce, {
   string: () => string3
 });
 
-// node_modules/axios/lib/platform/common/utils.js
-var exports_utils = {};
-__export(exports_utils, {
-  hasBrowserEnv: () => hasBrowserEnv,
-  hasStandardBrowserEnv: () => hasStandardBrowserEnv,
-  hasStandardBrowserWebWorkerEnv: () => hasStandardBrowserWebWorkerEnv,
-  navigator: () => _navigator,
-  origin: () => origin
-});
-
 // src/web/extension.ts
 var exports_extension = {};
 __export(exports_extension, {
@@ -19862,6 +23652,9 @@ class Bus {
     return new Promise((resolve) => {
       this.once(event, resolve);
     });
+  }
+  hasListeners(event) {
+    return (this.events.get(event)?.length ?? 0) > 0 || this.wildcardListeners.length > 0;
   }
   emit(event, ...args) {
     this.recordEmit(event);
@@ -41238,7 +45031,8 @@ var ClientStateSchema = HelperStateSchema.extend({
 }).describe("Base client state with connection status");
 var ClientOptionsSchema = HelperOptionsSchema.extend({
   baseURL: string2().optional().describe("Base URL for the client connection"),
-  json: boolean2().optional().describe("Whether to automatically parse responses as JSON")
+  json: boolean2().optional().describe("Whether to automatically parse responses as JSON"),
+  throwOnError: boolean2().optional().describe("REST clients: throw a real Error (with status, code and data) when a request fails. Off by default: the error is returned as a value")
 }).describe("Base client options with connection settings");
 var ServerStateSchema = HelperStateSchema.extend({
   port: number2().optional().describe("The port the server is bound to"),
@@ -41302,6 +45096,7 @@ var MCPServerStateSchema = ServerStateSchema.extend({
 }).describe("MCP server state with tool/resource/prompt counts");
 var MCPServerEventsSchema = ServerEventsSchema.extend({
   toolRegistered: tuple([string2().describe("Tool name")]).describe("Emitted when a tool is registered"),
+  toolRemoved: tuple([string2().describe("Tool name")]).describe("Emitted when a tool is removed"),
   resourceRegistered: tuple([string2().describe("Resource URI")]).describe("Emitted when a resource is registered"),
   promptRegistered: tuple([string2().describe("Prompt name")]).describe("Emitted when a prompt is registered"),
   toolCalled: tuple([string2().describe("Tool name"), any().describe("Arguments")]).describe("Emitted when a tool is called")
@@ -41479,7 +45274,21 @@ var __BROWSER_INTROSPECTION__ = new Map;
 var INTERNAL_OPTION_KEYS = new Set(["name", "_cacheKey", "cached", "enable"]);
 var INTERNAL_EVENT_NAMES = new Set(["stateChange", "enabled"]);
 function introspect(id) {
-  return __INTROSPECTION__.get(id);
+  const data = __INTROSPECTION__.get(id);
+  if (!data)
+    return data;
+  const usedBy = dependentsOf(id);
+  return usedBy.length > 0 ? { ...data, usedBy } : data;
+}
+function dependentsOf(id) {
+  const result = [];
+  for (const [key, entry] of __INTROSPECTION__) {
+    if (key === id || !entry.uses)
+      continue;
+    if (entry.uses.some((dep) => !dep.dynamic && dep.id === id))
+      result.push(key);
+  }
+  return result.sort();
 }
 function setContainerBuildTimeData(className, data) {
   const existing = __CONTAINER_INTROSPECTION__.get(className);
@@ -41551,7 +45360,8 @@ function interceptRegistration(registry, helperConstructor) {
     options: {},
     envVars: Array.isArray(helperConstructor.envVars) ? helperConstructor.envVars : existing?.envVars || [],
     examples: existing?.examples,
-    types: existing?.types
+    types: existing?.types,
+    ...existing?.uses ? { uses: existing.uses } : {}
   };
   if (helperConstructor.stateSchema && helperConstructor.stateSchema instanceof ZodObject) {
     introspection.state = describeZodShape(helperConstructor.stateSchema);
@@ -41588,6 +45398,11 @@ function filterIntrospection(data, section) {
     filtered.examples = data.examples;
     filtered.methods = data.methods;
     filtered.getters = data.getters;
+  } else if (section === "dependencies") {
+    if (data.uses)
+      filtered.uses = data.uses;
+    if (data.usedBy)
+      filtered.usedBy = data.usedBy;
   } else if (section === "usage") {
     filtered.options = data.options;
   } else {
@@ -41767,6 +45582,30 @@ ${optionLines}
   }
   return sections;
 }
+function renderDependenciesSection(introspection, heading) {
+  const uses = introspection.uses || [];
+  const usedBy = introspection.usedBy || [];
+  if (uses.length === 0 && usedBy.length === 0)
+    return [];
+  const lines = [`${heading(2)} Dependencies`];
+  if (uses.length > 0) {
+    const items = uses.map((dep) => {
+      const name = dep.dynamic ? `${dep.kind} chosen at runtime: \`${dep.expression}\`` : `\`${dep.id}\``;
+      return `- ${name}${dep.from ? ` (in \`${dep.from}\`)` : ""}`;
+    });
+    lines.push(`**Uses** (reached through the container):
+
+${items.join(`
+`)}`);
+  }
+  if (usedBy.length > 0) {
+    lines.push(`**Used by:**
+
+${usedBy.map((id) => `- \`${id}\``).join(`
+`)}`);
+  }
+  return lines;
+}
 function renderEnvVarsSection(introspection, heading) {
   const sections = [];
   if (!introspection.envVars || introspection.envVars.length === 0)
@@ -41833,6 +45672,7 @@ ${introspection.description}`);
     events: () => renderEventsSection(introspection, heading),
     state: () => renderStateSection(introspection, heading),
     envVars: () => renderEnvVarsSection(introspection, heading),
+    dependencies: () => renderDependenciesSection(introspection, heading),
     examples: () => renderExamplesSection(introspection, heading)
   };
   if (section) {
@@ -42405,7 +46245,8 @@ class Helper {
         options: { ...this.options },
         ...options?.only ? { only: [...options.only] } : {},
         ...options?.except ? { except: [...options.except] } : {},
-        totalToolCount
+        totalToolCount,
+        uuid: this.uuid
       }
     };
     const proto = Object.getPrototypeOf(this);
@@ -42729,6 +46570,8 @@ var SECTION_FLAGS = {
   "env-vars": "envVars",
   envvars: "envVars",
   examples: "examples",
+  dependencies: "dependencies",
+  deps: "dependencies",
   "only-methods": "methods",
   "only-getters": "getters",
   "only-events": "events",
@@ -42736,7 +46579,8 @@ var SECTION_FLAGS = {
   "only-options": "options",
   "only-env-vars": "envVars",
   "only-envvars": "envVars",
-  "only-examples": "examples"
+  "only-examples": "examples",
+  "only-dependencies": "dependencies"
 };
 
 class ContainerDescriber {
@@ -42853,7 +46697,7 @@ ${results.map((r) => r.text).join(`
   }
   toTools() {
     const registryEnum = this.registryNames;
-    const sectionEnum = ["description", "usage", "methods", "getters", "events", "state", "options", "envVars", "examples"];
+    const sectionEnum = ["description", "usage", "methods", "getters", "events", "state", "options", "envVars", "examples", "dependencies"];
     const platformEnum = ["browser", "server", "all"];
     const schemas = {
       describe_container: object({
@@ -42890,7 +46734,8 @@ ${results.map((r) => r.text).join(`
         return result.text;
       }
     };
-    return { schemas, handlers };
+    const provider = { name: "describer", options: {}, totalToolCount: Object.keys(schemas).length, uuid: `describer:${this.container.uuid}` };
+    return { schemas, handlers, provider };
   }
   setupToolsConsumer(assistant) {
     assistant.use(this.toTools());
@@ -44084,6 +47929,9 @@ class Container {
   getHelperByUUID(uuid) {
     return uuidCache.get(uuid);
   }
+  forgetHelper(helper) {
+    return uuidCache.delete(helper.uuid);
+  }
   async start() {
     await Promise.all(this._pluginLoads);
     this.emit("started", this);
@@ -44092,6 +47940,9 @@ class Container {
   }
   get isBrowser() {
     return typeof window !== "undefined" && typeof document !== "undefined";
+  }
+  get isWorker() {
+    return typeof navigator !== "undefined" && navigator?.userAgent === "Cloudflare-Workers";
   }
   get isBun() {
     return this.isNode && typeof Bun !== "undefined";
@@ -44190,6 +48041,7 @@ class Container {
         isBrowser: this.isBrowser,
         isNode: this.isNode,
         isBun: this.isBun,
+        isWorker: this.isWorker,
         isElectron: this.isElectron,
         isDevelopment: this.isDevelopment,
         isProduction: this.isProduction,
@@ -44332,3945 +48184,69 @@ Client.register = function registerClient(SubClass, id) {
   }
   return SubClass;
 };
-// node_modules/axios/lib/helpers/bind.js
-function bind(fn, thisArg) {
-  return function wrap() {
-    return fn.apply(thisArg, arguments);
-  };
-}
-
-// node_modules/axios/lib/utils.js
-var { toString: toString2 } = Object.prototype;
-var { getPrototypeOf } = Object;
-var { iterator, toStringTag } = Symbol;
-var hasOwnProperty17 = (({ hasOwnProperty }) => (obj, prop) => hasOwnProperty.call(obj, prop))(Object.prototype);
-var isUnsafeObjectKey = (prop) => typeof prop === "string" && (prop === "__proto__" || prop === "constructor" || prop === "prototype");
-var isPrototypeBoundary = (obj, prototype, source) => obj === Object.prototype || !source && prototype === null;
-var isSafeAndFullyMutable = (obj) => {
-  if (!Object.isExtensible(obj)) {
-    return false;
-  }
-  const props = Object.getOwnPropertyNames(obj);
-  if (Object.getOwnPropertySymbols) {
-    props.push(...Object.getOwnPropertySymbols(obj));
-  }
-  return props.every((prop) => {
-    if (isUnsafeObjectKey(prop)) {
-      return false;
-    }
-    const descriptor = Object.getOwnPropertyDescriptor(obj, prop);
-    return !!descriptor && descriptor.configurable && descriptor.writable === true;
-  });
-};
-var hasOwnInPrototypeChain = (thing, prop) => {
-  let obj = thing;
-  const seen = [];
-  while (obj != null) {
-    if (seen.indexOf(obj) !== -1) {
-      return false;
-    }
-    seen.push(obj);
-    const prototype = getPrototypeOf(obj);
-    if (isPrototypeBoundary(obj, prototype, obj === thing)) {
-      return false;
-    }
-    if (hasOwnProperty17(obj, prop)) {
-      return true;
-    }
-    obj = prototype;
-  }
-  return false;
-};
-var getSafeProp = (obj, prop) => obj != null && hasOwnInPrototypeChain(obj, prop) ? obj[prop] : undefined;
-var toSafeFlatObject = (thing) => {
-  if (thing == null || typeof thing !== "object" && typeof thing !== "function") {
-    return thing;
-  }
-  const sourcePrototype = getPrototypeOf(thing);
-  if (sourcePrototype === null && isSafeAndFullyMutable(thing)) {
-    return thing;
-  }
-  const result = Object.create(null);
-  const merged = Object.create(null);
-  const seen = [];
-  let current = thing;
-  while (current != null) {
-    if (seen.indexOf(current) !== -1) {
-      break;
-    }
-    seen.push(current);
-    const prototype = current === thing ? sourcePrototype : getPrototypeOf(current);
-    if (isPrototypeBoundary(current, prototype, current === thing)) {
-      break;
-    }
-    const props = Object.getOwnPropertyNames(current);
-    if (Object.getOwnPropertySymbols) {
-      props.push(...Object.getOwnPropertySymbols(current));
-    }
-    for (const prop of props) {
-      if (isUnsafeObjectKey(prop)) {
-        continue;
-      }
-      if (!hasOwnProperty17(merged, prop)) {
-        result[prop] = thing[prop];
-        merged[prop] = true;
-      }
-    }
-    current = prototype;
-  }
-  return result;
-};
-var kindOf = ((cache) => (thing) => {
-  const str = toString2.call(thing);
-  return cache[str] || (cache[str] = str.slice(8, -1).toLowerCase());
-})(Object.create(null));
-var kindOfTest = (type) => {
-  type = type.toLowerCase();
-  return (thing) => kindOf(thing) === type;
-};
-var typeOfTest = (type) => (thing) => typeof thing === type;
-var { isArray: isArray3 } = Array;
-var isUndefined2 = typeOfTest("undefined");
-function isBuffer3(val) {
-  return val !== null && !isUndefined2(val) && val.constructor !== null && !isUndefined2(val.constructor) && isFunction3(val.constructor.isBuffer) && val.constructor.isBuffer(val);
-}
-var isArrayBuffer = kindOfTest("ArrayBuffer");
-function isArrayBufferView(val) {
-  let result;
-  if (typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView) {
-    result = ArrayBuffer.isView(val);
-  } else {
-    result = val && val.buffer && isArrayBuffer(val.buffer);
-  }
-  return result;
-}
-var isString2 = typeOfTest("string");
-var isFunction3 = typeOfTest("function");
-var isNumber2 = typeOfTest("number");
-var isObject4 = (thing) => thing !== null && typeof thing === "object";
-var isBoolean2 = (thing) => thing === true || thing === false;
-var isPlainObject3 = (val) => {
-  if (!isObject4(val)) {
-    return false;
-  }
-  const prototype = getPrototypeOf(val);
-  return (prototype === null || prototype === Object.prototype || getPrototypeOf(prototype) === null) && (isPrototypeBoundary(val, prototype, true) || !hasOwnProperty17(val, toStringTag) && !hasOwnProperty17(val, iterator));
-};
-var isEmptyObject = (val) => {
-  if (!isObject4(val) || isBuffer3(val)) {
-    return false;
-  }
-  try {
-    return Object.keys(val).length === 0 && Object.getPrototypeOf(val) === Object.prototype;
-  } catch (e) {
-    return false;
-  }
-};
-var isDate2 = kindOfTest("Date");
-var isFile = kindOfTest("File");
-var isReactNativeBlob = (value) => {
-  return !!(value && typeof value.uri !== "undefined");
-};
-var isReactNative = (formData) => formData && typeof formData.getParts !== "undefined";
-var isBlob = kindOfTest("Blob");
-var isFileList = kindOfTest("FileList");
-var isSet2 = kindOfTest("Set");
-var isStream = (val) => isObject4(val) && isFunction3(val.pipe);
-function getGlobal() {
-  if (typeof globalThis !== "undefined")
-    return globalThis;
-  if (typeof self !== "undefined")
-    return self;
-  if (typeof window !== "undefined")
-    return window;
-  if (typeof global !== "undefined")
-    return global;
-  return {};
-}
-var G = getGlobal();
-var FormDataCtor = typeof G.FormData !== "undefined" ? G.FormData : undefined;
-var isFormData = (thing) => {
-  if (!thing)
-    return false;
-  if (FormDataCtor && thing instanceof FormDataCtor)
-    return true;
-  const proto = getPrototypeOf(thing);
-  if (!proto || proto === Object.prototype)
-    return false;
-  if (!isFunction3(thing.append))
-    return false;
-  const kind = kindOf(thing);
-  return kind === "formdata" || kind === "object" && isFunction3(thing.toString) && thing.toString() === "[object FormData]";
-};
-var isURLSearchParams = kindOfTest("URLSearchParams");
-var [isReadableStream, isRequest, isResponse, isHeaders] = [
-  "ReadableStream",
-  "Request",
-  "Response",
-  "Headers"
-].map(kindOfTest);
-var trim = (str) => {
-  return str.trim ? str.trim() : str.replace(/^[\s\uFEFF\xA0]+|[\s\uFEFF\xA0]+$/g, "");
-};
-function forEach(obj, fn, { allOwnKeys = false } = {}) {
-  if (obj === null || typeof obj === "undefined") {
-    return;
-  }
-  let i;
-  let l;
-  if (typeof obj !== "object") {
-    obj = [obj];
-  }
-  if (isArray3(obj)) {
-    for (i = 0, l = obj.length;i < l; i++) {
-      fn.call(null, obj[i], i, obj);
-    }
-  } else {
-    if (isBuffer3(obj)) {
-      return;
-    }
-    const keys = allOwnKeys ? Object.getOwnPropertyNames(obj) : Object.keys(obj);
-    const len = keys.length;
-    let key;
-    for (i = 0;i < len; i++) {
-      key = keys[i];
-      fn.call(null, obj[key], key, obj);
-    }
-  }
-}
-function findKey(obj, key) {
-  if (isBuffer3(obj)) {
-    return null;
-  }
-  key = key.toLowerCase();
-  const keys = Object.keys(obj);
-  let i = keys.length;
-  let _key;
-  while (i-- > 0) {
-    _key = keys[i];
-    if (key === _key.toLowerCase()) {
-      return _key;
-    }
-  }
-  return null;
-}
-var _global = (() => {
-  if (typeof globalThis !== "undefined")
-    return globalThis;
-  return typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : global;
-})();
-var isContextDefined = (context) => !isUndefined2(context) && context !== _global;
-function merge2(...objs) {
-  const { caseless, skipUndefined } = isContextDefined(this) && this || {};
-  const result = {};
-  const lowerCaseKeys = caseless ? Object.create(null) : null;
-  const assignValue = (val, key) => {
-    if (key === "__proto__" || key === "constructor" || key === "prototype") {
-      return;
-    }
-    let targetKey = key;
-    if (lowerCaseKeys && typeof key === "string") {
-      const lowerKey = key.toLowerCase();
-      const knownKey = lowerCaseKeys[lowerKey];
-      if (knownKey !== undefined && hasOwnProperty17(result, knownKey)) {
-        targetKey = knownKey;
-      } else {
-        lowerCaseKeys[lowerKey] = key;
-      }
-    }
-    const existing = hasOwnProperty17(result, targetKey) ? result[targetKey] : undefined;
-    if (isPlainObject3(existing) && isPlainObject3(val)) {
-      result[targetKey] = merge2(existing, val);
-    } else if (isPlainObject3(val)) {
-      result[targetKey] = merge2({}, val);
-    } else if (isArray3(val)) {
-      result[targetKey] = val.slice();
-    } else if (!skipUndefined || !isUndefined2(val)) {
-      result[targetKey] = val;
-    }
-  };
-  for (let i = 0, l = objs.length;i < l; i++) {
-    const source = objs[i];
-    if (!source || isBuffer3(source)) {
-      continue;
-    }
-    forEach(source, assignValue);
-    if (typeof source !== "object" || isArray3(source) || !Object.getOwnPropertySymbols) {
-      continue;
-    }
-    const symbols = Object.getOwnPropertySymbols(source);
-    for (let j = 0;j < symbols.length; j++) {
-      const symbol = symbols[j];
-      if (propertyIsEnumerable3.call(source, symbol)) {
-        assignValue(source[symbol], symbol);
-      }
-    }
-  }
-  return result;
-}
-var extend2 = (a, b, thisArg, { allOwnKeys } = {}) => {
-  forEach(b, (val, key) => {
-    if (thisArg && isFunction3(val)) {
-      Object.defineProperty(a, key, {
-        __proto__: null,
-        value: bind(val, thisArg),
-        writable: true,
-        enumerable: true,
-        configurable: true
-      });
-    } else {
-      Object.defineProperty(a, key, {
-        __proto__: null,
-        value: val,
-        writable: true,
-        enumerable: true,
-        configurable: true
-      });
-    }
-  }, { allOwnKeys });
-  return a;
-};
-var stripBOM = (content) => {
-  if (content.charCodeAt(0) === 65279) {
-    content = content.slice(1);
-  }
-  return content;
-};
-var inherits2 = (constructor, superConstructor, props, descriptors) => {
-  constructor.prototype = Object.create(superConstructor.prototype, descriptors);
-  Object.defineProperty(constructor.prototype, "constructor", {
-    __proto__: null,
-    value: constructor,
-    writable: true,
-    enumerable: false,
-    configurable: true
-  });
-  Object.defineProperty(constructor, "super", {
-    __proto__: null,
-    value: superConstructor.prototype
-  });
-  props && Object.assign(constructor.prototype, props);
-};
-var toFlatObject = (sourceObj, destObj, filter, propFilter) => {
-  let props;
-  let i;
-  let prop;
-  const merged = {};
-  destObj = destObj || {};
-  if (sourceObj == null)
-    return destObj;
-  do {
-    props = Object.getOwnPropertyNames(sourceObj);
-    i = props.length;
-    while (i-- > 0) {
-      prop = props[i];
-      if ((!propFilter || propFilter(prop, sourceObj, destObj)) && !merged[prop]) {
-        destObj[prop] = sourceObj[prop];
-        merged[prop] = true;
-      }
-    }
-    sourceObj = filter !== false && getPrototypeOf(sourceObj);
-  } while (sourceObj && (!filter || filter(sourceObj, destObj)) && sourceObj !== Object.prototype);
-  return destObj;
-};
-var endsWith = (str, searchString, position) => {
-  str = String(str);
-  if (position === undefined || position > str.length) {
-    position = str.length;
-  }
-  position -= searchString.length;
-  const lastIndex = str.indexOf(searchString, position);
-  return lastIndex !== -1 && lastIndex === position;
-};
-var toArray = (thing) => {
-  if (!thing)
-    return null;
-  if (isArray3(thing))
-    return thing;
-  let i = thing.length;
-  if (!Number.isSafeInteger(i) || i < 0 || i > 4294967295)
-    return null;
-  const indexes = new Set;
-  const seen = new Set;
-  let source = thing;
-  while (source != null && indexes.size < i) {
-    if (seen.has(source))
-      return null;
-    seen.add(source);
-    const prototype = getPrototypeOf(source);
-    if (isPrototypeBoundary(source, prototype, source === thing))
-      break;
-    Object.getOwnPropertyNames(source).forEach((key) => {
-      const index = +key;
-      if (Number.isInteger(index) && index >= 0 && index < i && String(index) === key && hasOwnProperty17(source, key)) {
-        indexes.add(index);
-      }
-    });
-    source = prototype;
-  }
-  if (indexes.size !== i)
-    return null;
-  const arr = new Array(i);
-  while (i-- > 0) {
-    arr[i] = thing[i];
-  }
-  return arr;
-};
-var isTypedArray2 = ((TypedArray) => {
-  return (thing) => {
-    return TypedArray && thing instanceof TypedArray;
-  };
-})(typeof Uint8Array !== "undefined" && getPrototypeOf(Uint8Array));
-var forEachEntry = (obj, fn) => {
-  const generator = obj && obj[iterator];
-  const _iterator = generator.call(obj);
-  let result;
-  while ((result = _iterator.next()) && !result.done) {
-    const pair = result.value;
-    fn.call(obj, pair[0], pair[1]);
-  }
-};
-var matchAll = (regExp, str) => {
-  let matches;
-  const arr = [];
-  while ((matches = regExp.exec(str)) !== null) {
-    arr.push(matches);
-  }
-  return arr;
-};
-var isHTMLForm = kindOfTest("HTMLFormElement");
-var toCamelCase = (str) => {
-  return str.toLowerCase().replace(/[-_\s]([a-z\d])(\w*)/g, function replacer(m, p1, p2) {
-    return p1.toUpperCase() + p2;
-  });
-};
-var { propertyIsEnumerable: propertyIsEnumerable3 } = Object.prototype;
-var isRegExp2 = kindOfTest("RegExp");
-var reduceDescriptors = (obj, reducer) => {
-  const descriptors = Object.getOwnPropertyDescriptors(obj);
-  const reducedDescriptors = {};
-  forEach(descriptors, (descriptor, name) => {
-    let ret;
-    if ((ret = reducer(descriptor, name, obj)) !== false) {
-      reducedDescriptors[name] = ret || descriptor;
-    }
-  });
-  Object.defineProperties(obj, reducedDescriptors);
-};
-var freezeMethods = (obj) => {
-  reduceDescriptors(obj, (descriptor, name) => {
-    if (isFunction3(obj) && ["arguments", "caller", "callee"].includes(name)) {
-      return false;
-    }
-    const value = obj[name];
-    if (!isFunction3(value))
-      return;
-    descriptor.enumerable = false;
-    if ("writable" in descriptor) {
-      descriptor.writable = false;
-      return;
-    }
-    if (!descriptor.set) {
-      descriptor.set = () => {
-        throw Error("Can not rewrite read-only method '" + name + "'");
-      };
-    }
-  });
-};
-var toObjectSet = (arrayOrString, delimiter) => {
-  const obj = {};
-  const define2 = (arr) => {
-    arr.forEach((value) => {
-      obj[value] = true;
-    });
-  };
-  isArray3(arrayOrString) ? define2(arrayOrString) : define2(String(arrayOrString).split(delimiter));
-  return obj;
-};
-var noop2 = () => {};
-var toFiniteNumber = (value, defaultValue) => {
-  return value != null && Number.isFinite(value = +value) ? value : defaultValue;
-};
-function isSpecCompliantForm(thing) {
-  return !!(thing && isFunction3(thing.append) && thing[toStringTag] === "FormData" && thing[iterator]);
-}
-var toJSONObject = (obj) => {
-  const visited = new WeakSet;
-  const visit = (source) => {
-    if (isObject4(source)) {
-      if (visited.has(source)) {
-        return;
-      }
-      if (isBuffer3(source)) {
-        return source;
-      }
-      if (!("toJSON" in source)) {
-        visited.add(source);
-        let target;
-        if (isSet2(source)) {
-          target = [];
-          for (const value of source) {
-            const reducedValue = visit(value);
-            !isUndefined2(reducedValue) && target.push(reducedValue);
-          }
-        } else {
-          target = isArray3(source) ? [] : {};
-          forEach(source, (value, key) => {
-            const reducedValue = visit(value);
-            !isUndefined2(reducedValue) && (target[key] = reducedValue);
-          });
-        }
-        visited.delete(source);
-        return target;
-      }
-    }
-    return source;
-  };
-  return visit(obj);
-};
-var isAsyncFn = kindOfTest("AsyncFunction");
-var isThenable = (thing) => thing && (isObject4(thing) || isFunction3(thing)) && isFunction3(thing.then) && isFunction3(thing.catch);
-var _setImmediate = ((setImmediateSupported, postMessageSupported) => {
-  if (setImmediateSupported) {
-    return setImmediate;
-  }
-  return postMessageSupported ? ((token, callbacks) => {
-    _global.addEventListener("message", ({ source, data }) => {
-      if (source === _global && data === token) {
-        callbacks.length && callbacks.shift()();
-      }
-    }, false);
-    return (cb) => {
-      callbacks.push(cb);
-      _global.postMessage(token, "*");
-    };
-  })(`axios@${Math.random()}`, []) : (cb) => setTimeout(cb);
-})(typeof setImmediate === "function", isFunction3(_global.postMessage));
-var asap = typeof queueMicrotask !== "undefined" ? queueMicrotask.bind(_global) : typeof process !== "undefined" && process.nextTick || _setImmediate;
-var isIterable = (thing) => thing != null && isFunction3(thing[iterator]);
-var isSafeIterable = (thing) => thing != null && hasOwnInPrototypeChain(thing, iterator) && isIterable(thing);
-var utils_default = {
-  isArray: isArray3,
-  isArrayBuffer,
-  isBuffer: isBuffer3,
-  isFormData,
-  isArrayBufferView,
-  isString: isString2,
-  isNumber: isNumber2,
-  isBoolean: isBoolean2,
-  isObject: isObject4,
-  isPlainObject: isPlainObject3,
-  isEmptyObject,
-  isReadableStream,
-  isRequest,
-  isResponse,
-  isHeaders,
-  isUndefined: isUndefined2,
-  isDate: isDate2,
-  isFile,
-  isReactNativeBlob,
-  isReactNative,
-  isBlob,
-  isRegExp: isRegExp2,
-  isFunction: isFunction3,
-  isStream,
-  isURLSearchParams,
-  isTypedArray: isTypedArray2,
-  isFileList,
-  forEach,
-  merge: merge2,
-  extend: extend2,
-  trim,
-  stripBOM,
-  inherits: inherits2,
-  toFlatObject,
-  kindOf,
-  kindOfTest,
-  endsWith,
-  toArray,
-  forEachEntry,
-  matchAll,
-  isHTMLForm,
-  hasOwnProperty: hasOwnProperty17,
-  hasOwnProp: hasOwnProperty17,
-  hasOwnInPrototypeChain,
-  getSafeProp,
-  toSafeFlatObject,
-  reduceDescriptors,
-  freezeMethods,
-  toObjectSet,
-  toCamelCase,
-  noop: noop2,
-  toFiniteNumber,
-  findKey,
-  global: _global,
-  isContextDefined,
-  isSpecCompliantForm,
-  toJSONObject,
-  isAsyncFn,
-  isThenable,
-  setImmediate: _setImmediate,
-  asap,
-  isIterable,
-  isSafeIterable
-};
-
-// node_modules/axios/lib/helpers/parseHeaders.js
-var ignoreDuplicateOf = utils_default.toObjectSet([
-  "age",
-  "authorization",
-  "content-length",
-  "content-type",
-  "etag",
-  "expires",
-  "from",
-  "host",
-  "if-modified-since",
-  "if-unmodified-since",
-  "last-modified",
-  "location",
-  "max-forwards",
-  "proxy-authorization",
-  "referer",
-  "retry-after",
-  "user-agent"
-]);
-var parseHeaders_default = (rawHeaders) => {
-  const parsed = Object.create(null);
-  let key;
-  let val;
-  let i;
-  rawHeaders && rawHeaders.split(`
-`).forEach(function parser(line) {
-    i = line.indexOf(":");
-    key = line.substring(0, i).trim().toLowerCase();
-    val = line.substring(i + 1).trim();
-    const hasKey = utils_default.hasOwnProp(parsed, key);
-    if (!key || hasKey && utils_default.hasOwnProp(ignoreDuplicateOf, key)) {
-      return;
-    }
-    if (key === "set-cookie") {
-      if (hasKey) {
-        parsed[key].push(val);
-      } else {
-        parsed[key] = [val];
-      }
-    } else {
-      parsed[key] = hasKey ? parsed[key] + ", " + val : val;
-    }
-  });
-  return parsed;
-};
-
-// node_modules/axios/lib/helpers/sanitizeHeaderValue.js
-function trimSPorHTAB(str) {
-  let start = 0;
-  let end = str.length;
-  while (start < end) {
-    const code = str.charCodeAt(start);
-    if (code !== 9 && code !== 32) {
-      break;
-    }
-    start += 1;
-  }
-  while (end > start) {
-    const code = str.charCodeAt(end - 1);
-    if (code !== 9 && code !== 32) {
-      break;
-    }
-    end -= 1;
-  }
-  return start === 0 && end === str.length ? str : str.slice(start, end);
-}
-var INVALID_UNICODE_HEADER_VALUE_CHARS = new RegExp("[\\u0000-\\u0008\\u000a-\\u001f\\u007f]+", "g");
-var INVALID_BYTE_STRING_HEADER_VALUE_CHARS = new RegExp("[^\\u0009\\u0020-\\u007e\\u0080-\\u00ff]+", "g");
-function sanitizeValue(value, invalidChars) {
-  if (utils_default.isArray(value)) {
-    return value.map((item) => sanitizeValue(item, invalidChars));
-  }
-  return trimSPorHTAB(String(value).replace(invalidChars, ""));
-}
-var sanitizeHeaderValue = (value) => sanitizeValue(value, INVALID_UNICODE_HEADER_VALUE_CHARS);
-var sanitizeByteStringHeaderValue = (value) => sanitizeValue(value, INVALID_BYTE_STRING_HEADER_VALUE_CHARS);
-function toByteStringHeaderObject(headers) {
-  const byteStringHeaders = Object.create(null);
-  utils_default.forEach(headers.toJSON(), (value, header) => {
-    byteStringHeaders[header] = sanitizeByteStringHeaderValue(value);
-  });
-  return byteStringHeaders;
-}
-
-// node_modules/axios/lib/core/AxiosHeaders.js
-var $internals = Symbol("internals");
-function normalizeHeader(header) {
-  return header && String(header).trim().toLowerCase();
-}
-function normalizeValue(value) {
-  if (value === false || value == null) {
-    return value;
-  }
-  return utils_default.isArray(value) ? value.map(normalizeValue) : sanitizeHeaderValue(String(value));
-}
-function parseTokens(str) {
-  const tokens = Object.create(null);
-  const tokensRE = /([^\s,;=]+)\s*(?:=\s*([^,;]+))?/g;
-  let match;
-  while (match = tokensRE.exec(str)) {
-    tokens[match[1]] = match[2];
-  }
-  return tokens;
-}
-var parameterNameRE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-function trimOWS(value) {
-  let start = 0;
-  let end = value.length;
-  while (start < end) {
-    const code = value.charCodeAt(start);
-    if (code !== 9 && code !== 32) {
-      break;
-    }
-    start += 1;
-  }
-  while (end > start) {
-    const code = value.charCodeAt(end - 1);
-    if (code !== 9 && code !== 32) {
-      break;
-    }
-    end -= 1;
-  }
-  return start === 0 && end === value.length ? value : value.slice(start, end);
-}
-function decodeQuotedString(value) {
-  const last = value.length - 1;
-  if (last < 1 || value.charCodeAt(0) !== 34 || value.charCodeAt(last) !== 34) {
-    return value;
-  }
-  let decoded = "";
-  for (let i = 1;i < last; i++) {
-    const code = value.charCodeAt(i);
-    if (code === 34) {
-      return value;
-    }
-    if (code === 92) {
-      i += 1;
-      if (i >= last) {
-        return value;
-      }
-    }
-    decoded += value[i];
-  }
-  return decoded;
-}
-function parseParameters(value) {
-  const parameters = Object.create(null);
-  const str = String(value);
-  let start = 0;
-  let quoted = false;
-  let escaped = false;
-  function parseParameter(end) {
-    const part = trimOWS(str.slice(start, end));
-    const equals = part.indexOf("=");
-    if (equals < 1) {
-      return;
-    }
-    const name = trimOWS(part.slice(0, equals));
-    if (!parameterNameRE.test(name)) {
-      return;
-    }
-    const normalizedName = name.toLowerCase();
-    if (normalizedName === "__proto__" || normalizedName === "constructor" || normalizedName === "prototype") {
-      return;
-    }
-    const parameterValue = trimOWS(part.slice(equals + 1));
-    parameters[normalizedName] = decodeQuotedString(parameterValue);
-  }
-  for (let i = 0;i < str.length; i++) {
-    const code = str.charCodeAt(i);
-    if (quoted) {
-      if (escaped) {
-        escaped = false;
-      } else if (code === 92) {
-        escaped = true;
-      } else if (code === 34) {
-        quoted = false;
-      }
-    } else if (code === 34) {
-      quoted = true;
-    } else if (code === 44 || code === 59) {
-      parseParameter(i);
-      start = i + 1;
-    }
-  }
-  parseParameter(str.length);
-  return parameters;
-}
-var isValidHeaderName = (str) => /^[-_a-zA-Z0-9^`|~,!#$%&'*+.]+$/.test(str.trim());
-var PROTO_HEADER_SLOT = "__Proto__";
-var headerSlot = (name) => name === "__proto__" ? PROTO_HEADER_SLOT : name;
-function matchHeaderValue(context, value, header, filter, isHeaderNameFilter) {
-  if (utils_default.isFunction(filter)) {
-    return filter.call(context, value, header);
-  }
-  if (isHeaderNameFilter) {
-    value = header;
-  }
-  if (!utils_default.isString(value))
-    return;
-  if (utils_default.isString(filter)) {
-    return value.indexOf(filter) !== -1;
-  }
-  if (utils_default.isRegExp(filter)) {
-    return filter.test(value);
-  }
-}
-function formatHeader(header) {
-  return header.trim().toLowerCase().replace(/([a-z\d])(\w*)/g, (w, char, str) => {
-    return char.toUpperCase() + str;
-  });
-}
-function buildAccessors(obj, header) {
-  const accessorName = utils_default.toCamelCase(" " + header);
-  ["get", "set", "has"].forEach((methodName) => {
-    Object.defineProperty(obj, methodName + accessorName, {
-      __proto__: null,
-      value: function(arg1, arg2, arg3) {
-        return this[methodName].call(this, header, arg1, arg2, arg3);
-      },
-      configurable: true
-    });
-  });
-}
-
-class AxiosHeaders {
-  constructor(headers) {
-    headers && this.set(headers);
-  }
-  set(header, valueOrRewrite, rewrite) {
-    const self2 = this;
-    function setHeader(_value, _header, _rewrite) {
-      const lHeader = normalizeHeader(_header);
-      if (!lHeader) {
-        return;
-      }
-      const key = utils_default.findKey(self2, lHeader);
-      if (!key || self2[key] === undefined || _rewrite === true || _rewrite === undefined && self2[key] !== false) {
-        self2[headerSlot(key || _header)] = normalizeValue(_value);
-      }
-    }
-    const setHeaders = (headers, _rewrite) => utils_default.forEach(headers, (_value, _header) => setHeader(_value, _header, _rewrite));
-    if (utils_default.isPlainObject(header) || header instanceof this.constructor) {
-      setHeaders(header, valueOrRewrite);
-    } else if (utils_default.isString(header) && (header = header.trim()) && !isValidHeaderName(header)) {
-      setHeaders(parseHeaders_default(header), valueOrRewrite);
-    } else if (utils_default.isObject(header) && utils_default.isSafeIterable(header)) {
-      let obj = Object.create(null), dest, key;
-      for (const entry of header) {
-        if (!utils_default.isArray(entry)) {
-          throw new TypeError("Object iterator must return a key-value pair");
-        }
-        key = entry[0];
-        if (utils_default.hasOwnProp(obj, key)) {
-          dest = obj[key];
-          obj[key] = utils_default.isArray(dest) ? [...dest, entry[1]] : [dest, entry[1]];
-        } else {
-          obj[key] = entry[1];
-        }
-      }
-      setHeaders(obj, valueOrRewrite);
-    } else {
-      header != null && setHeader(valueOrRewrite, header, rewrite);
-    }
-    return this;
-  }
-  get(header, parser) {
-    header = normalizeHeader(header);
-    if (header) {
-      const key = utils_default.findKey(this, header);
-      if (key) {
-        const value = this[key];
-        if (!parser) {
-          return value;
-        }
-        if (parser === true) {
-          return parseTokens(value);
-        }
-        if (utils_default.isFunction(parser)) {
-          return parser.call(this, value, key);
-        }
-        if (utils_default.isRegExp(parser)) {
-          return parser.exec(value);
-        }
-        throw new TypeError("parser must be boolean|regexp|function");
-      }
-    }
-  }
-  has(header, matcher) {
-    header = normalizeHeader(header);
-    if (header) {
-      const key = utils_default.findKey(this, header);
-      return !!(key && this[key] !== undefined && (!matcher || matchHeaderValue(this, this[key], key, matcher)));
-    }
-    return false;
-  }
-  delete(header, matcher) {
-    const self2 = this;
-    let deleted = false;
-    function deleteHeader(_header) {
-      _header = normalizeHeader(_header);
-      if (_header) {
-        const key = utils_default.findKey(self2, _header);
-        if (key && (!matcher || matchHeaderValue(self2, self2[key], key, matcher))) {
-          delete self2[key];
-          deleted = true;
-        }
-      }
-    }
-    if (utils_default.isArray(header)) {
-      header.forEach(deleteHeader);
-    } else {
-      deleteHeader(header);
-    }
-    return deleted;
-  }
-  clear(matcher) {
-    const keys = Object.keys(this);
-    let i = keys.length;
-    let deleted = false;
-    while (i--) {
-      const key = keys[i];
-      if (!matcher || matchHeaderValue(this, this[key], key, matcher, true)) {
-        delete this[key];
-        deleted = true;
-      }
-    }
-    return deleted;
-  }
-  normalize(format) {
-    const self2 = this;
-    const headers = Object.create(null);
-    utils_default.forEach(this, (value, header) => {
-      const key = utils_default.findKey(headers, header);
-      if (key) {
-        self2[key] = normalizeValue(value);
-        delete self2[header];
-        return;
-      }
-      const normalized = headerSlot(format ? formatHeader(header) : String(header).trim());
-      if (normalized !== header) {
-        delete self2[header];
-      }
-      self2[normalized] = normalizeValue(value);
-      headers[normalized] = true;
-    });
-    return this;
-  }
-  concat(...targets) {
-    return this.constructor.concat(this, ...targets);
-  }
-  toJSON(asStrings) {
-    const obj = Object.create(null);
-    utils_default.forEach(this, (value, header) => {
-      value != null && value !== false && (obj[header] = asStrings && utils_default.isArray(value) ? value.join(", ") : value);
-    });
-    return obj;
-  }
-  [Symbol.iterator]() {
-    return Object.entries(this.toJSON())[Symbol.iterator]();
-  }
-  toString() {
-    return Object.entries(this.toJSON()).map(([header, value]) => header + ": " + value).join(`
-`);
-  }
-  getSetCookie() {
-    const value = this.get("set-cookie");
-    return utils_default.isArray(value) ? value : value == null || value === false ? [] : [value];
-  }
-  get [Symbol.toStringTag]() {
-    return "AxiosHeaders";
-  }
-  static from(thing) {
-    return thing instanceof this ? thing : new this(thing);
-  }
-  static parseParameters(value) {
-    return parseParameters(value);
-  }
-  static concat(first, ...targets) {
-    const computed = new this(first);
-    targets.forEach((target) => computed.set(target));
-    return computed;
-  }
-  static accessor(header) {
-    const internals = this[$internals] = this[$internals] = {
-      accessors: {}
-    };
-    const accessors = internals.accessors;
-    const prototype = this.prototype;
-    function defineAccessor(_header) {
-      const lHeader = normalizeHeader(_header);
-      if (!accessors[lHeader]) {
-        buildAccessors(prototype, _header);
-        accessors[lHeader] = true;
-      }
-    }
-    utils_default.isArray(header) ? header.forEach(defineAccessor) : defineAccessor(header);
-    return this;
-  }
-}
-AxiosHeaders.accessor([
-  "Content-Type",
-  "Content-Length",
-  "Accept",
-  "Accept-Encoding",
-  "User-Agent",
-  "Authorization"
-]);
-utils_default.reduceDescriptors(AxiosHeaders.prototype, ({ value }, key) => {
-  let mapped = key[0].toUpperCase() + key.slice(1);
-  return {
-    get: () => value,
-    set(headerValue) {
-      this[mapped] = headerValue;
-    }
-  };
-});
-utils_default.freezeMethods(AxiosHeaders);
-var AxiosHeaders_default = AxiosHeaders;
-
-// node_modules/axios/lib/core/AxiosError.js
-var REDACTED = "[REDACTED ****]";
-function hasOwnOrPrototypeToJSON(source) {
-  if (utils_default.hasOwnProp(source, "toJSON")) {
-    return true;
-  }
-  let prototype = Object.getPrototypeOf(source);
-  while (prototype && prototype !== Object.prototype) {
-    if (utils_default.hasOwnProp(prototype, "toJSON")) {
-      return true;
-    }
-    prototype = Object.getPrototypeOf(prototype);
-  }
-  return false;
-}
-function redactConfig(config, redactKeys) {
-  const lowerKeys = new Set(redactKeys.map((k) => String(k).toLowerCase()));
-  const seen = [];
-  const visit = (source) => {
-    if (source === null || typeof source !== "object")
-      return source;
-    if (utils_default.isBuffer(source))
-      return source;
-    if (seen.indexOf(source) !== -1)
-      return;
-    if (source instanceof AxiosHeaders_default) {
-      source = source.toJSON();
-    }
-    seen.push(source);
-    let result;
-    if (utils_default.isArray(source)) {
-      result = [];
-      source.forEach((v, i) => {
-        const reducedValue = visit(v);
-        if (!utils_default.isUndefined(reducedValue)) {
-          result[i] = reducedValue;
-        }
-      });
-    } else {
-      if (!utils_default.isPlainObject(source) && hasOwnOrPrototypeToJSON(source)) {
-        seen.pop();
-        return source;
-      }
-      result = Object.create(null);
-      for (const [key, value] of Object.entries(source)) {
-        const reducedValue = lowerKeys.has(key.toLowerCase()) ? REDACTED : visit(value);
-        if (!utils_default.isUndefined(reducedValue)) {
-          result[key] = reducedValue;
-        }
-      }
-    }
-    seen.pop();
-    return result;
-  };
-  return visit(config);
-}
-function stringifySafely(value) {
-  try {
-    return String(value);
-  } catch (err) {
-    return "";
-  }
-}
-function aggregateErrorMessage(error) {
-  const message = error.errors.map((entry) => {
-    try {
-      return entry && entry.message ? stringifySafely(entry.message) : stringifySafely(entry);
-    } catch (err) {
-      return "";
-    }
-  }).filter(Boolean).join("; ");
-  return message || error.name || "AggregateError";
-}
-var CAUSED_BY_SEPARATOR = `
-Caused by: `;
-var $causeStack = Symbol("causeStack");
-function getCauseStackIndex(error, stack) {
-  const causeStack = utils_default.hasOwnProp(error, $causeStack) && error[$causeStack];
-  return causeStack && stack.endsWith(causeStack) ? stack.length - causeStack.length : -1;
-}
-function appendCauseStack(target, source) {
-  try {
-    const sourceStack = source && source.stack;
-    if (typeof sourceStack !== "string" || !sourceStack) {
-      return;
-    }
-    const targetStack = target.stack;
-    if (typeof targetStack !== "string" || !targetStack) {
-      return;
-    }
-    const causeStack = CAUSED_BY_SEPARATOR + sourceStack;
-    target.stack = targetStack + causeStack;
-    Object.defineProperty(target, $causeStack, { __proto__: null, value: causeStack });
-  } catch (e) {}
-}
-
-class AxiosError extends Error {
-  static from(error, code, config, request, response, customProps) {
-    let message = error.message;
-    if (!message && utils_default.isArray(error.errors) && error.errors.length) {
-      message = aggregateErrorMessage(error);
-    }
-    const axiosError = new AxiosError(message, code || error.code, config, request, response);
-    Object.defineProperty(axiosError, "cause", {
-      __proto__: null,
-      value: error,
-      writable: true,
-      enumerable: false,
-      configurable: true
-    });
-    axiosError.name = error.name;
-    appendCauseStack(axiosError, error);
-    if (error.status != null && axiosError.status == null) {
-      axiosError.status = error.status;
-    }
-    customProps && Object.assign(axiosError, customProps);
-    return axiosError;
-  }
-  constructor(message, code, config, request, response) {
-    super(message);
-    Object.defineProperty(this, "message", {
-      __proto__: null,
-      value: message,
-      enumerable: true,
-      writable: true,
-      configurable: true
-    });
-    this.name = "AxiosError";
-    this.isAxiosError = true;
-    code && (this.code = code);
-    config && (this.config = config);
-    request && (this.request = request);
-    if (response) {
-      this.response = response;
-      this.status = response.status;
-    }
-  }
-  toJSON() {
-    const config = this.config;
-    const redactKeys = config && utils_default.hasOwnProp(config, "redact") ? config.redact : undefined;
-    const serializedConfig = utils_default.isArray(redactKeys) && redactKeys.length > 0 ? redactConfig(config, redactKeys) : utils_default.toJSONObject(config);
-    return {
-      message: this.message,
-      name: this.name,
-      description: this.description,
-      number: this.number,
-      fileName: this.fileName,
-      lineNumber: this.lineNumber,
-      columnNumber: this.columnNumber,
-      stack: this.stack,
-      config: serializedConfig,
-      code: this.code,
-      status: this.status
-    };
-  }
-}
-AxiosError.ERR_BAD_OPTION_VALUE = "ERR_BAD_OPTION_VALUE";
-AxiosError.ERR_BAD_OPTION = "ERR_BAD_OPTION";
-AxiosError.ECONNABORTED = "ECONNABORTED";
-AxiosError.ETIMEDOUT = "ETIMEDOUT";
-AxiosError.ECONNREFUSED = "ECONNREFUSED";
-AxiosError.ERR_NETWORK = "ERR_NETWORK";
-AxiosError.ERR_FR_TOO_MANY_REDIRECTS = "ERR_FR_TOO_MANY_REDIRECTS";
-AxiosError.ERR_DEPRECATED = "ERR_DEPRECATED";
-AxiosError.ERR_BAD_RESPONSE = "ERR_BAD_RESPONSE";
-AxiosError.ERR_BAD_REQUEST = "ERR_BAD_REQUEST";
-AxiosError.ERR_CANCELED = "ERR_CANCELED";
-AxiosError.ERR_NOT_SUPPORT = "ERR_NOT_SUPPORT";
-AxiosError.ERR_INVALID_URL = "ERR_INVALID_URL";
-AxiosError.ERR_FORM_DATA_DEPTH_EXCEEDED = "ERR_FORM_DATA_DEPTH_EXCEEDED";
-var AxiosError_default = AxiosError;
-
-// node_modules/axios/lib/helpers/null.js
-var null_default = null;
-
-// node_modules/axios/lib/helpers/toFormData.js
-var DEFAULT_FORM_DATA_MAX_DEPTH = 100;
-function isVisitable(thing) {
-  return utils_default.isPlainObject(thing) || utils_default.isArray(thing);
-}
-function removeBrackets(key) {
-  return utils_default.endsWith(key, "[]") ? key.slice(0, -2) : key;
-}
-function renderKey(path, key, dots) {
-  if (!path)
-    return key;
-  return path.concat(key).map(function each(token, i) {
-    token = removeBrackets(token);
-    return !dots && i ? "[" + token + "]" : token;
-  }).join(dots ? "." : "");
-}
-function isFlatArray(arr) {
-  return utils_default.isArray(arr) && !arr.some(isVisitable);
-}
-var predicates = utils_default.toFlatObject(utils_default, {}, null, function filter(prop) {
-  return /^is[A-Z]/.test(prop);
-});
-function toFormData(obj, formData, options) {
-  if (!utils_default.isObject(obj)) {
-    throw new TypeError("target must be an object");
-  }
-  formData = formData || new (null_default || FormData);
-  const option = (name, fallback) => {
-    const value = utils_default.getSafeProp(options, name);
-    return utils_default.isUndefined(value) ? fallback : value;
-  };
-  const metaTokens = option("metaTokens", true);
-  const visitor = option("visitor") || defaultVisitor;
-  const dots = option("dots", false);
-  const indexes = option("indexes", false);
-  const _Blob = option("Blob") || typeof Blob !== "undefined" && Blob;
-  const maxDepth = option("maxDepth", DEFAULT_FORM_DATA_MAX_DEPTH);
-  const useBlob = _Blob && utils_default.isSpecCompliantForm(formData);
-  const stack = [];
-  if (!utils_default.isFunction(visitor)) {
-    throw new TypeError("visitor must be a function");
-  }
-  function convertValue(value) {
-    if (value === null)
-      return "";
-    if (utils_default.isDate(value)) {
-      return value.toISOString();
-    }
-    if (utils_default.isBoolean(value)) {
-      return value.toString();
-    }
-    if (!useBlob && utils_default.isBlob(value)) {
-      throw new AxiosError_default("Blob is not supported. Use a Buffer instead.");
-    }
-    if (utils_default.isArrayBuffer(value) || utils_default.isTypedArray(value)) {
-      if (useBlob && typeof _Blob === "function") {
-        return new _Blob([value]);
-      }
-      if (null_default && null_default.isBufferAvailable()) {
-        return null_default.from(value);
-      }
-      throw new AxiosError_default("Blob is not supported. Use a Buffer instead.", AxiosError_default.ERR_NOT_SUPPORT);
-    }
-    return value;
-  }
-  function throwIfMaxDepthExceeded(depth) {
-    if (depth > maxDepth) {
-      throw new AxiosError_default("Object is too deeply nested (" + depth + " levels). Max depth: " + maxDepth, AxiosError_default.ERR_FORM_DATA_DEPTH_EXCEEDED);
-    }
-  }
-  function stringifyWithDepthLimit(value, depth) {
-    if (maxDepth === Infinity) {
-      return JSON.stringify(value);
-    }
-    const ancestors = [];
-    return JSON.stringify(value, function limitDepth(_key, currentValue) {
-      if (!utils_default.isObject(currentValue)) {
-        return currentValue;
-      }
-      while (ancestors.length && ancestors[ancestors.length - 1] !== this) {
-        ancestors.pop();
-      }
-      ancestors.push(currentValue);
-      throwIfMaxDepthExceeded(depth + ancestors.length - 1);
-      return currentValue;
-    });
-  }
-  function defaultVisitor(value, key, path) {
-    let arr = value;
-    if (utils_default.isReactNative(formData) && utils_default.isReactNativeBlob(value)) {
-      formData.append(renderKey(path, key, dots), convertValue(value));
-      return false;
-    }
-    if (value && !path && typeof value === "object") {
-      if (utils_default.endsWith(key, "{}")) {
-        key = metaTokens ? key : key.slice(0, -2);
-        value = stringifyWithDepthLimit(value, 1);
-      } else if (utils_default.isArray(value) && isFlatArray(value) || (utils_default.isFileList(value) || utils_default.endsWith(key, "[]")) && (arr = utils_default.toArray(value))) {
-        key = removeBrackets(key);
-        arr.forEach(function each(el, index) {
-          !(utils_default.isUndefined(el) || el === null) && formData.append(indexes === true ? renderKey([key], index, dots) : indexes === null ? key : key + "[]", convertValue(el));
-        });
-        return false;
-      }
-    }
-    if (isVisitable(value)) {
-      return true;
-    }
-    formData.append(renderKey(path, key, dots), convertValue(value));
-    return false;
-  }
-  const exposedHelpers = Object.assign(predicates, {
-    defaultVisitor,
-    convertValue,
-    isVisitable
-  });
-  function build(value, path, depth = 0) {
-    if (utils_default.isUndefined(value))
-      return;
-    throwIfMaxDepthExceeded(depth);
-    if (stack.indexOf(value) !== -1) {
-      throw new Error("Circular reference detected in " + path.join("."));
-    }
-    stack.push(value);
-    utils_default.forEach(value, function each(el, key) {
-      const result = !(utils_default.isUndefined(el) || el === null) && visitor.call(formData, el, utils_default.isString(key) ? key.trim() : key, path, exposedHelpers);
-      if (result === true) {
-        build(el, path ? path.concat(key) : [key], depth + 1);
-      }
-    });
-    stack.pop();
-  }
-  if (!utils_default.isObject(obj)) {
-    throw new TypeError("data must be an object");
-  }
-  build(obj);
-  return formData;
-}
-var toFormData_default = toFormData;
-
-// node_modules/axios/lib/helpers/AxiosURLSearchParams.js
-function encode3(str) {
-  const charMap = {
-    "!": "%21",
-    "'": "%27",
-    "(": "%28",
-    ")": "%29",
-    "~": "%7E",
-    "%20": "+"
-  };
-  return encodeURIComponent(str).replace(/[!'()~]|%20/g, function replacer(match) {
-    return charMap[match];
-  });
-}
-function AxiosURLSearchParams(params, options) {
-  this._pairs = [];
-  params && toFormData_default(params, this, options);
-}
-var prototype = AxiosURLSearchParams.prototype;
-prototype.append = function append(name, value) {
-  this._pairs.push([name, value]);
-};
-prototype.toString = function toString(encoder) {
-  const _encode = encoder ? (value) => encoder.call(this, value, encode3) : encode3;
-  return this._pairs.map(function each(pair) {
-    return _encode(pair[0]) + "=" + _encode(pair[1]);
-  }, "").join("&");
-};
-var AxiosURLSearchParams_default = AxiosURLSearchParams;
-
-// node_modules/axios/lib/helpers/buildURL.js
-function encode4(val) {
-  return encodeURIComponent(val).replace(/%3A/gi, ":").replace(/%24/g, "$").replace(/%2C/gi, ",").replace(/%20/g, "+");
-}
-function buildURL(url, params, options) {
-  if (!params) {
-    return url;
-  }
-  url = url || "";
-  const _options = utils_default.isFunction(options) ? {
-    serialize: options
-  } : options;
-  const _encode = utils_default.getSafeProp(_options, "encode") || encode4;
-  const serializeFn = utils_default.getSafeProp(_options, "serialize");
-  let serializedParams;
-  if (serializeFn) {
-    serializedParams = serializeFn(params, _options);
-  } else {
-    serializedParams = utils_default.isURLSearchParams(params) ? params.toString() : new AxiosURLSearchParams_default(params, _options).toString(_encode);
-  }
-  if (serializedParams) {
-    const hashmarkIndex = url.indexOf("#");
-    if (hashmarkIndex !== -1) {
-      url = url.slice(0, hashmarkIndex);
-    }
-    url += (url.indexOf("?") === -1 ? "?" : "&") + serializedParams;
-  }
-  return url;
-}
-
-// node_modules/axios/lib/core/InterceptorManager.js
-var $internals2 = Symbol("internals");
-function countHandlers(handlers) {
-  return handlers ? handlers.length : 0;
-}
-function trimHandlers(handlers) {
-  if (!handlers) {
-    return;
-  }
-  while (handlers.length && handlers[handlers.length - 1] === null) {
-    handlers.pop();
-  }
-}
-function normalizeHandlerId(id) {
-  if (typeof id === "string" && id !== "" && String(Number(id)) === id) {
-    return Number(id);
-  }
-  return id;
-}
-function syncHandlerEntries(manager, internals) {
-  const handlers = manager.handlers;
-  const length = countHandlers(handlers);
-  if (handlers !== internals.handlersRef) {
-    internals.handlersRef = handlers;
-    internals.handlerEntries.clear();
-  } else if (length !== internals.handlersLength) {
-    if (!length) {
-      internals.handlerEntries.clear();
-    } else {
-      internals.handlerEntries.forEach(function removeStaleEntry(entry, id) {
-        if (handlers[entry.index] !== entry.handler) {
-          internals.handlerEntries.delete(id);
-        }
-      });
-    }
-  }
-  internals.handlersLength = length;
-}
-
-class InterceptorManager {
-  constructor() {
-    this.handlers = [];
-    this[$internals2] = {
-      handlersRef: this.handlers,
-      handlersLength: this.handlers.length,
-      handlerEntries: new Map,
-      iterationDepth: 0,
-      nextId: 0
-    };
-  }
-  use(fulfilled, rejected, options) {
-    const handler = {
-      fulfilled,
-      rejected,
-      synchronous: options ? options.synchronous : false,
-      runWhen: options ? options.runWhen : null
-    };
-    const internals = this[$internals2];
-    if (this.handlers == null) {
-      this.handlers = [];
-    }
-    syncHandlerEntries(this, internals);
-    const id = internals.nextId++;
-    this.handlers.push(handler);
-    internals.handlerEntries.set(id, {
-      handler,
-      index: this.handlers.length - 1
-    });
-    internals.handlersLength = this.handlers.length;
-    return id;
-  }
-  eject(id) {
-    const internals = this[$internals2];
-    syncHandlerEntries(this, internals);
-    const handlerId = normalizeHandlerId(id);
-    const entry = internals.handlerEntries.get(handlerId);
-    if (entry) {
-      internals.handlerEntries.delete(handlerId);
-      if (this.handlers[entry.index] !== entry.handler) {
-        return;
-      }
-      this.handlers[entry.index] = null;
-      if (!internals.iterationDepth) {
-        trimHandlers(this.handlers);
-        internals.handlersLength = this.handlers.length;
-      }
-    }
-  }
-  clear() {
-    if (this.handlers) {
-      this.handlers = [];
-      syncHandlerEntries(this, this[$internals2]);
-    }
-  }
-  forEach(fn) {
-    const internals = this[$internals2];
-    syncHandlerEntries(this, internals);
-    internals.iterationDepth++;
-    try {
-      utils_default.forEach(this.handlers, function forEachHandler(h) {
-        if (h !== null) {
-          fn(h);
-        }
-      });
-    } finally {
-      if (!--internals.iterationDepth) {
-        syncHandlerEntries(this, internals);
-        trimHandlers(this.handlers);
-        internals.handlersLength = countHandlers(this.handlers);
-      }
-    }
-  }
-}
-var InterceptorManager_default = InterceptorManager;
-
-// node_modules/axios/lib/defaults/transitional.js
-var transitional_default = {
-  silentJSONParsing: true,
-  forcedJSONParsing: true,
-  clarifyTimeoutError: false,
-  legacyInterceptorReqResOrdering: true,
-  advertiseZstdAcceptEncoding: false,
-  validateStatusUndefinedResolves: true,
-  encodeBasicAuthUsername: false
-};
-
-// node_modules/axios/lib/platform/browser/classes/URLSearchParams.js
-var URLSearchParams_default = typeof URLSearchParams !== "undefined" ? URLSearchParams : AxiosURLSearchParams_default;
-
-// node_modules/axios/lib/platform/browser/classes/FormData.js
-var FormData_default = typeof FormData !== "undefined" ? FormData : null;
-
-// node_modules/axios/lib/platform/browser/classes/Blob.js
-var Blob_default = typeof Blob !== "undefined" ? Blob : null;
-
-// node_modules/axios/lib/platform/browser/index.js
-var browser_default = {
-  isBrowser: true,
-  classes: {
-    URLSearchParams: URLSearchParams_default,
-    FormData: FormData_default,
-    Blob: Blob_default
-  },
-  protocols: ["http", "https", "file", "blob", "url", "data"]
-};
-
-// node_modules/axios/lib/platform/common/utils.js
-var hasBrowserEnv = typeof window !== "undefined" && typeof document !== "undefined";
-var _navigator = typeof navigator === "object" && navigator || undefined;
-var hasStandardBrowserEnv = hasBrowserEnv && (!_navigator || ["ReactNative", "NativeScript", "NS"].indexOf(_navigator.product) < 0);
-var hasStandardBrowserWebWorkerEnv = (() => {
-  return typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope && typeof self.importScripts === "function";
-})();
-var origin = hasBrowserEnv && window.location.href || "http://localhost";
-
-// node_modules/axios/lib/platform/index.js
-var platform_default = {
-  ...exports_utils,
-  ...browser_default
-};
-
-// node_modules/axios/lib/helpers/toURLEncodedForm.js
-function toURLEncodedForm(data, options) {
-  return toFormData_default(data, new platform_default.classes.URLSearchParams, {
-    visitor: function(value, key, path, helpers) {
-      if (platform_default.isNode && utils_default.isBuffer(value)) {
-        this.append(key, value.toString("base64"));
-        return false;
-      }
-      return helpers.defaultVisitor.apply(this, arguments);
-    },
-    ...options
-  });
-}
-
-// node_modules/axios/lib/helpers/formDataToJSON.js
-var MAX_DEPTH = DEFAULT_FORM_DATA_MAX_DEPTH;
-function throwIfDepthExceeded(index) {
-  if (index > MAX_DEPTH) {
-    throw new AxiosError_default("FormData field is too deeply nested (" + index + " levels). Max depth: " + MAX_DEPTH, AxiosError_default.ERR_FORM_DATA_DEPTH_EXCEEDED);
-  }
-}
-function parsePropPath(name) {
-  const path = [];
-  const pattern = /[^.[\]]+|\[([^.[\]]*)]/g;
-  let match;
-  while ((match = pattern.exec(name)) !== null) {
-    throwIfDepthExceeded(path.length);
-    path.push(match[0] === "[]" ? "" : match[1] || match[0]);
-  }
-  return path;
-}
-function arrayToObject(arr) {
-  const obj = {};
-  const keys = Object.keys(arr);
-  let i;
-  const len = keys.length;
-  let key;
-  for (i = 0;i < len; i++) {
-    key = keys[i];
-    obj[key] = arr[key];
-  }
-  return obj;
-}
-function normalizeArray(value) {
-  if (!utils_default.isArray(value))
-    return value;
-  const keys = Object.keys(value);
-  return keys.length !== value.length || keys.some((key, index) => key !== String(index)) ? arrayToObject(value) : value;
-}
-function normalizeArrays(obj) {
-  const pending = [obj];
-  while (pending.length) {
-    const target = pending.pop();
-    Object.keys(target).forEach((key) => {
-      const value = target[key] = normalizeArray(target[key]);
-      if (utils_default.isArray(value) || utils_default.isPlainObject(value)) {
-        pending.push(value);
-      }
-    });
-  }
-  return obj;
-}
-function formDataToJSON(formData) {
-  function buildPath(path, value, target, index) {
-    throwIfDepthExceeded(index);
-    let name = path[index++];
-    if (name === "__proto__")
-      return true;
-    const isNumericKey = Number.isFinite(+name);
-    const isLast = index >= path.length;
-    name = !name && utils_default.isArray(target) ? target.length : name;
-    if (isLast) {
-      if (utils_default.hasOwnProp(target, name)) {
-        target[name] = normalizeArray(target[name]);
-        target[name] = utils_default.isArray(target[name]) ? target[name].concat(value) : [target[name], value];
-      } else {
-        target[name] = value;
-      }
-      return !isNumericKey;
-    }
-    if (!utils_default.hasOwnProp(target, name) || !utils_default.isObject(target[name])) {
-      target[name] = [];
-    }
-    const result = buildPath(path, value, target[name], index);
-    if (result && utils_default.isArray(target[name])) {
-      target[name] = arrayToObject(target[name]);
-    }
-    return !isNumericKey;
-  }
-  if (utils_default.isFormData(formData) && utils_default.isFunction(formData.entries)) {
-    const obj = {};
-    utils_default.forEachEntry(formData, (name, value) => {
-      buildPath(parsePropPath(name), value, obj, 0);
-    });
-    return normalizeArrays(obj);
-  }
-  return null;
-}
-var formDataToJSON_default = formDataToJSON;
-
-// node_modules/axios/lib/core/methodList.js
-var methodList = Object.freeze([
-  "get",
-  "delete",
-  "head",
-  "options",
-  "post",
-  "put",
-  "patch",
-  "purge",
-  "link",
-  "unlink",
-  "query"
-]);
-var methodList_default = methodList;
-
-// node_modules/axios/lib/defaults/index.js
-var own2 = (obj, key) => obj != null && utils_default.hasOwnProp(obj, key) ? obj[key] : undefined;
-function stringifySafely2(rawValue, parser, encoder) {
-  if (utils_default.isString(rawValue)) {
-    try {
-      (parser || JSON.parse)(rawValue);
-      return utils_default.trim(rawValue);
-    } catch (e) {
-      if (e.name !== "SyntaxError") {
-        throw e;
-      }
-    }
-  }
-  return (encoder || JSON.stringify)(rawValue);
-}
-var defaults = {
-  transitional: transitional_default,
-  adapter: ["xhr", "http", "fetch"],
-  transformRequest: [
-    function transformRequest(data, headers) {
-      const contentType = headers.getContentType() || "";
-      const hasJSONContentType = contentType.indexOf("application/json") > -1;
-      const isObjectPayload = utils_default.isObject(data);
-      if (isObjectPayload && utils_default.isHTMLForm(data)) {
-        data = new FormData(data);
-      }
-      const isFormData = utils_default.isFormData(data);
-      if (isFormData) {
-        return hasJSONContentType ? JSON.stringify(formDataToJSON_default(data)) : data;
-      }
-      if (utils_default.isArrayBuffer(data) || utils_default.isBuffer(data) || utils_default.isStream(data) || utils_default.isFile(data) || utils_default.isBlob(data) || utils_default.isReadableStream(data)) {
-        return data;
-      }
-      if (utils_default.isArrayBufferView(data)) {
-        return data.buffer;
-      }
-      if (utils_default.isURLSearchParams(data)) {
-        headers.setContentType("application/x-www-form-urlencoded;charset=utf-8", false);
-        return data.toString();
-      }
-      let isFileList;
-      if (isObjectPayload) {
-        const formSerializer = own2(this, "formSerializer");
-        if (contentType.indexOf("application/x-www-form-urlencoded") > -1) {
-          return toURLEncodedForm(data, formSerializer).toString();
-        }
-        if ((isFileList = utils_default.isFileList(data)) || contentType.indexOf("multipart/form-data") > -1) {
-          const env = own2(this, "env");
-          const _FormData = env && env.FormData;
-          return toFormData_default(isFileList ? { "files[]": data } : data, _FormData && new _FormData, formSerializer);
-        }
-      }
-      if (isObjectPayload || hasJSONContentType) {
-        headers.setContentType("application/json", false);
-        return stringifySafely2(data);
-      }
-      return data;
-    }
-  ],
-  transformResponse: [
-    function transformResponse(data) {
-      const transitional = own2(this, "transitional") || defaults.transitional;
-      const forcedJSONParsing = transitional && transitional.forcedJSONParsing;
-      const responseType = own2(this, "responseType");
-      const JSONRequested = responseType === "json";
-      if (utils_default.isResponse(data) || utils_default.isReadableStream(data)) {
-        return data;
-      }
-      if (data && utils_default.isString(data) && (forcedJSONParsing && !responseType || JSONRequested)) {
-        const silentJSONParsing = transitional && transitional.silentJSONParsing;
-        const strictJSONParsing = !silentJSONParsing && JSONRequested;
-        try {
-          return JSON.parse(data, own2(this, "parseReviver"));
-        } catch (e) {
-          if (strictJSONParsing) {
-            if (e.name === "SyntaxError") {
-              throw AxiosError_default.from(e, AxiosError_default.ERR_BAD_RESPONSE, this, null, own2(this, "response"));
-            }
-            throw e;
-          }
-        }
-      }
-      return data;
-    }
-  ],
-  timeout: 0,
-  xsrfCookieName: "XSRF-TOKEN",
-  xsrfHeaderName: "X-XSRF-TOKEN",
-  maxContentLength: -1,
-  maxBodyLength: -1,
-  env: {
-    FormData: platform_default.classes.FormData,
-    Blob: platform_default.classes.Blob
-  },
-  validateStatus: function validateStatus(status) {
-    return status >= 200 && status < 300;
-  },
-  headers: {
-    common: {
-      Accept: "application/json, text/plain, */*",
-      "Content-Type": undefined
-    }
-  }
-};
-utils_default.forEach(methodList_default, (method) => {
-  defaults.headers[method] = {};
-});
-var defaults_default = defaults;
-
-// node_modules/axios/lib/core/transformData.js
-function transformData(fns, response) {
-  const config = this || defaults_default;
-  const context = response || config;
-  const headers = AxiosHeaders_default.from(context.headers);
-  let data = context.data;
-  utils_default.forEach(fns, function transform(fn) {
-    data = fn.call(config, data, headers.normalize(), response ? response.status : undefined);
-  });
-  headers.normalize();
-  return data;
-}
-
-// node_modules/axios/lib/cancel/isCancel.js
-function isCancel(value) {
-  return !!(value && value.__CANCEL__);
-}
-
-// node_modules/axios/lib/cancel/CanceledError.js
-class CanceledError extends AxiosError_default {
-  constructor(message, config, request) {
-    super(message == null ? "canceled" : message, AxiosError_default.ERR_CANCELED, config, request);
-    this.name = "CanceledError";
-    this.__CANCEL__ = true;
-  }
-}
-var CanceledError_default = CanceledError;
-
-// node_modules/axios/lib/core/settle.js
-function settle2(resolve, reject, response) {
-  const validateStatus = response.config.validateStatus;
-  if (!response.status || !validateStatus || validateStatus(response.status)) {
-    resolve(response);
-  } else {
-    reject(new AxiosError_default("Request failed with status code " + response.status, response.status >= 400 && response.status < 500 ? AxiosError_default.ERR_BAD_REQUEST : AxiosError_default.ERR_BAD_RESPONSE, response.config, response.request, response));
-  }
-}
-
-// node_modules/axios/lib/helpers/normalizeURLForProtocolCheck.js
-var urlParserControlCharacters = /[\t\n\r]/g;
-function normalizeURLForProtocolCheck(url) {
-  if (typeof url !== "string") {
-    return url;
-  }
-  let start = 0;
-  while (start < url.length && url.charCodeAt(start) <= 32) {
-    start++;
-  }
-  return url.slice(start).replace(urlParserControlCharacters, "");
-}
-
-// node_modules/axios/lib/helpers/parseProtocol.js
-function parseProtocol(url) {
-  const match = /^([-+\w]{1,25}):(?:\/\/)?/.exec(url);
-  return match && match[1].toLowerCase() || "";
-}
-
-// node_modules/axios/lib/helpers/cookies.js
-var decodeCookieValue = (value) => {
-  try {
-    return decodeURIComponent(value);
-  } catch (e) {
-    return value;
-  }
-};
-var cookies_default = platform_default.hasStandardBrowserEnv ? {
-  write(name, value, expires, path, domain, secure, sameSite) {
-    if (typeof document === "undefined")
-      return;
-    const cookie = [`${name}=${encodeURIComponent(value)}`];
-    if (utils_default.isNumber(expires)) {
-      cookie.push(`expires=${new Date(expires).toUTCString()}`);
-    }
-    if (utils_default.isString(path)) {
-      cookie.push(`path=${path}`);
-    }
-    if (utils_default.isString(domain)) {
-      cookie.push(`domain=${domain}`);
-    }
-    if (secure === true) {
-      cookie.push("secure");
-    }
-    if (utils_default.isString(sameSite)) {
-      cookie.push(`SameSite=${sameSite}`);
-    }
-    document.cookie = cookie.join("; ");
-  },
-  read(name) {
-    if (typeof document === "undefined")
-      return null;
-    const cookieString = document.cookie;
-    if (!cookieString)
-      return null;
-    const cookies = cookieString.split(";");
-    for (let i = 0;i < cookies.length; i++) {
-      const cookie = cookies[i].replace(/^\s+/, "");
-      const eq = cookie.indexOf("=");
-      if (eq !== -1 && cookie.slice(0, eq) === name) {
-        return decodeCookieValue(cookie.slice(eq + 1));
-      }
-    }
-    return null;
-  },
-  async readAsync(name) {
-    try {
-      const store = typeof window !== "undefined" && window.cookieStore;
-      if (store && utils_default.isFunction(store.get)) {
-        const cookie = await store.get(name);
-        return cookie ? decodeCookieValue(cookie.value) : null;
-      }
-    } catch (e) {}
-    return this.read(name);
-  },
-  remove(name) {
-    this.write(name, "", Date.now() - 86400000, "/");
-  }
-} : {
-  write() {},
-  read() {
-    return null;
-  },
-  async readAsync() {
-    return null;
-  },
-  remove() {}
-};
-
-// node_modules/axios/lib/helpers/speedometer.js
-function speedometer(samplesCount, min) {
-  samplesCount = samplesCount || 10;
-  const bytes = new Array(samplesCount);
-  const timestamps = new Array(samplesCount);
-  let head = 0;
-  let tail = 0;
-  let firstSampleTS;
-  min = min !== undefined ? min : 1000;
-  return function push(chunkLength) {
-    const now = Date.now();
-    const startedAt = timestamps[tail];
-    if (!firstSampleTS) {
-      firstSampleTS = now;
-    }
-    bytes[head] = chunkLength;
-    timestamps[head] = now;
-    let i = tail;
-    let bytesCount = 0;
-    while (i !== head) {
-      bytesCount += bytes[i++];
-      i = i % samplesCount;
-    }
-    head = (head + 1) % samplesCount;
-    if (head === tail) {
-      tail = (tail + 1) % samplesCount;
-    }
-    if (now - firstSampleTS < min) {
-      return;
-    }
-    const passed = startedAt && now - startedAt;
-    return passed ? Math.round(bytesCount * 1000 / passed) : undefined;
-  };
-}
-var speedometer_default = speedometer;
-
-// node_modules/axios/lib/helpers/throttle.js
-function throttle2(fn, freq) {
-  let timestamp = 0;
-  let threshold = 1000 / freq;
-  let lastArgs;
-  let timer;
-  const invoke = (args, now = Date.now()) => {
-    timestamp = now;
-    lastArgs = null;
-    if (timer) {
-      clearTimeout(timer);
-      timer = null;
-    }
-    fn(...args);
-  };
-  const throttled = (...args) => {
-    const now = Date.now();
-    const passed = now - timestamp;
-    if (passed >= threshold) {
-      invoke(args, now);
-    } else {
-      lastArgs = args;
-      if (!timer) {
-        timer = setTimeout(() => {
-          timer = null;
-          invoke(lastArgs);
-        }, threshold - passed);
-      }
-    }
-  };
-  const flush = () => lastArgs && invoke(lastArgs);
-  const flushWith = (...args) => invoke(args);
-  return [throttled, flush, flushWith];
-}
-var throttle_default2 = throttle2;
-
-// node_modules/axios/lib/helpers/progressEventReducer.js
-var progressEventReducer = (listener, isDownloadStream, freq = 3) => {
-  let bytesNotified = 0;
-  const _speedometer = speedometer_default(50, 250);
-  return throttle_default2((e) => {
-    if (!e || !utils_default.isNumber(e.loaded)) {
-      return;
-    }
-    const rawLoaded = e.loaded;
-    const total = e.lengthComputable ? e.total : undefined;
-    const loaded = Math.max(0, total != null ? Math.min(rawLoaded, total) : rawLoaded);
-    const progressBytes = Math.max(0, loaded - bytesNotified);
-    const rate = _speedometer(progressBytes);
-    bytesNotified = Math.max(bytesNotified, loaded);
-    const data = {
-      loaded,
-      total,
-      progress: total ? loaded / total : undefined,
-      bytes: progressBytes,
-      rate: rate ? rate : undefined,
-      estimated: rate && total ? (total - loaded) / rate : undefined,
-      event: e,
-      lengthComputable: total != null,
-      [isDownloadStream ? "download" : "upload"]: true
-    };
-    listener(data);
-  }, freq);
-};
-var progressEventDecorator = (total, throttled) => {
-  const lengthComputable = total != null;
-  return [
-    (loaded) => throttled[0]({
-      lengthComputable,
-      total,
-      loaded
-    }),
-    throttled[1]
-  ];
-};
-var asyncDecorator = (fn, scheduler = utils_default.asap) => (...args) => scheduler(() => fn(...args));
-
-// node_modules/axios/lib/helpers/isURLSameOrigin.js
-var isURLSameOrigin_default = platform_default.hasStandardBrowserEnv ? ((origin) => (url) => {
-  url = new URL(url, document.baseURI || platform_default.origin);
-  return origin.protocol === url.protocol && origin.host === url.host && origin.port === url.port;
-})(new URL(platform_default.origin)) : () => true;
-
-// node_modules/axios/lib/helpers/isAbsoluteURL.js
-function isAbsoluteURL(url) {
-  if (typeof url !== "string") {
-    return false;
-  }
-  return /^([a-z][a-z\d+\-.]*:)?\/\//i.test(url);
-}
-
-// node_modules/axios/lib/helpers/combineURLs.js
-function combineURLs(baseURL, relativeURL) {
-  if (!relativeURL) {
-    return baseURL;
-  }
-  let end = baseURL.length;
-  while (end > 0 && baseURL.charCodeAt(end - 1) === 47) {
-    end--;
-  }
-  return baseURL.slice(0, end) + "/" + relativeURL.replace(/^\/+/, "");
-}
-
-// node_modules/axios/lib/core/buildFullPath.js
-var malformedHttpProtocol = /^https?:(?!\/\/)/i;
-function redactFragment(fragment) {
-  if (!fragment) {
-    return fragment;
-  }
-  return fragment.replace(/(^|&)([^=&]*=)?[^&]+/g, (match, separator, parameterName = "") => {
-    return `${separator}${parameterName}${REDACTED}`;
-  });
-}
-function redactSensitiveURLParts(url) {
-  const redactedURL = url.replace(/^(https?:\/{0,2})[^/?#]*@/i, `$1${REDACTED}@`);
-  const fragmentIndex = redactedURL.indexOf("#");
-  const urlWithoutFragment = fragmentIndex === -1 ? redactedURL : redactedURL.slice(0, fragmentIndex);
-  const redactedURLWithoutFragment = urlWithoutFragment.replace(/([?&][^=&#]*=)[^&#]*/g, `$1${REDACTED}`);
-  if (fragmentIndex === -1) {
-    return redactedURLWithoutFragment;
-  }
-  return `${redactedURLWithoutFragment}#${redactFragment(redactedURL.slice(fragmentIndex + 1))}`;
-}
-function assertValidHttpProtocolURL(url, config) {
-  if (typeof url === "string") {
-    const normalizedURL = normalizeURLForProtocolCheck(url);
-    if (malformedHttpProtocol.test(normalizedURL)) {
-      throw new AxiosError_default(`Invalid URL ${JSON.stringify(redactSensitiveURLParts(normalizedURL))}: missing "//" after protocol`, AxiosError_default.ERR_INVALID_URL, config);
-    }
-  }
-}
-function buildFullPath(baseURL, requestedURL, allowAbsoluteUrls, config) {
-  assertValidHttpProtocolURL(requestedURL, config);
-  let isRelativeUrl = !isAbsoluteURL(requestedURL);
-  if (baseURL && (isRelativeUrl || allowAbsoluteUrls === false)) {
-    assertValidHttpProtocolURL(baseURL, config);
-    return combineURLs(baseURL, requestedURL);
-  }
-  return requestedURL;
-}
-
-// node_modules/axios/lib/core/assertParamsAcyclic.js
-function assertParamsAcyclic(params) {
-  const pending = [{ value: params }];
-  const active = new WeakSet;
-  const visited = new WeakSet;
-  while (pending.length) {
-    const { value, done } = pending.pop();
-    if (!utils_default.isPlainObject(value) && !utils_default.isArray(value))
-      continue;
-    if (done) {
-      active.delete(value);
-      continue;
-    }
-    if (active.has(value)) {
-      throw new AxiosError_default("Circular reference detected in params", AxiosError_default.ERR_BAD_OPTION_VALUE);
-    }
-    if (visited.has(value))
-      continue;
-    visited.add(value);
-    active.add(value);
-    pending.push({ value, done: true });
-    const keys = Object.keys(value);
-    if (Object.getOwnPropertySymbols && Object.getOwnPropertyDescriptor) {
-      Object.getOwnPropertySymbols(value).forEach((key) => {
-        const descriptor = Object.getOwnPropertyDescriptor(value, key);
-        if (descriptor && descriptor.enumerable)
-          keys.push(key);
-      });
-    }
-    keys.forEach((key) => {
-      if (key === "__proto__" || key === "constructor" || key === "prototype") {
-        const descriptor = Object.getOwnPropertyDescriptor(value, key);
-        if (descriptor && utils_default.hasOwnProp(descriptor, "value")) {
-          pending.push({ value: descriptor.value });
-        }
-      } else {
-        pending.push({ value: value[key] });
-      }
-    });
-  }
-}
-
-// node_modules/axios/lib/core/mergeConfig.js
-var headersToObject = (thing) => thing instanceof AxiosHeaders_default ? { ...thing } : thing;
-var ownEnumerableKeys = (thing) => {
-  if (Object.getOwnPropertySymbols && Object.getOwnPropertyDescriptor) {
-    return Object.keys(thing).concat(Object.getOwnPropertySymbols(thing).filter((symbol) => {
-      const descriptor = Object.getOwnPropertyDescriptor(thing, symbol);
-      return descriptor && descriptor.enumerable;
-    }));
-  }
-  return Object.keys(thing);
-};
-function mergeParams(a, b) {
-  const pending = [];
-  const copies = new WeakMap;
-  const empty = {};
-  function copy(target, source) {
-    if (!utils_default.isPlainObject(source)) {
-      return utils_default.isArray(source) ? source.slice() : source;
-    }
-    const base = utils_default.isPlainObject(target) ? target : empty;
-    let bases = copies.get(source);
-    if (!bases) {
-      bases = new WeakMap;
-      copies.set(source, bases);
-    }
-    if (bases.has(base))
-      return bases.get(base);
-    const result = {};
-    bases.set(base, result);
-    pending.push({ base, source, result });
-    return result;
-  }
-  const result = utils_default.isUndefined(b) ? copy(undefined, a) : copy(a, b);
-  while (pending.length) {
-    const { base, source, result: target } = pending.pop();
-    const baseKeys = new Set(ownEnumerableKeys(base));
-    const sourceKeys = new Set(ownEnumerableKeys(source));
-    const keys = new Set([...baseKeys, ...sourceKeys]);
-    keys.forEach((key) => {
-      if (key === "__proto__" || key === "constructor" || key === "prototype")
-        return;
-      const hasSource = sourceKeys.has(key);
-      const value = hasSource ? source[key] : undefined;
-      const previous = (!hasSource || utils_default.isPlainObject(value)) && baseKeys.has(key) ? base[key] : undefined;
-      target[key] = hasSource ? copy(previous, value) : copy(undefined, previous);
-    });
-  }
-  assertParamsAcyclic(result);
-  return result;
-}
-function getMergedValue(target, source, prop, caseless) {
-  if (utils_default.isPlainObject(target) && utils_default.isPlainObject(source)) {
-    return utils_default.merge.call({ caseless }, target, source);
-  } else if (utils_default.isPlainObject(source)) {
-    return utils_default.merge({}, source);
-  } else if (utils_default.isArray(source)) {
-    return source.slice();
-  }
-  return source;
-}
-function mergeDeepProperties(a, b, prop, caseless) {
-  if (!utils_default.isUndefined(b)) {
-    return getMergedValue(a, b, prop, caseless);
-  } else if (!utils_default.isUndefined(a)) {
-    return getMergedValue(undefined, a, prop, caseless);
-  }
-}
-function valueFromConfig2(a, b) {
-  if (!utils_default.isUndefined(b)) {
-    return getMergedValue(undefined, b);
-  }
-}
-function defaultToConfig2(a, b) {
-  if (!utils_default.isUndefined(b)) {
-    return getMergedValue(undefined, b);
-  } else if (!utils_default.isUndefined(a)) {
-    return getMergedValue(undefined, a);
-  }
-}
-function getMergedTransitionalOption(config1, config2, prop) {
-  const transitional2 = utils_default.hasOwnProp(config2, "transitional") ? config2.transitional : undefined;
-  if (!utils_default.isUndefined(transitional2)) {
-    if (utils_default.isPlainObject(transitional2)) {
-      if (utils_default.hasOwnProp(transitional2, prop)) {
-        return transitional2[prop];
-      }
-    } else {
-      return;
-    }
-  }
-  const transitional1 = utils_default.hasOwnProp(config1, "transitional") ? config1.transitional : undefined;
-  if (utils_default.isPlainObject(transitional1) && utils_default.hasOwnProp(transitional1, prop)) {
-    return transitional1[prop];
-  }
-  return;
-}
-function mergeDirectKeys(a, b, prop, config1, config2) {
-  if (utils_default.hasOwnProp(config2, prop)) {
-    return getMergedValue(a, b);
-  } else if (utils_default.hasOwnProp(config1, prop)) {
-    return getMergedValue(undefined, a);
-  }
-}
-function mergeHeaders(a, b, prop) {
-  return mergeDeepProperties(headersToObject(a), headersToObject(b), prop, true);
-}
-var hasOwnPropertyDescriptor = Object.freeze({
-  __proto__: null,
-  value: Object.prototype.hasOwnProperty,
-  enumerable: false,
-  writable: true,
-  configurable: true
-});
-var mergeMap = {
-  url: valueFromConfig2,
-  method: valueFromConfig2,
-  data: valueFromConfig2,
-  baseURL: defaultToConfig2,
-  transformRequest: defaultToConfig2,
-  transformResponse: defaultToConfig2,
-  params: mergeParams,
-  paramsSerializer: defaultToConfig2,
-  timeout: defaultToConfig2,
-  timeoutErrorMessage: defaultToConfig2,
-  withCredentials: defaultToConfig2,
-  withXSRFToken: defaultToConfig2,
-  adapter: defaultToConfig2,
-  responseType: defaultToConfig2,
-  xsrfCookieName: defaultToConfig2,
-  xsrfHeaderName: defaultToConfig2,
-  onUploadProgress: defaultToConfig2,
-  onDownloadProgress: defaultToConfig2,
-  decompress: defaultToConfig2,
-  maxContentLength: defaultToConfig2,
-  maxBodyLength: defaultToConfig2,
-  beforeRedirect: defaultToConfig2,
-  transport: defaultToConfig2,
-  httpAgent: defaultToConfig2,
-  httpsAgent: defaultToConfig2,
-  cancelToken: defaultToConfig2,
-  socketPath: defaultToConfig2,
-  allowedSocketPaths: defaultToConfig2,
-  responseEncoding: defaultToConfig2,
-  validateStatus: mergeDirectKeys,
-  headers: mergeHeaders
-};
-function mergeConfig(config1, config2) {
-  config1 = config1 || {};
-  config2 = config2 || {};
-  const config = Object.create(null);
-  Object.defineProperty(config, "hasOwnProperty", hasOwnPropertyDescriptor);
-  const keys = ownEnumerableKeys({ ...config1, ...config2 });
-  for (let i = 0, len = keys.length;i < len; i++) {
-    const prop = keys[i];
-    if (prop === "__proto__" || prop === "constructor" || prop === "prototype")
-      continue;
-    const merge = utils_default.hasOwnProp(mergeMap, prop) ? mergeMap[prop] : mergeDeepProperties;
-    const a = utils_default.hasOwnProp(config1, prop) ? config1[prop] : undefined;
-    const b = utils_default.hasOwnProp(config2, prop) ? config2[prop] : undefined;
-    const configValue = merge === mergeDirectKeys ? merge(a, b, prop, config1, config2) : merge(a, b, prop);
-    utils_default.isUndefined(configValue) && merge !== mergeDirectKeys || (config[prop] = configValue);
-  }
-  if (utils_default.hasOwnProp(config2, "validateStatus") && utils_default.isUndefined(config2.validateStatus) && getMergedTransitionalOption(config1, config2, "validateStatusUndefinedResolves") === false) {
-    if (utils_default.hasOwnProp(config1, "validateStatus")) {
-      config.validateStatus = getMergedValue(undefined, config1.validateStatus);
-    } else {
-      delete config.validateStatus;
-    }
-  }
-  return config;
-}
-
-// node_modules/axios/lib/core/setFormDataHeaders.js
-var FORM_DATA_CONTENT_HEADERS = ["content-type", "content-length"];
-function setFormDataHeaders(headers, formHeaders, policy) {
-  if (policy !== "content-only") {
-    headers.set(formHeaders);
-    return;
-  }
-  Object.entries(formHeaders || {}).forEach(([key, val]) => {
-    if (FORM_DATA_CONTENT_HEADERS.includes(key.toLowerCase())) {
-      headers.set(key, val);
-    }
-  });
-}
-
-// node_modules/axios/lib/helpers/resolveConfig.js
-var encodeUTF8 = (str) => encodeURIComponent(str).replace(/%([0-9A-F]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
-var readCookie = (name) => cookies_default.read(name);
-function resolveConfig(config, readXsrfCookie = readCookie) {
-  const newConfig = mergeConfig({}, config);
-  const own = (key) => utils_default.hasOwnProp(newConfig, key) ? newConfig[key] : undefined;
-  const data = own("data");
-  let withXSRFToken = own("withXSRFToken");
-  const xsrfHeaderName = own("xsrfHeaderName");
-  const xsrfCookieName = own("xsrfCookieName");
-  let headers = own("headers");
-  const auth = own("auth");
-  const baseURL = own("baseURL");
-  const allowAbsoluteUrls = own("allowAbsoluteUrls");
-  const url = own("url");
-  newConfig.headers = headers = AxiosHeaders_default.from(headers);
-  newConfig.url = buildURL(buildFullPath(baseURL, url, allowAbsoluteUrls, newConfig), own("params"), own("paramsSerializer"));
-  if (auth) {
-    const username = utils_default.getSafeProp(auth, "username") || "";
-    const password = utils_default.getSafeProp(auth, "password") || "";
-    const transitional = own("transitional");
-    const encodeUsername = transitional && utils_default.hasOwnProp(transitional, "encodeBasicAuthUsername") && transitional.encodeBasicAuthUsername === true;
-    try {
-      headers.set("Authorization", "Basic " + btoa((encodeUsername ? encodeUTF8(username) : username) + ":" + (password ? encodeUTF8(password) : "")));
-    } catch (e) {
-      throw AxiosError_default.from(e, AxiosError_default.ERR_BAD_OPTION_VALUE, config);
-    }
-  }
-  if (utils_default.isFormData(data)) {
-    const getHeaders = utils_default.getSafeProp(data, "getHeaders");
-    if (platform_default.hasStandardBrowserEnv || platform_default.hasStandardBrowserWebWorkerEnv || utils_default.isReactNative(data)) {
-      headers.setContentType(undefined);
-    } else if (utils_default.isFunction(getHeaders)) {
-      setFormDataHeaders(headers, getHeaders.call(data), own("formDataHeaderPolicy"));
-    }
-  }
-  if (platform_default.hasStandardBrowserEnv) {
-    if (utils_default.isFunction(withXSRFToken)) {
-      withXSRFToken = withXSRFToken(newConfig);
-    }
-    const shouldSendXSRF = withXSRFToken === true || withXSRFToken == null && isURLSameOrigin_default(newConfig.url);
-    if (shouldSendXSRF) {
-      const xsrfValue = xsrfHeaderName && xsrfCookieName && readXsrfCookie(xsrfCookieName);
-      if (xsrfValue) {
-        headers.set(xsrfHeaderName, xsrfValue);
-      }
-    }
-  }
-  return newConfig;
-}
-var resolveConfig_default = resolveConfig;
-
-// node_modules/axios/lib/adapters/xhr.js
-var isXHRAdapterSupported = typeof XMLHttpRequest !== "undefined";
-var xhr_default = isXHRAdapterSupported && function(config) {
-  return new Promise(function dispatchXhrRequest(resolve, reject) {
-    let useAsyncXsrf;
-    try {
-      const store = platform_default.hasStandardBrowserEnv && typeof window !== "undefined" && window.cookieStore;
-      useAsyncXsrf = store && utils_default.isFunction(store.get);
-    } catch (e) {}
-    let xsrfCookieName;
-    const _config = resolveConfig_default(config, useAsyncXsrf ? (name) => {
-      xsrfCookieName = name;
-      return null;
-    } : undefined);
-    let requestData = _config.data;
-    const requestHeaders = AxiosHeaders_default.from(_config.headers).normalize();
-    let { responseType, onUploadProgress, onDownloadProgress } = _config;
-    let onCanceled;
-    let timeoutId;
-    let uploadThrottled, downloadThrottled;
-    let flushUpload, flushDownload, flushDownloadWithEvent;
-    function done() {
-      clearTimeout(timeoutId);
-      try {
-        flushUpload && flushUpload();
-      } catch (err) {
-        setTimeout(() => {
-          throw err;
-        });
-      }
-      try {
-        flushDownload && flushDownload();
-      } catch (err) {
-        setTimeout(() => {
-          throw err;
-        });
-      }
-      if (request) {
-        downloadThrottled && request.removeEventListener("progress", downloadThrottled);
-        if (request.upload) {
-          uploadThrottled && request.upload.removeEventListener("progress", uploadThrottled);
-          flushUpload && request.upload.removeEventListener("loadend", flushUpload);
-        }
-      }
-      _config.cancelToken && _config.cancelToken.unsubscribe(onCanceled);
-      _config.signal && _config.signal.removeEventListener("abort", onCanceled);
-    }
-    let request = new XMLHttpRequest;
-    request.open(_config.method.toUpperCase(), _config.url, true);
-    request.timeout = _config.timeout;
-    function onloadend(event) {
-      if (!request) {
-        return;
-      }
-      if (request.status === 0 && (parseProtocol(normalizeURLForProtocolCheck(_config.url)) || parseProtocol(platform_default.origin)) !== "file" && !(request.responseURL && request.responseURL.startsWith("file:"))) {
-        reject(new AxiosError_default("Request aborted", AxiosError_default.ECONNABORTED, config, request));
-        done();
-        request = null;
-        return;
-      }
-      try {
-        if (event) {
-          flushDownloadWithEvent && flushDownloadWithEvent(event);
-        } else {
-          flushDownload && flushDownload();
-        }
-      } catch (err) {
-        setTimeout(() => {
-          throw err;
-        });
-      }
-      if (!request) {
-        return;
-      }
-      const responseHeaders = AxiosHeaders_default.from("getAllResponseHeaders" in request && request.getAllResponseHeaders());
-      const responseData = !responseType || responseType === "text" || responseType === "json" ? request.responseText : request.response;
-      const response = {
-        data: responseData,
-        status: request.status,
-        statusText: request.statusText,
-        headers: responseHeaders,
-        config,
-        request
-      };
-      settle2(function _resolve(value) {
-        resolve(value);
-        done();
-      }, function _reject(err) {
-        reject(err);
-        done();
-      }, response);
-      request = null;
-    }
-    if ("onloadend" in request) {
-      request.onloadend = onloadend;
-    } else {
-      request.onreadystatechange = function handleLoad() {
-        if (!request || request.readyState !== 4) {
-          return;
-        }
-        if (request.status === 0 && !(request.responseURL && request.responseURL.startsWith("file:"))) {
-          return;
-        }
-        setTimeout(onloadend);
-      };
-    }
-    request.onabort = function handleAbort() {
-      if (!request) {
-        return;
-      }
-      reject(new AxiosError_default("Request aborted", AxiosError_default.ECONNABORTED, config, request));
-      done();
-      request = null;
-    };
-    request.onerror = function handleError(event) {
-      const msg = event && event.message ? event.message : "Network Error";
-      const err = new AxiosError_default(msg, AxiosError_default.ERR_NETWORK, config, request);
-      err.event = event || null;
-      reject(err);
-      done();
-      request = null;
-    };
-    request.ontimeout = function handleTimeout() {
-      if (!request)
-        return;
-      let timeoutErrorMessage = _config.timeout ? "timeout of " + _config.timeout + "ms exceeded" : "timeout exceeded";
-      const transitional = _config.transitional || transitional_default;
-      if (_config.timeoutErrorMessage) {
-        timeoutErrorMessage = _config.timeoutErrorMessage;
-      }
-      reject(new AxiosError_default(timeoutErrorMessage, transitional.clarifyTimeoutError ? AxiosError_default.ETIMEDOUT : AxiosError_default.ECONNABORTED, config, request));
-      done();
-      request = null;
-    };
-    requestData === undefined && requestHeaders.setContentType(null);
-    if (!utils_default.isUndefined(_config.withCredentials)) {
-      request.withCredentials = !!_config.withCredentials;
-    }
-    if (responseType && responseType !== "json") {
-      request.responseType = _config.responseType;
-    }
-    if (onDownloadProgress) {
-      [downloadThrottled, flushDownload, flushDownloadWithEvent] = progressEventReducer(onDownloadProgress, true);
-      request.addEventListener("progress", downloadThrottled);
-    }
-    if (onUploadProgress && request.upload) {
-      [uploadThrottled, flushUpload] = progressEventReducer(onUploadProgress);
-      request.upload.addEventListener("progress", uploadThrottled);
-      request.upload.addEventListener("loadend", flushUpload);
-    }
-    if (_config.cancelToken || _config.signal) {
-      onCanceled = (cancel) => {
-        if (!request) {
-          return;
-        }
-        reject(!cancel || cancel.type ? new CanceledError_default(null, config, request) : cancel);
-        const xhr = request;
-        done();
-        request = null;
-        xhr.abort();
-      };
-      _config.cancelToken && _config.cancelToken.subscribe(onCanceled);
-      if (!request)
-        return;
-      if (_config.signal) {
-        _config.signal.aborted ? onCanceled() : _config.signal.addEventListener("abort", onCanceled);
-      }
-    }
-    if (!request)
-      return;
-    const protocol = parseProtocol(_config.url);
-    if (protocol && !platform_default.protocols.includes(protocol)) {
-      reject(new AxiosError_default("Unsupported protocol " + protocol + ":", AxiosError_default.ERR_BAD_REQUEST, config));
-      done();
-      return;
-    }
-    const sendRequest = () => {
-      if (!request)
-        return;
-      if ("setRequestHeader" in request) {
-        utils_default.forEach(toByteStringHeaderObject(requestHeaders), function setRequestHeader(val, key) {
-          request.setRequestHeader(key, val);
-        });
-      }
-      request.send(requestData || null);
-    };
-    if (xsrfCookieName) {
-      const now = typeof performance !== "undefined" && utils_default.isFunction(performance.now) ? () => performance.now() : Date.now;
-      const deadline = request.timeout > 0 ? now() + Number(request.timeout) : undefined;
-      const abortOnTimeout = () => {
-        if (!request)
-          return;
-        const xhr = request;
-        xhr.ontimeout();
-        xhr.abort();
-      };
-      if (deadline !== undefined) {
-        const scheduleTimeout = () => {
-          const remaining = deadline - now();
-          if (remaining > 0) {
-            timeoutId = setTimeout(scheduleTimeout, Math.min(remaining, 2147483647));
-          } else {
-            abortOnTimeout();
-          }
-        };
-        scheduleTimeout();
-      }
-      cookies_default.readAsync(xsrfCookieName).then((value) => {
-        if (!request)
-          return;
-        if (deadline !== undefined && now() >= deadline) {
-          abortOnTimeout();
-          return;
-        }
-        if (value) {
-          const headerName = utils_default.hasOwnProp(_config, "xsrfHeaderName") && _config.xsrfHeaderName;
-          requestHeaders.set(headerName, value);
-        }
-        sendRequest();
-      }).catch((error) => {
-        if (!request)
-          return;
-        reject(AxiosError_default.from(error, null, config, request));
-        done();
-        request = null;
-      });
-    } else {
-      sendRequest();
-    }
-  });
-};
-
-// node_modules/axios/lib/helpers/composeSignals.js
-var composeSignals = (signals, timeout) => {
-  signals = signals ? signals.filter(Boolean) : [];
-  if (!timeout && !signals.length) {
-    return;
-  }
-  const controller = new AbortController;
-  let aborted = false;
-  const onabort = function(reason) {
-    if (!aborted) {
-      aborted = true;
-      unsubscribe();
-      const err = reason instanceof Error ? reason : this.reason;
-      controller.abort(err instanceof AxiosError_default ? err : new CanceledError_default(err instanceof Error ? err.message : err));
-    }
-  };
-  let timer = timeout && setTimeout(() => {
-    timer = null;
-    onabort(new AxiosError_default(`timeout of ${timeout}ms exceeded`, AxiosError_default.ETIMEDOUT));
-  }, timeout);
-  const unsubscribe = () => {
-    if (!signals) {
-      return;
-    }
-    timer && clearTimeout(timer);
-    timer = null;
-    signals.forEach((signal) => {
-      const unsubscribeSignal = utils_default.getSafeProp(signal, "unsubscribe");
-      utils_default.isFunction(unsubscribeSignal) ? unsubscribeSignal.call(signal, onabort) : signal.removeEventListener("abort", onabort);
-    });
-    signals = null;
-  };
-  signals.forEach((signal) => {
-    if (aborted) {
-      return;
-    }
-    if (signal.aborted) {
-      onabort.call(signal);
-      return;
-    }
-    signal.addEventListener("abort", onabort, { once: true });
-  });
-  const { signal } = controller;
-  signal.unsubscribe = () => utils_default.asap(unsubscribe);
-  return signal;
-};
-var composeSignals_default = composeSignals;
-
-// node_modules/axios/lib/helpers/trackStream.js
-var streamChunk = function* (chunk, chunkSize) {
-  let len = chunk.byteLength;
-  if (!chunkSize || len < chunkSize) {
-    yield chunk;
-    return;
-  }
-  let pos = 0;
-  let end;
-  while (pos < len) {
-    end = pos + chunkSize;
-    yield chunk.slice(pos, end);
-    pos = end;
-  }
-};
-var readBytes = async function* (iterable, chunkSize) {
-  for await (const chunk of readStream(iterable)) {
-    yield* streamChunk(chunk, chunkSize);
-  }
-};
-var readStream = async function* (stream) {
-  if (stream[Symbol.asyncIterator]) {
-    yield* stream;
-    return;
-  }
-  const reader = stream.getReader();
-  try {
-    for (;; ) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      yield value;
-    }
-  } finally {
-    await reader.cancel();
-  }
-};
-var trackStream = (stream, chunkSize, onProgress, onFinish) => {
-  const iterator = readBytes(stream, chunkSize);
-  let bytes = 0;
-  let done;
-  let _onFinish = (e) => {
-    if (!done) {
-      done = true;
-      onFinish && onFinish(e);
-    }
-  };
-  return new ReadableStream({
-    async pull(controller) {
-      try {
-        const { done, value } = await iterator.next();
-        if (done) {
-          _onFinish();
-          controller.close();
-          return;
-        }
-        let len = value.byteLength;
-        if (onProgress) {
-          let loadedBytes = bytes += len;
-          onProgress(loadedBytes);
-        }
-        controller.enqueue(new Uint8Array(value));
-      } catch (err) {
-        _onFinish(err);
-        throw err;
-      }
-    },
-    cancel(reason) {
-      _onFinish(reason);
-      return iterator.return();
-    }
-  }, {
-    highWaterMark: 2
-  });
-};
-
-// node_modules/axios/lib/helpers/formDataToBlob.js
-var CRLF = `\r
-`;
-var normalizeLines = (value) => String(value).replace(/\r\n|\r|\n/g, CRLF);
-var escapeName = (value) => String(value).replace(/[\r\n"]/g, (char) => char === "\r" ? "%0D" : char === `
-` ? "%0A" : "%22");
-var stringBytes = (value, normalize) => {
-  let length = 0;
-  for (let i = 0;i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (normalize && (code === 13 || code === 10)) {
-      if (code === 13 && value.charCodeAt(i + 1) === 10)
-        i++;
-      length += 2;
-    } else if (code < 128) {
-      length++;
-    } else if (code < 2048) {
-      length += 2;
-    } else if (code >= 55296 && code <= 56319 && value.charCodeAt(i + 1) >= 56320 && value.charCodeAt(i + 1) <= 57343) {
-      length += 4;
-      i++;
-    } else {
-      length += 3;
-    }
-  }
-  return length;
-};
-
-class FormDataError extends TypeError {
-  constructor(message, reason) {
-    super(message);
-    this.name = "FormDataError";
-    this.reason = reason;
-  }
-}
-function formDataToBlob(form, Blob2, limit, limitError, boundary) {
-  if (!utils_default.isFunction(Blob2)) {
-    throw new FormDataError("Blob is not supported", "blob");
-  }
-  if (!utils_default.isString(boundary) || !/^[A-Za-z0-9'()+_,./:=? -]{1,70}$/.test(boundary) || / $/.test(boundary)) {
-    throw new FormDataError("Invalid multipart boundary", "boundary");
-  }
-  const footer = "--" + boundary + "--" + CRLF;
-  let length = footer.length;
-  const parts = [];
-  const checkLength = (extra) => {
-    if (length + extra > limit)
-      throw limitError();
-  };
-  checkLength(0);
-  for (const [name, value] of form) {
-    const isString = utils_default.isString(value);
-    const valueLength = isString ? stringBytes(value, true) : value.size;
-    if (!Number.isFinite(valueLength) || valueLength < 0) {
-      throw new FormDataError("Unsupported FormData part size", "part");
-    }
-    checkLength(valueLength + stringBytes(name, true) + (!isString && value.name ? stringBytes(value.name, false) : 0) + (!isString && value.type ? stringBytes(value.type, false) : 0));
-    let header = "--" + boundary + CRLF + 'Content-Disposition: form-data; name="' + escapeName(normalizeLines(name)) + '"';
-    if (!isString) {
-      header += '; filename="' + escapeName(utils_default.isString(value.name) ? value.name : "blob") + '"' + CRLF + "Content-Type: " + String(value.type || "application/octet-stream").replace(/[\r\n]/g, "");
-    }
-    header += CRLF + CRLF;
-    const partLength = stringBytes(header, false) + valueLength + CRLF.length;
-    checkLength(partLength);
-    length += partLength;
-    parts.push({ header, value, isString });
-  }
-  const blobParts = [];
-  for (const part of parts) {
-    blobParts.push(part.header, part.isString ? normalizeLines(part.value) : part.value, CRLF);
-  }
-  blobParts.push(footer);
-  return new Blob2(blobParts, { type: "multipart/form-data; boundary=" + boundary });
-}
-
-// node_modules/axios/lib/core/createMultipartBody.js
-function createMultipartBody(form, Blob2, limit, limitError, boundary) {
-  if (!utils_default.isFunction(Blob2)) {
-    throw new AxiosError_default("Blob is not supported", AxiosError_default.ERR_NOT_SUPPORT);
-  }
-  if (boundary === undefined) {
-    if (utils_default.isFunction(platform_default.generateString)) {
-      boundary = "axios-" + platform_default.generateString(36, "0123456789abcdef");
-    } else {
-      const crypto2 = utils_default.global.crypto;
-      if (!crypto2 || !utils_default.isFunction(crypto2.getRandomValues)) {
-        throw new AxiosError_default("Random byte generation is not supported", AxiosError_default.ERR_NOT_SUPPORT);
-      }
-      const random = new Uint8Array(18);
-      crypto2.getRandomValues(random);
-      boundary = "axios-" + Array.from(random, (value) => ("0" + value.toString(16)).slice(-2)).join("");
-    }
-  }
-  try {
-    return formDataToBlob(form, Blob2, limit, limitError, boundary);
-  } catch (error) {
-    if (error instanceof FormDataError) {
-      const code = error.reason === "boundary" ? AxiosError_default.ERR_BAD_OPTION_VALUE : AxiosError_default.ERR_BAD_REQUEST;
-      throw new AxiosError_default(error.message, code);
-    }
-    throw error;
-  }
-}
-
-// node_modules/axios/lib/helpers/estimateDataURLDecodedBytes.js
-var isHexDigit = (charCode) => charCode >= 48 && charCode <= 57 || charCode >= 65 && charCode <= 70 || charCode >= 97 && charCode <= 102;
-var isPercentEncodedByte = (str, i, len) => i + 2 < len && isHexDigit(str.charCodeAt(i + 1)) && isHexDigit(str.charCodeAt(i + 2));
-var hexValue = (charCode) => charCode <= 57 ? charCode - 48 : (charCode & 223) - 55;
-var isBase64Char = (charCode) => charCode >= 65 && charCode <= 90 || charCode >= 97 && charCode <= 122 || charCode >= 48 && charCode <= 57 || charCode === 43 || charCode === 47 || charCode === 45 || charCode === 95;
-var isBase64Whitespace = (charCode) => charCode === 9 || charCode === 10 || charCode === 12 || charCode === 13 || charCode === 32;
-var base64Bytes = (significant) => {
-  const groups = Math.floor(significant / 4);
-  const remainder = significant % 4;
-  return groups * 3 + (remainder === 2 ? 1 : remainder === 3 ? 2 : 0);
-};
-var estimateBase64BufferAllocation = (body) => {
-  const len = body.length;
-  let padding = 0;
-  if (len > 0 && body.charCodeAt(len - 1) === 61) {
-    padding++;
-    if (len > 1 && body.charCodeAt(len - 2) === 61) {
-      padding++;
-    }
-  }
-  return Math.floor((len - padding) * 3 / 4);
-};
-var estimatePercentDecodedBase64Bytes = (body) => {
-  const len = body.length;
-  let significant = 0;
-  let padding = 0;
-  let invalid = false;
-  for (let i = 0;i < len; i++) {
-    let code = body.charCodeAt(i);
-    if (code === 37 && isPercentEncodedByte(body, i, len)) {
-      code = hexValue(body.charCodeAt(i + 1)) * 16 + hexValue(body.charCodeAt(i + 2));
-      i += 2;
-    }
-    if (isBase64Whitespace(code)) {
-      continue;
-    }
-    if (code === 61) {
-      padding++;
-      continue;
-    }
-    if (!isBase64Char(code) || padding > 0) {
-      invalid = true;
-      continue;
-    }
-    significant++;
-  }
-  if (invalid || padding > 2 || padding > 0 && (significant + padding) % 4 !== 0 || significant % 4 === 1) {
-    return estimateBase64BufferAllocation(body);
-  }
-  return base64Bytes(significant);
-};
-var estimateDataURLBytes = (url, estimateBase64, base64Pattern) => {
-  if (!url || typeof url !== "string")
-    return 0;
-  if (!/^data:/i.test(url))
-    return 0;
-  const comma = url.indexOf(",");
-  if (comma < 0)
-    return 0;
-  const meta = url.slice(5, comma);
-  const body = url.slice(comma + 1);
-  const isBase64 = base64Pattern.test(meta);
-  if (isBase64) {
-    return estimateBase64(body);
-  }
-  let bytes = 0;
-  for (let i = 0, len = body.length;i < len; i++) {
-    const c = body.charCodeAt(i);
-    if (c === 37 && isPercentEncodedByte(body, i, len)) {
-      bytes += 1;
-      i += 2;
-    } else if (c < 128) {
-      bytes += 1;
-    } else if (c < 2048) {
-      bytes += 2;
-    } else if (c >= 55296 && c <= 56319 && i + 1 < len) {
-      const next = body.charCodeAt(i + 1);
-      if (next >= 56320 && next <= 57343) {
-        bytes += 4;
-        i++;
-      } else {
-        bytes += 3;
-      }
-    } else {
-      bytes += 3;
-    }
-  }
-  return bytes;
-};
-function estimateDataURLDecodedBytes(url) {
-  const fragmentIndex = typeof url === "string" ? url.indexOf("#") : -1;
-  return estimateDataURLBytes(fragmentIndex === -1 ? url : url.slice(0, fragmentIndex), estimatePercentDecodedBase64Bytes, /; *base64[\t\n\f\r ]*$/i);
-}
-
-// node_modules/axios/lib/env/data.js
-var VERSION = "1.21.0";
-
-// node_modules/axios/lib/adapters/fetch.js
-var DEFAULT_CHUNK_SIZE = 64 * 1024;
-var DEFAULT_REQUEST_OPTIONS = {
-  cache: "default",
-  redirect: "follow",
-  referrer: "about:client",
-  referrerPolicy: "",
-  mode: "cors",
-  integrity: "",
-  keepalive: false,
-  priority: "auto",
-  window: null
-};
-var { isFunction: isFunction4 } = utils_default;
-var encodeUTF82 = (str) => encodeURIComponent(str).replace(/%([0-9A-F]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
-var decodeURIComponentSafe = (value) => {
-  if (!utils_default.isString(value)) {
-    return value;
-  }
-  try {
-    return decodeURIComponent(value);
-  } catch (error) {
-    return value;
-  }
-};
-var test = (fn, ...args) => {
-  try {
-    return !!fn(...args);
-  } catch (e) {
-    return false;
-  }
-};
-var maybeWithAuthCredentials = (url) => {
-  const protocolIndex = url.indexOf("://");
-  let urlToCheck = url;
-  if (protocolIndex !== -1) {
-    urlToCheck = urlToCheck.slice(protocolIndex + 3);
-  }
-  return urlToCheck.includes("@") || urlToCheck.includes(":");
-};
-var factory = (env) => {
-  const globalObject = utils_default.global !== undefined && utils_default.global !== null ? utils_default.global : globalThis;
-  const { ReadableStream: ReadableStream2, TextEncoder: TextEncoder2 } = globalObject;
-  env = utils_default.merge.call({
-    skipUndefined: true
-  }, {
-    Request: globalObject.Request,
-    Response: globalObject.Response,
-    Blob: globalObject.Blob
-  }, env);
-  const envFetch = utils_default.hasOwnProp(env, "fetch") ? env.fetch : undefined;
-  const { Request, Response, Blob: Blob2 } = env;
-  const isFetchSupported = envFetch ? isFunction4(envFetch) : typeof fetch === "function";
-  const isRequestSupported = isFunction4(Request);
-  const isResponseSupported = isFunction4(Response);
-  if (!isFetchSupported) {
-    return false;
-  }
-  const isReadableStreamSupported = isFetchSupported && isFunction4(ReadableStream2);
-  const encodeText = isFetchSupported && (typeof TextEncoder2 === "function" ? ((encoder) => (str) => encoder.encode(str))(new TextEncoder2) : async (str) => new Uint8Array(await new Request(str).arrayBuffer()));
-  const supportsRequestStream = isRequestSupported && isReadableStreamSupported && test(() => {
-    let duplexAccessed = false;
-    const request = new Request(platform_default.origin, {
-      body: new ReadableStream2,
-      method: "POST",
-      get duplex() {
-        duplexAccessed = true;
-        return "half";
-      }
-    });
-    const hasContentType = request.headers.has("Content-Type");
-    if (request.body != null) {
-      request.body.cancel();
-    }
-    return duplexAccessed && !hasContentType;
-  });
-  const supportsResponseStream = isResponseSupported && isReadableStreamSupported && test(() => utils_default.isReadableStream(new Response("").body));
-  const requestDefaults = Object.assign(Object.create(null), DEFAULT_REQUEST_OPTIONS);
-  if (isRequestSupported && !test(() => new Request(platform_default.origin, requestDefaults))) {
-    delete requestDefaults.cache;
-    if (!test(() => new Request(platform_default.origin, requestDefaults))) {
-      requestDefaults.cache = DEFAULT_REQUEST_OPTIONS.cache;
-    }
-  }
-  const resolvers = {
-    stream: supportsResponseStream && ((res) => res.body)
-  };
-  isFetchSupported && (() => {
-    ["text", "arrayBuffer", "blob", "formData", "stream"].forEach((type) => {
-      !resolvers[type] && (resolvers[type] = (res, config) => {
-        let method = res && res[type];
-        if (method) {
-          return method.call(res);
-        }
-        throw new AxiosError_default(`Response type '${type}' is not supported`, AxiosError_default.ERR_NOT_SUPPORT, config);
-      });
-    });
-  })();
-  const getBodyLength = async (body) => {
-    if (body == null) {
-      return 0;
-    }
-    if (utils_default.isBlob(body)) {
-      return body.size;
-    }
-    if (utils_default.isArrayBufferView(body) || utils_default.isArrayBuffer(body)) {
-      return body.byteLength;
-    }
-    if (utils_default.isURLSearchParams(body)) {
-      body = body + "";
-    }
-    if (utils_default.isString(body)) {
-      return (await encodeText(body)).byteLength;
-    }
-  };
-  const resolveBodyLength = async (headers, body) => {
-    const length = utils_default.toFiniteNumber(headers.getContentLength());
-    return length == null ? getBodyLength(body) : length;
-  };
-  return async (config) => {
-    let {
-      url,
-      method,
-      data,
-      signal,
-      cancelToken,
-      timeout,
-      onDownloadProgress,
-      onUploadProgress,
-      responseType,
-      headers,
-      withCredentials = "same-origin",
-      fetchOptions,
-      maxContentLength,
-      maxBodyLength,
-      maxRedirects
-    } = resolveConfig_default(config);
-    const hasMaxContentLength = utils_default.isNumber(maxContentLength) && maxContentLength > -1;
-    const hasMaxBodyLength = utils_default.isNumber(maxBodyLength) && maxBodyLength > -1;
-    const own = (key) => utils_default.hasOwnProp(config, key) ? config[key] : undefined;
-    let _fetch = envFetch || fetch;
-    responseType = responseType ? (responseType + "").toLowerCase() : "text";
-    let composedSignal = composeSignals_default([signal, cancelToken && cancelToken.toAbortSignal()], timeout);
-    let request = null;
-    const unsubscribe = composedSignal && composedSignal.unsubscribe && (() => {
-      composedSignal.unsubscribe();
-    });
-    let requestContentLength;
-    let pendingBodyError = null;
-    let pendingResponseError = null;
-    const maxBodyLengthError = () => new AxiosError_default("Request body larger than maxBodyLength limit", AxiosError_default.ERR_BAD_REQUEST, config, request);
-    try {
-      let auth = undefined;
-      const configAuth = own("auth");
-      if (configAuth) {
-        const username = utils_default.getSafeProp(configAuth, "username") || "";
-        const password = utils_default.getSafeProp(configAuth, "password") || "";
-        auth = {
-          username,
-          password
-        };
-      }
-      let parsedURL;
-      if (maybeWithAuthCredentials(url)) {
-        parsedURL = new URL(url, platform_default.origin);
-        if (!auth && (parsedURL.username || parsedURL.password)) {
-          const urlUsername = decodeURIComponentSafe(parsedURL.username);
-          const urlPassword = decodeURIComponentSafe(parsedURL.password);
-          auth = {
-            username: urlUsername,
-            password: urlPassword
-          };
-        }
-        if (parsedURL.username || parsedURL.password) {
-          parsedURL.username = "";
-          parsedURL.password = "";
-          url = parsedURL.href;
-        }
-      }
-      if (auth) {
-        headers.delete("authorization");
-        headers.set("Authorization", "Basic " + btoa(encodeUTF82((auth.username || "") + ":" + (auth.password || ""))));
-      }
-      if (hasMaxContentLength && parsedURL && parsedURL.protocol === "data:") {
-        const estimated = estimateDataURLDecodedBytes(parsedURL.href);
-        if (estimated > maxContentLength) {
-          throw new AxiosError_default("maxContentLength size of " + maxContentLength + " exceeded", AxiosError_default.ERR_BAD_RESPONSE, config, request);
-        }
-      }
-      const formContentType = utils_default.isSpecCompliantForm(data) && AxiosHeaders_default.from(own("headers")).getContentType();
-      let formBoundary;
-      if (utils_default.isString(formContentType) && /^multipart\/form-data(?:\s*;|$)/i.test(formContentType.trim())) {
-        const parameters = AxiosHeaders_default.parseParameters(formContentType);
-        if (utils_default.hasOwnProp(parameters, "boundary"))
-          formBoundary = parameters.boundary;
-      }
-      if (utils_default.isSpecCompliantForm(data) && method !== "get" && method !== "head" && (hasMaxBodyLength || onUploadProgress && supportsRequestStream || formBoundary !== undefined)) {
-        data = createMultipartBody(data, Blob2, hasMaxBodyLength ? maxBodyLength : Infinity, maxBodyLengthError, formBoundary);
-        headers.setContentType(formBoundary === undefined ? data.type : formContentType);
-        requestContentLength = data.size;
-      }
-      if (hasMaxBodyLength && method !== "get" && method !== "head") {
-        const outboundLength = await getBodyLength(data);
-        if (typeof outboundLength === "number" && isFinite(outboundLength)) {
-          requestContentLength = outboundLength;
-          if (outboundLength > maxBodyLength) {
-            throw maxBodyLengthError();
-          }
-        }
-      }
-      const mustEnforceStreamBody = hasMaxBodyLength && (utils_default.isReadableStream(data) || utils_default.isStream(data));
-      const trackRequestStream = (stream, onProgress, flush) => trackStream(stream, DEFAULT_CHUNK_SIZE, (loadedBytes) => {
-        if (hasMaxBodyLength && loadedBytes > maxBodyLength) {
-          throw pendingBodyError = maxBodyLengthError();
-        }
-        onProgress && onProgress(loadedBytes);
-      }, flush);
-      if (supportsRequestStream && method !== "get" && method !== "head" && (onUploadProgress || mustEnforceStreamBody)) {
-        requestContentLength = requestContentLength == null ? await resolveBodyLength(headers, data) : requestContentLength;
-        if (requestContentLength !== 0 || mustEnforceStreamBody) {
-          let _request = new Request(url, {
-            method: "POST",
-            body: data,
-            duplex: "half"
-          });
-          let contentTypeHeader;
-          if (utils_default.isFormData(data) && (contentTypeHeader = _request.headers.get("content-type"))) {
-            headers.setContentType(contentTypeHeader);
-          }
-          if (_request.body) {
-            const [onProgress, flush] = onUploadProgress && progressEventDecorator(requestContentLength, progressEventReducer(asyncDecorator(onUploadProgress))) || [];
-            data = trackRequestStream(_request.body, onProgress, flush);
-          }
-        }
-      } else if (mustEnforceStreamBody && !isRequestSupported && isReadableStreamSupported && method !== "get" && method !== "head") {
-        data = trackRequestStream(data);
-      } else if (mustEnforceStreamBody && isRequestSupported && !supportsRequestStream && method !== "get" && method !== "head") {
-        throw new AxiosError_default("Stream request bodies are not supported by the current fetch implementation", AxiosError_default.ERR_NOT_SUPPORT, config, request);
-      }
-      if (!utils_default.isString(withCredentials)) {
-        withCredentials = withCredentials ? "include" : "omit";
-      }
-      const isCredentialsSupported = isRequestSupported && "credentials" in Request.prototype;
-      if (utils_default.isFormData(data)) {
-        const contentType = headers.getContentType();
-        if (contentType && /^multipart\/form-data/i.test(contentType) && !/boundary=/i.test(contentType)) {
-          headers.delete("content-type");
-        }
-      }
-      headers.set("User-Agent", "axios/" + VERSION, false);
-      const safeFetchOptions = fetchOptions == null ? fetchOptions : Object.assign(Object.create(null), fetchOptions);
-      if (safeFetchOptions) {
-        delete safeFetchOptions.body;
-        delete safeFetchOptions.headers;
-        delete safeFetchOptions.method;
-        delete safeFetchOptions.signal;
-        delete safeFetchOptions.duplex;
-        delete safeFetchOptions.credentials;
-      }
-      const resolvedOptions = Object.assign(Object.create(null), safeFetchOptions, {
-        signal: composedSignal,
-        method: method.toUpperCase(),
-        headers: toByteStringHeaderObject(headers.normalize()),
-        body: data,
-        duplex: "half",
-        credentials: isCredentialsSupported ? withCredentials : undefined
-      });
-      if (isRequestSupported) {
-        utils_default.forEach(requestDefaults, (value, key) => {
-          if (resolvedOptions[key] === undefined) {
-            resolvedOptions[key] = value;
-          }
-        });
-        if (resolvedOptions.signal === undefined) {
-          resolvedOptions.signal = null;
-        }
-        if (resolvedOptions.body === undefined) {
-          resolvedOptions.body = null;
-        }
-      }
-      if (maxRedirects === 0) {
-        resolvedOptions.redirect = "manual";
-        if (safeFetchOptions) {
-          safeFetchOptions.redirect = "manual";
-        }
-      }
-      request = isRequestSupported && new Request(url, resolvedOptions);
-      let response = await (isRequestSupported ? _fetch(request, safeFetchOptions) : _fetch(url, resolvedOptions));
-      const responseHeaders = AxiosHeaders_default.from(response.headers);
-      if (hasMaxContentLength) {
-        const declaredLength = utils_default.toFiniteNumber(responseHeaders.getContentLength());
-        if (declaredLength != null && declaredLength > maxContentLength) {
-          throw new AxiosError_default("maxContentLength size of " + maxContentLength + " exceeded", AxiosError_default.ERR_BAD_RESPONSE, config, request);
-        }
-      }
-      const isStreamResponse = supportsResponseStream && (responseType === "stream" || responseType === "response");
-      if (supportsResponseStream && response.body && (onDownloadProgress || hasMaxContentLength || isStreamResponse && unsubscribe)) {
-        const options = {};
-        ["status", "statusText", "headers"].forEach((prop) => {
-          options[prop] = response[prop];
-        });
-        const responseContentLength = utils_default.toFiniteNumber(responseHeaders.getContentLength());
-        const [onProgress, flush] = onDownloadProgress && progressEventDecorator(responseContentLength, progressEventReducer(asyncDecorator(onDownloadProgress), true)) || [];
-        let bytesRead = 0;
-        const onChunkProgress = (loadedBytes) => {
-          if (hasMaxContentLength) {
-            bytesRead = loadedBytes;
-            if (bytesRead > maxContentLength) {
-              throw pendingResponseError = new AxiosError_default("maxContentLength size of " + maxContentLength + " exceeded", AxiosError_default.ERR_BAD_RESPONSE, config, request);
-            }
-          }
-          onProgress && onProgress(loadedBytes);
-        };
-        response = new Response(trackStream(response.body, DEFAULT_CHUNK_SIZE, onChunkProgress, () => {
-          flush && flush();
-          unsubscribe && unsubscribe();
-        }), options);
-      }
-      responseType = responseType || "text";
-      let responseData = await resolvers[utils_default.findKey(resolvers, responseType) || "text"](response, config);
-      if (hasMaxContentLength && !supportsResponseStream && !isStreamResponse) {
-        let materializedSize;
-        if (responseData != null) {
-          if (typeof responseData.byteLength === "number") {
-            materializedSize = responseData.byteLength;
-          } else if (typeof responseData.size === "number") {
-            materializedSize = responseData.size;
-          } else if (typeof responseData === "string") {
-            materializedSize = typeof TextEncoder2 === "function" ? new TextEncoder2().encode(responseData).byteLength : responseData.length;
-          }
-        }
-        if (typeof materializedSize === "number" && materializedSize > maxContentLength) {
-          throw new AxiosError_default("maxContentLength size of " + maxContentLength + " exceeded", AxiosError_default.ERR_BAD_RESPONSE, config, request);
-        }
-      }
-      !isStreamResponse && unsubscribe && unsubscribe();
-      return await new Promise((resolve, reject) => {
-        settle2(resolve, reject, {
-          data: responseData,
-          headers: AxiosHeaders_default.from(response.headers),
-          status: response.status,
-          statusText: response.statusText,
-          config,
-          request
-        });
-      });
-    } catch (err) {
-      unsubscribe && unsubscribe();
-      if (composedSignal && composedSignal.aborted && composedSignal.reason instanceof AxiosError_default) {
-        const canceledError = composedSignal.reason;
-        canceledError.config = config;
-        request && (canceledError.request = request);
-        if (err !== canceledError) {
-          Object.defineProperty(canceledError, "cause", {
-            __proto__: null,
-            value: err,
-            writable: true,
-            enumerable: false,
-            configurable: true
-          });
-        }
-        throw canceledError;
-      }
-      if (pendingBodyError) {
-        request && !pendingBodyError.request && (pendingBodyError.request = request);
-        throw pendingBodyError;
-      }
-      if (pendingResponseError) {
-        throw pendingResponseError;
-      }
-      if (err instanceof AxiosError_default) {
-        request && !err.request && (err.request = request);
-        throw err;
-      }
-      if (err && err.name === "TypeError" && /Load failed|fetch/i.test(err.message)) {
-        const networkError = new AxiosError_default("Network Error", AxiosError_default.ERR_NETWORK, config, request, err && err.response);
-        Object.defineProperty(networkError, "cause", {
-          __proto__: null,
-          value: err.cause || err,
-          writable: true,
-          enumerable: false,
-          configurable: true
-        });
-        throw networkError;
-      }
-      throw AxiosError_default.from(err, err && err.code, config, request, err && err.response);
-    }
-  };
-};
-var seedCache = new Map;
-var getFetch = (config) => {
-  const env = Object.create(null);
-  const configuredEnv = config && utils_default.hasOwnProp(config, "env") && config.env;
-  ["fetch", "Request", "Response", "Blob"].forEach((key) => {
-    if (configuredEnv && utils_default.hasOwnProp(configuredEnv, key)) {
-      env[key] = configuredEnv[key];
-    }
-  });
-  const { fetch: fetch2, Request, Response, Blob: Blob2 } = env;
-  const seeds = [Request, Response, fetch2, Blob2];
-  let len = seeds.length, i = len, seed, target, map = seedCache;
-  while (i--) {
-    seed = seeds[i];
-    target = map.get(seed);
-    target === undefined && map.set(seed, target = i ? new Map : factory(env));
-    map = target;
-  }
-  return target;
-};
-var adapter = getFetch();
-
-// node_modules/axios/lib/adapters/adapters.js
-var knownAdapters = {
-  http: null_default,
-  xhr: xhr_default,
-  fetch: {
-    get: getFetch
-  }
-};
-utils_default.forEach(knownAdapters, (fn, value) => {
-  if (fn) {
-    try {
-      Object.defineProperty(fn, "name", { __proto__: null, value });
-    } catch (e) {}
-    Object.defineProperty(fn, "adapterName", { __proto__: null, value });
-  }
-});
-var renderReason = (reason) => `- ${reason}`;
-var isResolvedHandle = (adapter) => utils_default.isFunction(adapter) || adapter === null || adapter === false;
-function getAdapter(adapters, config) {
-  adapters = utils_default.isArray(adapters) ? adapters : [adapters];
-  const { length } = adapters;
-  let nameOrAdapter;
-  let adapter;
-  const rejectedReasons = {};
-  for (let i = 0;i < length; i++) {
-    nameOrAdapter = adapters[i];
-    let id;
-    adapter = nameOrAdapter;
-    if (!isResolvedHandle(nameOrAdapter)) {
-      adapter = knownAdapters[(id = String(nameOrAdapter)).toLowerCase()];
-      if (adapter === undefined) {
-        throw new AxiosError_default(`Unknown adapter '${id}'`);
-      }
-    }
-    if (adapter && (utils_default.isFunction(adapter) || (adapter = adapter.get(config)))) {
-      break;
-    }
-    rejectedReasons[id || "#" + i] = adapter;
-  }
-  if (!adapter) {
-    const reasons = Object.entries(rejectedReasons).map(([id, state]) => `adapter ${id} ` + (state === false ? "is not supported by the environment" : "is not available in the build"));
-    let s = length ? reasons.length > 1 ? `since :
-` + reasons.map(renderReason).join(`
-`) : " " + renderReason(reasons[0]) : "as no adapter specified";
-    throw new AxiosError_default(`There is no suitable adapter to dispatch the request ` + s, AxiosError_default.ERR_NOT_SUPPORT);
-  }
-  return adapter;
-}
-var adapters_default = {
-  getAdapter,
-  adapters: knownAdapters
-};
-
-// node_modules/axios/lib/core/dispatchRequest.js
-function throwIfCancellationRequested(config) {
-  if (config.cancelToken) {
-    config.cancelToken.throwIfRequested();
-  }
-  if (config.signal && config.signal.aborted) {
-    throw new CanceledError_default(null, config);
-  }
-}
-function elapsedSince(start) {
-  return Math.max(0, Date.now() - start);
-}
-function dispatchRequest(_config) {
-  const config = utils_default.toSafeFlatObject(_config);
-  throwIfCancellationRequested(config);
-  config.headers = AxiosHeaders_default.from(utils_default.getSafeProp(config, "headers"));
-  config.data = transformData.call(config, config.transformRequest);
-  if (["post", "put", "patch"].indexOf(config.method) !== -1) {
-    config.headers.setContentType("application/x-www-form-urlencoded", false);
-  }
-  const adapter = adapters_default.getAdapter(config.adapter || defaults_default.adapter, config);
-  const start = Date.now();
-  return adapter(config).then(function onAdapterResolution(response) {
-    throwIfCancellationRequested(config);
-    response.duration = elapsedSince(start);
-    config.response = response;
-    try {
-      response.data = transformData.call(config, config.transformResponse, response);
-    } finally {
-      delete config.response;
-    }
-    response.headers = AxiosHeaders_default.from(response.headers);
-    return response;
-  }, function onAdapterRejection(reason) {
-    if (!isCancel(reason)) {
-      throwIfCancellationRequested(config);
-      if (reason && reason.response) {
-        reason.response.duration = elapsedSince(start);
-        config.response = reason.response;
-        try {
-          reason.response.data = transformData.call(config, config.transformResponse, reason.response);
-        } finally {
-          delete config.response;
-        }
-        reason.response.headers = AxiosHeaders_default.from(reason.response.headers);
-      }
-    }
-    return Promise.reject(reason);
-  });
-}
-
-// node_modules/axios/lib/helpers/validator.js
-var validators = {};
-["object", "boolean", "number", "function", "string", "symbol"].forEach((type, i) => {
-  validators[type] = function validator(thing) {
-    return typeof thing === type || "a" + (i < 1 ? "n " : " ") + type;
-  };
-});
-var deprecatedWarnings = {};
-validators.transitional = function transitional(validator, version, message) {
-  function formatMessage(opt, desc) {
-    return "[Axios v" + VERSION + "] Transitional option '" + opt + "'" + desc + (message ? ". " + message : "");
-  }
-  return (value, opt, opts) => {
-    if (validator === false) {
-      throw new AxiosError_default(formatMessage(opt, " has been removed" + (version ? " in " + version : "")), AxiosError_default.ERR_DEPRECATED);
-    }
-    if (version && !deprecatedWarnings[opt]) {
-      deprecatedWarnings[opt] = true;
-      console.warn(formatMessage(opt, " has been deprecated since v" + version + " and will be removed in the near future"));
-    }
-    return validator ? validator(value, opt, opts) : true;
-  };
-};
-validators.spelling = function spelling(correctSpelling) {
-  return (value, opt) => {
-    console.warn(`${opt} is likely a misspelling of ${correctSpelling}`);
-    return true;
-  };
-};
-function assertOptions(options, schema, allowUnknown) {
-  if (typeof options !== "object" || options === null) {
-    throw new AxiosError_default("options must be an object", AxiosError_default.ERR_BAD_OPTION_VALUE);
-  }
-  const keys = Object.keys(options);
-  let i = keys.length;
-  while (i-- > 0) {
-    const opt = keys[i];
-    const validator = Object.prototype.hasOwnProperty.call(schema, opt) ? schema[opt] : undefined;
-    if (validator) {
-      const value = options[opt];
-      const result = value === undefined || validator(value, opt, options);
-      if (result !== true) {
-        throw new AxiosError_default("option " + opt + " must be " + result, AxiosError_default.ERR_BAD_OPTION_VALUE);
-      }
-      continue;
-    }
-    if (allowUnknown !== true) {
-      throw new AxiosError_default("Unknown option " + opt, AxiosError_default.ERR_BAD_OPTION);
-    }
-  }
-}
-var validator_default = {
-  assertOptions,
-  validators
-};
-
-// node_modules/axios/lib/core/Axios.js
-var validators2 = validator_default.validators;
-var isHeadersBucket = (value) => {
-  if (value == null || utils_default.isPlainObject(value) || value instanceof AxiosHeaders_default) {
-    return true;
-  }
-  try {
-    return utils_default.isObject(value) && utils_default.getSafeProp(value, Symbol.toStringTag) === "AxiosHeaders" && [
-      "toJSON",
-      "set",
-      "get",
-      "has",
-      "delete",
-      "clear",
-      "normalize",
-      "concat",
-      "toString",
-      Symbol.iterator
-    ].every((method) => utils_default.isFunction(utils_default.getSafeProp(value, method)));
-  } catch (e) {
-    return false;
-  }
-};
-
-class Axios {
-  constructor(instanceConfig) {
-    this.defaults = instanceConfig || {};
-    this.interceptors = {
-      request: new InterceptorManager_default,
-      response: new InterceptorManager_default
-    };
-  }
-  async request(configOrUrl, config) {
-    try {
-      return await this._request(configOrUrl, config);
-    } catch (err) {
-      if (err instanceof Error) {
-        try {
-          let dummy = {};
-          Error.captureStackTrace ? Error.captureStackTrace(dummy) : dummy = new Error;
-          const dummyStack = dummy.stack;
-          let stack = "";
-          if (typeof dummyStack === "string") {
-            const firstNewlineIndex = dummyStack.indexOf(`
-`);
-            stack = firstNewlineIndex === -1 ? "" : dummyStack.slice(firstNewlineIndex + 1);
-          }
-          if (!err.stack) {
-            err.stack = stack;
-          } else if (stack) {
-            const firstNewlineIndex = stack.indexOf(`
-`);
-            const secondNewlineIndex = firstNewlineIndex === -1 ? -1 : stack.indexOf(`
-`, firstNewlineIndex + 1);
-            const duplicateCheckSuffix = secondNewlineIndex === -1 ? stack : stack.slice(secondNewlineIndex + 1);
-            const currentStack = String(err.stack);
-            const causeIndex = getCauseStackIndex(err, currentStack);
-            const stackHead = causeIndex === -1 ? currentStack : currentStack.slice(0, causeIndex);
-            const causeSection = causeIndex === -1 ? "" : currentStack.slice(causeIndex);
-            if (!stackHead.endsWith(duplicateCheckSuffix)) {
-              err.stack = stackHead + `
-` + stack + causeSection;
-            }
-          }
-        } catch (e) {}
-      }
-      throw err;
-    }
-  }
-  _request(configOrUrl, config) {
-    if (typeof configOrUrl === "string") {
-      config = config || {};
-      config.url = configOrUrl;
-    } else {
-      config = configOrUrl || {};
-    }
-    config = mergeConfig(this.defaults, config);
-    const { transitional, paramsSerializer, headers } = config;
-    if (transitional !== undefined) {
-      validator_default.assertOptions(transitional, {
-        silentJSONParsing: validators2.transitional(validators2.boolean),
-        forcedJSONParsing: validators2.transitional(validators2.boolean),
-        clarifyTimeoutError: validators2.transitional(validators2.boolean),
-        legacyInterceptorReqResOrdering: validators2.transitional(validators2.boolean),
-        advertiseZstdAcceptEncoding: validators2.transitional(validators2.boolean),
-        validateStatusUndefinedResolves: validators2.transitional(validators2.boolean),
-        encodeBasicAuthUsername: validators2.transitional(validators2.boolean)
-      }, false);
-    }
-    if (paramsSerializer != null) {
-      if (utils_default.isFunction(paramsSerializer)) {
-        config.paramsSerializer = {
-          serialize: paramsSerializer
-        };
-      } else {
-        validator_default.assertOptions(paramsSerializer, {
-          encode: validators2.function,
-          serialize: validators2.function
-        }, true);
-      }
-    }
-    if (config.allowAbsoluteUrls !== undefined) {} else if (utils_default.hasOwnProp(this.defaults, "allowAbsoluteUrls") && this.defaults.allowAbsoluteUrls !== undefined) {
-      config.allowAbsoluteUrls = this.defaults.allowAbsoluteUrls;
-    } else {
-      config.allowAbsoluteUrls = true;
-    }
-    validator_default.assertOptions(config, {
-      baseUrl: validators2.spelling("baseURL"),
-      withXsrfToken: validators2.spelling("withXSRFToken")
-    }, true);
-    config.method = (utils_default.getSafeProp(config, "method") || utils_default.getSafeProp(this.defaults, "method") || "get").toLowerCase();
-    const commonHeaders = utils_default.getSafeProp(headers, "common");
-    const methodHeaders = utils_default.getSafeProp(headers, config.method);
-    const contextHeaders = headers && utils_default.merge(isHeadersBucket(commonHeaders) ? commonHeaders : undefined, isHeadersBucket(methodHeaders) ? methodHeaders : undefined);
-    headers && utils_default.forEach(methodList_default.concat("common"), (method) => {
-      if (isHeadersBucket(utils_default.getSafeProp(headers, method))) {
-        delete headers[method];
-      }
-    });
-    config.headers = AxiosHeaders_default.concat(contextHeaders, headers);
-    const requestInterceptorChain = [];
-    let synchronousRequestInterceptors = true;
-    this.interceptors.request.forEach(function unshiftRequestInterceptors(interceptor) {
-      if (typeof interceptor.runWhen === "function" && interceptor.runWhen(config) === false) {
-        return;
-      }
-      synchronousRequestInterceptors = synchronousRequestInterceptors && interceptor.synchronous;
-      const transitional = config.transitional || transitional_default;
-      const legacyInterceptorReqResOrdering = transitional && transitional.legacyInterceptorReqResOrdering;
-      if (legacyInterceptorReqResOrdering) {
-        requestInterceptorChain.unshift(interceptor.fulfilled, interceptor.rejected);
-      } else {
-        requestInterceptorChain.push(interceptor.fulfilled, interceptor.rejected);
-      }
-    });
-    const responseInterceptorChain = [];
-    this.interceptors.response.forEach(function pushResponseInterceptors(interceptor) {
-      responseInterceptorChain.push(interceptor.fulfilled, interceptor.rejected);
-    });
-    let promise;
-    let i = 0;
-    let len;
-    if (!synchronousRequestInterceptors) {
-      const chain = [dispatchRequest.bind(this), undefined];
-      chain.unshift(...requestInterceptorChain);
-      chain.push(...responseInterceptorChain);
-      len = chain.length;
-      promise = Promise.resolve(config);
-      while (i < len) {
-        promise = promise.then(chain[i++], chain[i++]);
-      }
-      return promise;
-    }
-    len = requestInterceptorChain.length;
-    let newConfig = config;
-    while (i < len) {
-      const onFulfilled = requestInterceptorChain[i++];
-      const onRejected = requestInterceptorChain[i++];
-      try {
-        newConfig = onFulfilled ? onFulfilled(newConfig) : newConfig;
-      } catch (error) {
-        if (!onRejected) {
-          promise = Promise.reject(error);
-          break;
-        }
-        try {
-          const rejectedResult = onRejected.call(this, error);
-          if (utils_default.isThenable(rejectedResult)) {
-            promise = Promise.resolve(rejectedResult).then(() => dispatchRequest.call(this, newConfig));
-          }
-        } catch (rejectedError) {
-          promise = Promise.reject(rejectedError);
-        }
-        break;
-      }
-    }
-    if (!promise) {
-      try {
-        promise = dispatchRequest.call(this, newConfig);
-      } catch (error) {
-        promise = Promise.reject(error);
-      }
-    }
-    i = 0;
-    len = responseInterceptorChain.length;
-    while (i < len) {
-      promise = promise.then(responseInterceptorChain[i++], responseInterceptorChain[i++]);
-    }
-    return promise;
-  }
-  getUri(config) {
-    config = mergeConfig(this.defaults, config);
-    const fullPath = buildFullPath(config.baseURL, config.url, config.allowAbsoluteUrls, config);
-    return buildURL(fullPath, config.params, config.paramsSerializer);
-  }
-}
-utils_default.forEach(["delete", "get", "head", "options"], function forEachMethodNoData(method) {
-  Axios.prototype[method] = async function(url, config) {
-    return this.request(mergeConfig(config || {}, {
-      method,
-      url,
-      data: config && utils_default.hasOwnProp(config, "data") ? config.data : undefined
-    }));
-  };
-});
-utils_default.forEach(["post", "put", "patch", "query"], function forEachMethodWithData(method) {
-  function generateHTTPMethod(isForm) {
-    return async function httpMethod(url, data, config) {
-      return this.request(mergeConfig(config || {}, {
-        method,
-        headers: isForm ? {
-          "Content-Type": "multipart/form-data"
-        } : {},
-        url,
-        data
-      }));
-    };
-  }
-  Axios.prototype[method] = generateHTTPMethod();
-  if (method !== "query") {
-    Axios.prototype[method + "Form"] = generateHTTPMethod(true);
-  }
-});
-var Axios_default = Axios;
-
-// node_modules/axios/lib/cancel/CancelToken.js
-class CancelToken {
-  constructor(executor) {
-    if (typeof executor !== "function") {
-      throw new TypeError("executor must be a function.");
-    }
-    let resolvePromise;
-    this.promise = new Promise(function promiseExecutor(resolve) {
-      resolvePromise = resolve;
-    });
-    const token = this;
-    this.promise.then((cancel) => {
-      if (!token._listeners)
-        return;
-      let i = token._listeners.length;
-      while (i-- > 0) {
-        token._listeners[i](cancel);
-      }
-      token._listeners = null;
-    });
-    this.promise.then = (onfulfilled) => {
-      let _resolve;
-      const promise = new Promise((resolve) => {
-        token.subscribe(resolve);
-        _resolve = resolve;
-      }).then(onfulfilled);
-      promise.cancel = function reject() {
-        token.unsubscribe(_resolve);
-      };
-      return promise;
-    };
-    executor(function cancel(message, config, request) {
-      if (token.reason) {
-        return;
-      }
-      token.reason = new CanceledError_default(message, config, request);
-      resolvePromise(token.reason);
-    });
-  }
-  throwIfRequested() {
-    if (this.reason) {
-      throw this.reason;
-    }
-  }
-  subscribe(listener) {
-    if (this.reason) {
-      listener(this.reason);
-      return;
-    }
-    if (this._listeners) {
-      this._listeners.push(listener);
-    } else {
-      this._listeners = [listener];
-    }
-  }
-  unsubscribe(listener) {
-    if (!this._listeners) {
-      return;
-    }
-    const index = this._listeners.indexOf(listener);
-    if (index !== -1) {
-      this._listeners.splice(index, 1);
-    }
-  }
-  toAbortSignal() {
-    const controller = new AbortController;
-    const abort = (err) => {
-      controller.abort(err);
-    };
-    this.subscribe(abort);
-    controller.signal.unsubscribe = () => this.unsubscribe(abort);
-    return controller.signal;
-  }
-  static source() {
-    let cancel;
-    const token = new CancelToken(function executor(c) {
-      cancel = c;
-    });
-    return {
-      token,
-      cancel
-    };
-  }
-}
-var CancelToken_default = CancelToken;
-
-// node_modules/axios/lib/helpers/spread.js
-function spread(callback) {
-  return function wrap(arr) {
-    return callback.apply(null, arr);
-  };
-}
-
-// node_modules/axios/lib/helpers/isAxiosError.js
-function isAxiosError(payload) {
-  return utils_default.isObject(payload) && payload.isAxiosError === true;
-}
-
-// node_modules/axios/lib/helpers/HttpStatusCode.js
-var HttpStatusCode = {
-  Continue: 100,
-  SwitchingProtocols: 101,
-  Processing: 102,
-  EarlyHints: 103,
-  Ok: 200,
-  Created: 201,
-  Accepted: 202,
-  NonAuthoritativeInformation: 203,
-  NoContent: 204,
-  ResetContent: 205,
-  PartialContent: 206,
-  MultiStatus: 207,
-  AlreadyReported: 208,
-  ImUsed: 226,
-  MultipleChoices: 300,
-  MovedPermanently: 301,
-  Found: 302,
-  SeeOther: 303,
-  NotModified: 304,
-  UseProxy: 305,
-  Unused: 306,
-  TemporaryRedirect: 307,
-  PermanentRedirect: 308,
-  BadRequest: 400,
-  Unauthorized: 401,
-  PaymentRequired: 402,
-  Forbidden: 403,
-  NotFound: 404,
-  MethodNotAllowed: 405,
-  NotAcceptable: 406,
-  ProxyAuthenticationRequired: 407,
-  RequestTimeout: 408,
-  Conflict: 409,
-  Gone: 410,
-  LengthRequired: 411,
-  PreconditionFailed: 412,
-  PayloadTooLarge: 413,
-  ContentTooLarge: 413,
-  UriTooLong: 414,
-  UnsupportedMediaType: 415,
-  RangeNotSatisfiable: 416,
-  ExpectationFailed: 417,
-  ImATeapot: 418,
-  MisdirectedRequest: 421,
-  UnprocessableEntity: 422,
-  UnprocessableContent: 422,
-  Locked: 423,
-  FailedDependency: 424,
-  TooEarly: 425,
-  UpgradeRequired: 426,
-  PreconditionRequired: 428,
-  TooManyRequests: 429,
-  RequestHeaderFieldsTooLarge: 431,
-  UnavailableForLegalReasons: 451,
-  InternalServerError: 500,
-  NotImplemented: 501,
-  BadGateway: 502,
-  ServiceUnavailable: 503,
-  GatewayTimeout: 504,
-  HttpVersionNotSupported: 505,
-  VariantAlsoNegotiates: 506,
-  InsufficientStorage: 507,
-  LoopDetected: 508,
-  NotExtended: 510,
-  NetworkAuthenticationRequired: 511,
-  WebServerReturnsAnUnknownError: 520,
-  WebServerIsDown: 521,
-  ConnectionTimedOut: 522,
-  OriginIsUnreachable: 523,
-  TimeoutOccurred: 524,
-  SslHandshakeFailed: 525,
-  InvalidSslCertificate: 526
-};
-Object.entries(HttpStatusCode).forEach(([key, value]) => {
-  if (HttpStatusCode[value] === undefined) {
-    HttpStatusCode[value] = key;
-  }
-});
-var HttpStatusCode_default = HttpStatusCode;
-
-// node_modules/axios/lib/axios.js
-function createInstance(defaultConfig) {
-  const context = new Axios_default(defaultConfig);
-  const instance = bind(Axios_default.prototype.request, context);
-  utils_default.extend(instance, Axios_default.prototype, context, { allOwnKeys: true });
-  utils_default.extend(instance, context, null, { allOwnKeys: true });
-  instance.create = function create(instanceConfig) {
-    return createInstance(mergeConfig(defaultConfig, instanceConfig));
-  };
-  return instance;
-}
-var axios = createInstance(defaults_default);
-axios.Axios = Axios_default;
-axios.CanceledError = CanceledError_default;
-axios.CancelToken = CancelToken_default;
-axios.isCancel = isCancel;
-axios.VERSION = VERSION;
-axios.toFormData = toFormData_default;
-axios.AxiosError = AxiosError_default;
-axios.Cancel = axios.CanceledError;
-axios.all = function all(promises) {
-  return Promise.all(promises);
-};
-axios.spread = spread;
-axios.isAxiosError = isAxiosError;
-axios.mergeConfig = mergeConfig;
-axios.AxiosHeaders = AxiosHeaders_default;
-axios.formToJSON = (thing) => formDataToJSON_default(utils_default.isHTMLForm(thing) ? new FormData(thing) : thing);
-axios.getAdapter = adapters_default.getAdapter;
-axios.HttpStatusCode = HttpStatusCode_default;
-axios.default = axios;
-var axios_default = axios;
-
-// node_modules/axios/index.js
-var {
-  Axios: Axios2,
-  AxiosError: AxiosError2,
-  CanceledError: CanceledError2,
-  isCancel: isCancel2,
-  CancelToken: CancelToken2,
-  VERSION: VERSION2,
-  all,
-  Cancel,
-  isAxiosError: isAxiosError2,
-  spread: spread2,
-  toFormData: toFormData2,
-  AxiosHeaders: AxiosHeaders2,
-  HttpStatusCode: HttpStatusCode2,
-  formToJSON,
-  getAdapter: getAdapter2,
-  mergeConfig: mergeConfig2,
-  create
-} = axios_default;
-
 // src/clients/rest.ts
-var RestClientEventsSchema = ClientEventsSchema.extend({}).describe("REST client events");
+var loadAxios = () => {
+  const mod = require_axios();
+  return mod.default ?? mod;
+};
+var RestRequestRecordSchema = object({
+  id: string2().describe("Unique id that pairs this request with its response event"),
+  method: string2().describe("HTTP method, uppercased"),
+  url: string2().describe("Request path as passed, relative to baseURL"),
+  baseURL: string2().describe("The base URL the path is sent against"),
+  params: any().optional().describe("Query parameters, sensitive keys redacted"),
+  body: any().optional().describe("Request body, sensitive keys redacted"),
+  headers: record(string2(), string2()).describe("Merged request headers, auth and cookie values redacted"),
+  startedAt: number2().describe("Epoch milliseconds when the request started")
+}).describe("A REST request, redacted for logs and inspectors");
+var RestResponseRecordSchema = RestRequestRecordSchema.extend({
+  ok: boolean2().describe("True for a 2xx response or a cache hit"),
+  status: number2().optional().describe("HTTP status; absent for a cache hit or a connection failure"),
+  statusText: string2().optional().describe("HTTP status text"),
+  responseHeaders: record(string2(), string2()).optional().describe("Response headers, cookie values redacted"),
+  data: any().optional().describe("Parsed response body, sensitive keys redacted"),
+  durationMs: number2().describe("Milliseconds from start to finish"),
+  cached: boolean2().describe("True when the response came from the response cache"),
+  error: object({
+    message: string2(),
+    code: string2().optional()
+  }).optional().describe("Set when the request failed")
+}).describe("A finished REST request, redacted for logs and inspectors");
+var RestClientEventsSchema = ClientEventsSchema.extend({
+  request: tuple([RestRequestRecordSchema]).describe("Emitted before each request is sent, after beforeRequest() has run"),
+  response: tuple([RestResponseRecordSchema]).describe("Emitted when each request finishes: success, HTTP error, connection failure, or cache hit")
+}).describe("REST client events");
+var SENSITIVE_KEY = /authorization|cookie|token|secret|api[-_]?key|password|passwd|session|credential|signature/i;
+var REDACTED = "[redacted]";
+function isPlainObject3(value) {
+  if (!value || typeof value !== "object")
+    return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === null || Object.getPrototypeOf(proto) === null;
+}
+function redactRestPayload(value, depth = 0) {
+  if (depth > 6 || value === null || typeof value !== "object")
+    return value;
+  if (Array.isArray(value))
+    return value.map((v) => redactRestPayload(v, depth + 1));
+  if (!isPlainObject3(value))
+    return value;
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = SENSITIVE_KEY.test(k) ? REDACTED : redactRestPayload(v, depth + 1);
+  }
+  return out;
+}
+function redactHeaders(headers) {
+  const plain = typeof headers?.toJSON === "function" ? headers.toJSON() : headers ?? {};
+  const out = {};
+  for (const [k, v] of Object.entries(plain)) {
+    if (v === undefined || v === null || typeof v === "object")
+      continue;
+    out[k] = SENSITIVE_KEY.test(k) ? REDACTED : String(v);
+  }
+  return out;
+}
 var RestClientCacheSchema = object({
   ttl: number2().optional().describe("Time-to-live in seconds for cached responses (default 300)"),
   methods: array(string2()).optional().describe("HTTP methods to cache (default ['GET'])"),
@@ -48279,6 +48255,9 @@ var RestClientCacheSchema = object({
 var RestClientOptionsSchema = ClientOptionsSchema.extend({
   cache: union([boolean2(), RestClientCacheSchema]).optional().describe("Shared TTL response cache backed by the diskCache feature. `true` enables defaults (GET only, 300s TTL); an object configures ttl/methods/path. Only successful responses are cached — errors always pass through, and non-cacheable methods always hit the network. Bypass or override per request via the `cache` field in the request options.")
 }).describe("REST client options");
+var RestClientStateSchema = ClientStateSchema.extend({
+  throwOnError: boolean2().default(false).describe("Whether a failed request throws. Starts from the throwOnError option; change it with throwOnErrors()")
+}).describe("REST client state");
 
 class RestClient extends Client {
   axios;
@@ -48286,13 +48265,15 @@ class RestClient extends Client {
   static stability = "core";
   static category = "networking";
   static eventsSchema = RestClientEventsSchema;
+  static stateSchema = RestClientStateSchema;
   static optionsSchema = RestClientOptionsSchema;
   static {
     Client.register(this, "rest");
   }
   constructor(options, context) {
     super(options, context);
-    this.axios = axios_default.create({
+    this.throwOnErrors(!!this.options.throwOnError);
+    this.axios = loadAxios().create({
       baseURL: this.baseURL
     });
     if (this.useJSON) {
@@ -48304,6 +48285,10 @@ class RestClient extends Client {
     }
   }
   async beforeRequest() {}
+  throwOnErrors(enabled = true) {
+    this.state.set("throwOnError", enabled);
+    return this;
+  }
   get useJSON() {
     return !!this.options.json;
   }
@@ -48374,22 +48359,103 @@ class RestClient extends Client {
     } catch {}
   }
   async request(config) {
-    await this.beforeRequest();
-    const { cache: perRequest, ...axiosConfig } = config;
-    const cached = await this.cacheLookup(axiosConfig, perRequest);
-    if (cached?.hit)
-      return cached.value;
-    return this.axios(axiosConfig).then(async (r) => {
-      if (cached)
-        await this.cacheStore(cached.key, cached.ttl, r.data);
-      return r.data;
-    }).catch((e) => {
-      if (e.isAxiosError) {
-        return this.handleError(e);
-      } else {
-        throw e;
+    return this.perform(config, config.throwOnError ?? !!this.state.get("throwOnError"));
+  }
+  async perform(config, throwOnError) {
+    const result = await this.send(config);
+    if (result.ok)
+      return result.data;
+    if (!result.error?.isAxiosError)
+      throw result.error;
+    if (!throwOnError)
+      return this.handleError(result.error);
+    this.emit("failure", result.error);
+    throw this.requestError(config, result.error);
+  }
+  requestError(config, e) {
+    const method = String(config.method || "GET").toUpperCase();
+    const status = e.response?.status;
+    const data = e.response?.data;
+    let summary = "";
+    if (data !== undefined) {
+      try {
+        summary = typeof data === "string" ? data : JSON.stringify(data);
+      } catch {
+        summary = String(data);
       }
-    });
+      if (summary.length > 300)
+        summary = `${summary.slice(0, 300)}…`;
+    }
+    const reason = status ? `status ${status}${summary ? `: ${summary}` : ""}` : `${e.code || e.message}`;
+    const error = new Error(`${method} ${config.url} failed with ${reason}`);
+    error.status = status;
+    error.code = e.code;
+    error.data = data;
+    error.headers = e.response?.headers;
+    error.cause = e;
+    return error;
+  }
+  async send(config) {
+    await this.beforeRequest();
+    const { cache: perRequest, throwOnError: _throwOnError, ...axiosConfig } = config;
+    const watched = this._events.hasListeners("request") || this._events.hasListeners("response");
+    const record2 = watched ? this.requestRecord(axiosConfig) : undefined;
+    if (record2)
+      this.emit("request", record2);
+    const finish = (fields) => {
+      if (!record2)
+        return;
+      this.emit("response", { ...record2, ...fields, durationMs: Date.now() - record2.startedAt });
+    };
+    const cached = await this.cacheLookup(axiosConfig, perRequest);
+    if (cached?.hit) {
+      finish({ ok: true, cached: true, data: redactRestPayload(cached.value) });
+      return { ok: true, data: cached.value };
+    }
+    try {
+      const response = await this.axios(axiosConfig);
+      if (cached)
+        await this.cacheStore(cached.key, cached.ttl, response.data);
+      finish({
+        ok: true,
+        cached: false,
+        status: response.status,
+        statusText: response.statusText,
+        responseHeaders: redactHeaders(response.headers),
+        data: redactRestPayload(response.data)
+      });
+      return { ok: true, data: response.data };
+    } catch (e) {
+      finish({
+        ok: false,
+        cached: false,
+        status: e?.response?.status,
+        statusText: e?.response?.statusText,
+        responseHeaders: e?.response ? redactHeaders(e.response.headers) : undefined,
+        data: redactRestPayload(e?.response?.data),
+        error: { message: String(e?.message ?? e), code: e?.code }
+      });
+      return { ok: false, error: e };
+    }
+  }
+  requestRecord(config) {
+    const method = String(config.method || "GET").toUpperCase();
+    const defaults = this.axios.defaults.headers ?? {};
+    const headers = {
+      ...redactHeaders(defaults.common),
+      ...redactHeaders(defaults[method.toLowerCase()]),
+      ...redactHeaders(config.headers)
+    };
+    return {
+      id: this.container.utils.uuid(),
+      method,
+      url: config.url ?? "",
+      baseURL: this.baseURL,
+      params: redactRestPayload(config.params),
+      body: redactRestPayload(config.data),
+      headers,
+      startedAt: Date.now()
+    };
   }
   async patch(url, data = {}, options = {}) {
     return this.request({ ...options, method: "PATCH", url, data });
@@ -48415,42 +48481,7 @@ class RestClient extends Client {
     };
   }
   async requestOrThrow(config) {
-    await this.beforeRequest();
-    const { cache: perRequest, ...axiosConfig } = config;
-    const cached = await this.cacheLookup(axiosConfig, perRequest);
-    if (cached?.hit)
-      return cached.value;
-    try {
-      const response = await this.axios(axiosConfig);
-      if (cached)
-        await this.cacheStore(cached.key, cached.ttl, response.data);
-      return response.data;
-    } catch (e) {
-      if (!e?.isAxiosError)
-        throw e;
-      this.emit("failure", e);
-      const method = String(config.method || "GET").toUpperCase();
-      const status = e.response?.status;
-      const data = e.response?.data;
-      let summary = "";
-      if (data !== undefined) {
-        try {
-          summary = typeof data === "string" ? data : JSON.stringify(data);
-        } catch {
-          summary = String(data);
-        }
-        if (summary.length > 300)
-          summary = `${summary.slice(0, 300)}…`;
-      }
-      const reason = status ? `status ${status}${summary ? `: ${summary}` : ""}` : `${e.code || e.message}`;
-      const error = new Error(`${method} ${config.url} failed with ${reason}`);
-      error.status = status;
-      error.code = e.code;
-      error.data = data;
-      error.headers = e.response?.headers;
-      error.cause = e;
-      throw error;
-    }
+    return this.perform(config, true);
   }
   async getOrThrow(url, params = {}, options = {}) {
     return this.requestOrThrow({ ...options, method: "GET", url, params });
@@ -48474,7 +48505,7 @@ class GraphClient extends RestClient {
   static stability = "stable";
   static category = "networking";
   static optionsSchema = GraphClientOptionsSchema;
-  static eventsSchema = GraphClientEventsSchema;
+  static eventsSchema = RestClientEventsSchema.extend(GraphClientEventsSchema.shape);
   static {
     Client.register(this, "graph");
   }
@@ -48493,7 +48524,7 @@ class GraphClient extends RestClient {
       body.variables = variables;
     if (operationName)
       body.operationName = operationName;
-    const response = await this.postOrThrow(this.endpoint, body);
+    const response = await this.post(this.endpoint, body, { throwOnError: true });
     if (response?.errors?.length) {
       this.emit("graphqlError", response.errors);
       this.emit("failure", response.errors);
@@ -48656,83 +48687,1230 @@ class WebSocketClient extends Client {
     }, delay);
   }
 }
-// node_modules/isomorphic-ws/browser.js
-var ws = null;
-if (typeof WebSocket !== "undefined") {
-  ws = WebSocket;
-} else if (typeof MozWebSocket !== "undefined") {
-  ws = MozWebSocket;
-} else if (typeof global !== "undefined") {
-  ws = global.WebSocket || global.MozWebSocket;
-} else if (typeof window !== "undefined") {
-  ws = window.WebSocket || window.MozWebSocket;
-} else if (typeof self !== "undefined") {
-  ws = self.WebSocket || self.MozWebSocket;
-}
-var browser_default2 = ws;
-
-// src/web/clients/socket.ts
-class SocketClient extends WebSocketClient {
-  static shortcut = "clients.websocket";
-  static eventsSchema = WebSocketClientEventsSchema;
-  static {
-    Client.register(this, "websocket");
+// src/schemas/chat-service.ts
+var ChatSettingsSchema = object({
+  model: string2().nullable().optional().describe("Model the next turn requests. Null restores the assistant default."),
+  provider: string2().nullable().optional().describe("Provider id to route through (see modelProviders). Null restores the assistant default."),
+  reasoningEffort: _enum2(["minimal", "low", "medium", "high", "xhigh"]).nullable().optional().describe("How hard a thinking model reasons. Null = model default."),
+  maxTokens: number2().nullable().optional().describe("Maximum output tokens per completion. Null restores the assistant default."),
+  temperature: number2().nullable().optional().describe("Sampling temperature (0-2). Null restores the assistant default."),
+  topP: number2().nullable().optional().describe("Nucleus sampling cutoff (0-1). Null restores the assistant default."),
+  topK: number2().nullable().optional().describe("Top-K sampling, for local and Anthropic models. Null restores the assistant default."),
+  frequencyPenalty: number2().nullable().optional().describe("Frequency penalty (-2 to 2). Null restores the assistant default."),
+  presencePenalty: number2().nullable().optional().describe("Presence penalty (-2 to 2). Null restores the assistant default."),
+  stop: array(string2()).nullable().optional().describe("Stop sequences. Null restores the assistant default."),
+  extra: record(string2(), unknown()).optional().describe("Settings the host application defines. Merged key by key; a null value clears that key. The server stores them and tells the host through onSettings.")
+}).describe("Per-session overrides. The server merges the keys you send; null clears one.");
+var ChatRemoteToolSchema = object({
+  name: string2().regex(/^[a-zA-Z0-9_-]{1,64}$/).describe("Tool name the model sees. Letters, digits, _ and - only."),
+  description: string2().describe("What the tool does, for the model."),
+  parameters: record(string2(), unknown()).default({ type: "object", properties: {} }).describe("JSON Schema (type: object) for the arguments."),
+  timeoutMs: number2().int().positive().optional().describe("How long the server waits for the client to answer a call. Default: the server option toolTimeoutMs.")
+}).describe("A tool that runs in the client. The model calls it on the server, the server forwards the call over the socket.");
+var ChatAttachmentSchema = object({
+  kind: string2().describe('What the file is: "image", "video", "audio" or "file".'),
+  path: string2().describe("Where the host can find the file: a path or URL the host understands. The server never reads it."),
+  mimeType: string2().optional().describe('MIME type, e.g. "image/png".'),
+  alt: string2().optional().describe("Short description, used as the alt text of the reference kept in history."),
+  filename: string2().optional().describe("Display name."),
+  bytes: number2().optional().describe("File size in bytes.")
+}).describe("A file sent with a user message. The server option resolveAttachment turns it into model input.");
+var tokenCounts = {
+  prompt: number2().describe("Input tokens."),
+  completion: number2().describe("Output tokens."),
+  total: number2().describe("Input plus output tokens."),
+  cachedTokens: number2().optional().describe("Input tokens served from the provider cache."),
+  reasoningTokens: number2().optional().describe("Output tokens spent on reasoning.")
+};
+var ChatTokenUsageSchema = object({
+  ...tokenCounts,
+  turn: object(tokenCounts).nullable().optional().describe("Counts for the turn that just finished. Null in a snapshot."),
+  cost: number2().optional().describe("Estimated cost of the session so far, in dollars."),
+  contextTokens: number2().optional().describe("Tokens the model saw on its last call: the size of the context now."),
+  contextExact: boolean2().optional().describe("True when contextTokens came from the provider, false when it is an estimate."),
+  contextWindow: number2().optional().describe("Context window of the current model, in tokens.")
+}).describe("Token counts. The top-level prompt, completion and total cover the whole session.");
+var ChatTranscriptToolSchema = object({
+  id: string2(),
+  name: string2(),
+  args: string2().optional().describe("Arguments as JSON text."),
+  result: string2().optional().describe("Result text the model saw, capped."),
+  ok: boolean2().optional().describe("False when the tool failed.")
+});
+var ChatTranscriptPartSchema = discriminatedUnion("type", [
+  object({ type: literal("text"), text: string2() }).describe("A block of answer text."),
+  object({ type: literal("tool"), id: string2().describe("Id of an entry in tools.") }).describe("A tool call, at the place it happened.")
+]);
+var ChatTranscriptEntrySchema = object({
+  id: string2().optional().describe("Stable message id. For a user message it is the messageId the client sent."),
+  timestamp: string2().optional().describe("ISO time the message was sent (user) or finished (assistant)."),
+  role: _enum2(["user", "assistant"]),
+  text: string2(),
+  replyTo: string2().optional().describe("Assistant entries: id of the user message this answers."),
+  kind: _enum2(["steer", "server"]).optional().describe("User entries only. steer = sent into a running turn. server = put in by the server (wake)."),
+  from: string2().optional().describe("Who sent a server message."),
+  attachments: array(ChatAttachmentSchema).optional().describe("Files sent with a user message."),
+  tools: array(ChatTranscriptToolSchema).optional().describe("Tool calls the assistant made in this reply, in order."),
+  parts: array(ChatTranscriptPartSchema).optional().describe("Assistant entries: text blocks and tool calls in the order they happened.")
+}).describe("One user message, or one assistant reply with the tool calls it made.");
+var ChatSessionStatusSchema = _enum2(["idle", "running"]).describe("running = a turn is in progress.");
+var ChatQueuedMessageSchema = object({
+  messageId: string2(),
+  turnId: string2().describe("The turn this message becomes when it starts."),
+  text: string2(),
+  position: number2().int().describe("1 = next to run."),
+  attachments: array(ChatAttachmentSchema).optional()
+}).describe("A user message waiting behind the running turn.");
+var ChatFailedTurnSchema = object({
+  retryId: string2().describe("Pass to retry_turn to retry exactly this failure."),
+  turnId: string2(),
+  messageId: string2().describe("The user message whose turn failed."),
+  error: string2().describe("Error message to show."),
+  errorClass: string2().describe('Error name, e.g. "RateLimitError".'),
+  retryable: boolean2().describe("False when the assistant kept no record to retry from."),
+  at: string2().describe("ISO time of the failure.")
+}).describe("The last turn failed and can be retried. Cleared by the next turn that completes.");
+var ChatThreadSummarySchema = object({
+  threadId: string2(),
+  sessionId: string2().describe("Pass to init to resume this thread."),
+  assistant: string2(),
+  title: string2(),
+  messageCount: number2().int(),
+  updatedAt: string2(),
+  turnInProgress: boolean2().optional().describe("True when the session is in memory and running a turn."),
+  metadata: record(string2(), unknown()).optional().describe('Public metadata the host stored on the thread. Keys that start with "_" are never sent.')
+});
+var sessionRef = { sessionId: string2().describe("From the init reply.") };
+var threadRef = {
+  sessionId: string2().describe("Session id of the thread, from a thread summary."),
+  assistant: string2().optional().describe("Assistant the thread belongs to. Default: the open session, or the server default.")
+};
+var base = { sessionId: string2() };
+var turn = { ...base, turnId: string2() };
+var turnStartEvent = object({
+  type: literal("turn_start"),
+  ...turn,
+  text: string2(),
+  messageId: string2().optional().describe("Id of the user message. The id the client sent, or one the server made."),
+  assistantMessageId: string2().optional().describe("Id the reply will have in the transcript."),
+  timestamp: string2().optional().describe("ISO time the user message was accepted."),
+  source: string2().optional().describe('"user", "server" (wake), "retry", or a name the host chose.'),
+  from: string2().optional().describe("Who sent a server message."),
+  retry: boolean2().optional().describe("True when this turn retries a failed one. No new user message was added."),
+  attachments: array(ChatAttachmentSchema).optional()
+}).describe("A turn began for this user message.");
+var chunkEvent = object({ type: literal("chunk"), ...turn, text: string2() }).describe("Streamed answer text.");
+var reasoningEvent = object({ type: literal("reasoning"), ...turn, text: string2() }).describe("Streamed thinking text. Never part of the answer. With the server option gateReasoning, only sockets that set capabilities.reasoning get it.");
+var segmentEndEvent = object({ type: literal("segment_end"), ...turn }).describe("Text stopped and a tool call follows. Close the current text block.");
+var toolStartEvent = object({
+  type: literal("tool_start"),
+  ...turn,
+  id: string2(),
+  name: string2(),
+  args: unknown(),
+  remote: boolean2().describe("True when a client runs this tool."),
+  startedAt: number2().optional().describe("Epoch milliseconds."),
+  argsText: string2().optional().describe("Arguments as JSON text, capped."),
+  argsTruncated: boolean2().optional().describe("True when argsText was cut.")
+});
+var toolEndEvent = object({
+  type: literal("tool_end"),
+  ...turn,
+  id: string2(),
+  name: string2(),
+  ok: boolean2(),
+  result: string2().optional().describe("Capped."),
+  durationMs: number2(),
+  endedAt: number2().optional().describe("Epoch milliseconds."),
+  error: string2().optional().describe("Error message, when ok is false."),
+  resultLength: number2().optional().describe("Length of the result before the cap, so a client can say how much was cut.")
+});
+var steeredEvent = object({
+  type: literal("steered"),
+  ...turn,
+  text: string2(),
+  messageId: string2().optional().describe("Id from the steer request.")
+}).describe("A steer reached the model. It is now a user message in the transcript.");
+var ChatLiveEventSchema = discriminatedUnion("type", [chunkEvent, segmentEndEvent, toolStartEvent, toolEndEvent, steeredEvent]);
+var ChatSessionSnapshotSchema = object({
+  protocolVersion: number2().optional().describe("CHAT_PROTOCOL_VERSION of the server."),
+  sessionId: string2(),
+  assistant: string2().describe("Assistant name from assistantsManager."),
+  threadId: string2().describe("conversationHistory thread the session persists to."),
+  generation: number2().int().optional().describe("Goes up by one each time the session is cleared."),
+  status: ChatSessionStatusSchema,
+  turnId: string2().nullable().describe("The running turn, when status is running."),
+  messageId: string2().nullable().optional().describe("User message of the running turn."),
+  assistantMessageId: string2().nullable().optional().describe("Id the running turn's reply will have."),
+  partial: string2().describe("Deprecated, use live. Text streamed so far by the running turn. Empty when idle."),
+  live: array(ChatLiveEventSchema).optional().describe("Event frames of the running turn, in order, with adjacent chunks merged. Replay them after the transcript to rebuild the reply so far, tool calls included. Empty when idle."),
+  liveTruncated: boolean2().optional().describe("True when the oldest live frames were dropped because the turn outgrew the buffer."),
+  queued: number2().int().describe("User messages waiting behind the running turn."),
+  queue: array(ChatQueuedMessageSchema).optional().describe("The waiting messages, next first."),
+  failedTurn: ChatFailedTurnSchema.nullable().optional().describe("Set when the last turn failed, so a client that reconnects can still offer Retry."),
+  settings: ChatSettingsSchema,
+  model: string2().describe("Model the next turn uses."),
+  tools: array(string2()).describe("Every tool name the assistant has, server and client."),
+  remoteTools: array(string2()).describe("Tool names this connection registered."),
+  usage: ChatTokenUsageSchema,
+  metadata: record(string2(), unknown()).optional().describe("Public metadata the host stored on the session."),
+  transcript: array(ChatTranscriptEntrySchema).describe("The conversation. While a turn runs it stops at that turn's user message; live holds the rest."),
+  hasMoreHistory: boolean2().optional().describe("True when init asked for a transcriptLimit and older entries exist. Page them with history.")
+}).describe("Everything a client needs to render a session. Returned by init.");
+var ChatRequestSchemas = {
+  auth: {
+    input: object({ token: string2() }).describe("Authenticate the socket. Required first when the server has a token."),
+    output: object({ ok: literal(true) })
+  },
+  init: {
+    input: object({
+      sessionId: string2().optional().describe("Resume this session (or its persisted thread). Omit to start a new one."),
+      assistant: string2().optional().describe("Assistant name. Default: the server option defaultAssistant."),
+      capabilities: record(string2(), unknown()).optional().describe("What this client can do, e.g. { reasoning: true }. The host reads them to decide what to send and which socket to ask."),
+      transcriptLimit: number2().int().positive().optional().describe("Return only the newest entries in the snapshot. Page the rest with history.")
+    }).describe("Open or resume a session and subscribe this socket to its events."),
+    output: ChatSessionSnapshotSchema
+  },
+  user_message: {
+    input: object({
+      ...sessionRef,
+      text: string2().describe("The message. May be empty when attachments are sent."),
+      messageId: string2().optional().describe("Client id for the message. It becomes the transcript entry id. Sending the same id twice runs one turn."),
+      attachments: array(ChatAttachmentSchema).optional().describe("Files to send with the message.")
+    }).describe("Send a user message. Starts a turn, or queues behind the running one."),
+    output: object({
+      turnId: string2(),
+      queued: boolean2(),
+      messageId: string2().optional().describe("The message id: yours, or one the server made."),
+      position: number2().int().optional().describe("Place in the queue, when queued."),
+      duplicate: boolean2().optional().describe("True when this messageId was already accepted. No new turn was started.")
+    })
+  },
+  steer: {
+    input: object({
+      ...sessionRef,
+      text: string2().min(1),
+      messageId: string2().optional().describe("Client id, echoed on steer_accepted, steered and steer_dropped.")
+    }).describe("Inject a message into the running turn, between tool calls."),
+    output: object({
+      accepted: boolean2().describe("False when no turn is running; send user_message instead."),
+      messageId: string2().optional()
+    })
+  },
+  abort: {
+    input: object(sessionRef).describe("Stop the running turn. Queued messages are dropped. The turn always ends with turn_failed, aborted: true."),
+    output: object({ aborted: boolean2() })
+  },
+  unqueue: {
+    input: object({ ...sessionRef, messageId: string2() }).describe("Remove a queued message before it starts."),
+    output: object({ removed: boolean2().describe("False when the message is not queued.") })
+  },
+  send_now: {
+    input: object({ ...sessionRef, messageId: string2() }).describe("Send a queued message into the running turn as a steer. A message with attachments, or one the turn does not accept, moves to the front of the queue."),
+    output: object({ result: _enum2(["steered", "front", "missing"]).describe("missing = the message is not queued.") })
+  },
+  retry_turn: {
+    input: object({ ...sessionRef, retryId: string2().optional().describe("From the failed turn. When set, the retry is rejected if another failure took its place.") }).describe("Run the failed turn again. The user message is not added twice."),
+    output: object({ turnId: string2(), queued: boolean2() })
+  },
+  set_settings: {
+    input: object({ ...sessionRef, settings: ChatSettingsSchema }),
+    output: ChatSettingsSchema
+  },
+  register_tools: {
+    input: object({ ...sessionRef, tools: array(ChatRemoteToolSchema) }).describe("Give the assistant tools that run in this client. Replaces any tool of the same name this socket registered."),
+    output: object({ tools: array(string2()) })
+  },
+  unregister_tools: {
+    input: object({ ...sessionRef, names: array(string2()) }),
+    output: object({ tools: array(string2()) })
+  },
+  history: {
+    input: object({
+      ...sessionRef,
+      before: string2().optional().describe("Entry id. Return the entries older than this one."),
+      limit: number2().int().positive().max(100).optional().describe("Page size, at most 100. With neither before nor limit the whole transcript is returned (deprecated; page instead).")
+    }),
+    output: object({
+      transcript: array(ChatTranscriptEntrySchema).describe("Oldest first."),
+      hasMore: boolean2().optional().describe("True when older entries exist. Ask again with before set to the first entry's id."),
+      total: number2().int().optional().describe("Entries in the whole transcript.")
+    })
+  },
+  threads: {
+    input: object({
+      assistant: string2().optional(),
+      metadata: record(string2(), unknown()).optional().describe("Return only threads whose public metadata has these values.")
+    }),
+    output: object({ threads: array(ChatThreadSummarySchema) })
+  },
+  delete_thread: {
+    input: object(threadRef).describe("Delete a persisted thread. A session in memory for it is stopped and dropped."),
+    output: object({ deleted: boolean2() })
+  },
+  rename_thread: {
+    input: object({ ...threadRef, title: string2().min(1) }).describe("Give a persisted thread a title."),
+    output: object({ renamed: boolean2().describe("False when the thread has not been saved yet.") })
+  },
+  clear_session: {
+    input: object(sessionRef).describe("Erase the conversation and start the thread fresh."),
+    output: object({ cleared: literal(true) })
+  },
+  close: {
+    input: object(sessionRef).describe("Unsubscribe this socket from the session and drop the tools it registered there."),
+    output: object({ closed: literal(true) })
   }
-  async send(data) {
-    if (!this.isConnected && !this.hasError) {
-      await this.connect();
+};
+var ChatToolCallSchema = object({
+  sessionId: string2(),
+  turnId: string2(),
+  id: string2().describe("Matches the tool_start event."),
+  name: string2(),
+  args: record(string2(), unknown())
+}).describe("Sent as an ask of type tool_call. Reply with the result (any JSON), or with an error.");
+var ChatEventSchema = discriminatedUnion("type", [
+  turnStartEvent,
+  chunkEvent,
+  reasoningEvent,
+  segmentEndEvent,
+  toolStartEvent,
+  toolEndEvent,
+  steeredEvent,
+  object({ type: literal("steer_accepted"), ...turn, messageId: string2(), text: string2() }).describe("The running turn took a steer. steered follows when the model sees it, or steer_dropped when the turn ends first."),
+  object({ type: literal("steer_dropped"), ...turn, messageId: string2() }).describe("The turn ended before the model saw this steer. Send it again as a user message."),
+  object({
+    type: literal("turn_complete"),
+    ...turn,
+    text: string2(),
+    usage: ChatTokenUsageSchema,
+    messageId: string2().optional().describe("The user message this turn answered."),
+    assistantMessageId: string2().optional().describe("Id of the reply in the transcript."),
+    timestamp: string2().optional().describe("ISO time the reply finished.")
+  }),
+  object({
+    type: literal("turn_failed"),
+    ...turn,
+    error: string2(),
+    aborted: boolean2(),
+    errorClass: string2().optional().describe("Error name."),
+    retryable: boolean2().optional().describe("True when retry_turn can run this turn again."),
+    retryId: string2().optional().describe("Pass to retry_turn."),
+    messageId: string2().optional().describe("The user message whose turn failed."),
+    timestamp: string2().optional()
+  }),
+  object({ type: literal("message_queued"), ...base, messageId: string2(), turnId: string2().optional(), text: string2(), position: number2().int().describe("1 = next to run."), attachments: array(ChatAttachmentSchema).optional() }).describe("A user message is waiting behind the running turn, or moved in the queue."),
+  object({ type: literal("message_dequeued"), ...base, messageId: string2(), reason: _enum2(["started", "removed", "steered", "aborted", "cleared"]) }).describe("A message left the queue."),
+  object({ type: literal("settings_updated"), ...base, settings: ChatSettingsSchema, model: string2() }),
+  object({ type: literal("tools_changed"), ...base, tools: array(string2()) }),
+  object({ type: literal("session_cleared"), ...base, generation: number2().int().optional() }),
+  object({ type: literal("server_message"), ...base, text: string2(), from: string2(), messageId: string2().optional() }).describe("The server put a message into the session (wake). A turn follows."),
+  object({ type: literal("thread_deleted"), ...base, threadId: string2(), assistant: string2() }).describe("A thread was deleted. Sent to every connection."),
+  object({ type: literal("thread_renamed"), ...base, threadId: string2(), assistant: string2(), title: string2() }).describe("A thread got a new title. Sent to every connection.")
+]);
+var CHAT_EVENT_TYPES = ChatEventSchema.options.map((option) => option.shape.type.value);
+
+// src/clients/chat-service.ts
+var ChatServiceClientOptionsSchema = ClientOptionsSchema.extend({
+  baseURL: string2().optional().describe('The chat server origin, e.g. "http://localhost:4410". In a browser, defaults to the page origin.'),
+  basePath: string2().optional().describe('REST prefix the server uses. Default "/api/chat". The socket connects to <basePath>/ws.'),
+  token: string2().optional().describe("Server token. Sent as a Bearer header on REST calls and as an auth request on the socket."),
+  assistant: string2().optional().describe("Assistant to open on connect(). Omit to use the server default."),
+  sessionId: string2().optional().describe("Session to resume on connect(). Omit to start a new one."),
+  autoOpen: boolean2().optional().describe("Open a session on connect(). Default true."),
+  reconnect: boolean2().optional().describe("Reconnect the socket after a drop, then re-open the session and re-register tools. Default true."),
+  requestTimeoutMs: number2().optional().describe("How long a request waits for the server reply. Default 30000."),
+  capabilities: record(string2(), any()).optional().describe("What this client can do, sent with every init, e.g. { reasoning: true }. The server host reads them to decide what to send and which client to ask."),
+  socketQuery: record(string2(), string2()).optional().describe("Query parameters added to the socket URL, for a server whose authorize option reads them at the upgrade."),
+  transcriptLimit: number2().optional().describe("Ask init for only the newest entries. Page older ones with history({ before, limit }).")
+});
+var ChatServiceClientStateSchema = ClientStateSchema.extend({
+  authenticated: boolean2().default(false).describe("The server accepted this socket (always true when the server has no token)."),
+  sessionId: string2().nullable().default(null).describe("The open session."),
+  assistant: string2().nullable().default(null),
+  threadId: string2().nullable().default(null),
+  status: _enum2(["idle", "running"]).default("idle").describe("running = a turn is in progress on the server."),
+  turnId: string2().nullable().default(null),
+  partial: string2().default("").describe("Text streamed so far by the running turn."),
+  queued: number2().default(0),
+  queue: array(any()).default([]).describe("Messages waiting behind the running turn, next first: { messageId, turnId, text, position }."),
+  pendingSteers: array(any()).default([]).describe("Steers the running turn accepted and the model has not seen yet: { messageId, text }."),
+  failedTurn: any().nullable().default(null).describe("Set when the last turn failed: { retryId, retryable, error, errorClass, messageId }. Pass retryId to retry()."),
+  generation: number2().default(0).describe("Goes up each time the session is cleared."),
+  metadata: record(string2(), any()).default({}).describe("Public metadata the server host stored on the session."),
+  model: string2().default(""),
+  settings: record(string2(), any()).default({}),
+  tools: array(string2()).default([]).describe("Every tool the session assistant has."),
+  remoteTools: array(string2()).default([]).describe("Tools this client provides."),
+  usage: record(string2(), any()).default({ prompt: 0, completion: 0, total: 0 }).describe("Token counts: session totals at the top level, plus turn, cost, contextTokens and contextWindow when the server sends them."),
+  transcript: array(any()).default([]).describe("Deprecated, use messages. The conversation as protocol version 1 entries ({ role, text, tools }), kept current from events."),
+  messages: array(any()).default([]).describe("The conversation, kept current from events. Every entry has an id and a timestamp; assistant entries have replyTo and parts (text blocks and tool calls in order)."),
+  lastError: string2().nullable().default(null)
+});
+var ChatServiceClientEventsSchema = ClientEventsSchema.extend({
+  event: tuple([any().describe("The ChatEvent frame")]).describe("Every event frame from the open session. Each frame is also emitted under its own type (chunk, tool_start, turn_complete, ...)."),
+  session: tuple([any().describe("ChatSessionSnapshot")]).describe("A session was opened or re-opened (after a reconnect)."),
+  toolCall: tuple([any().describe("ChatToolCall")]).describe("The server asked this client to run one of its tools."),
+  broadcast: tuple([any().describe("The frame")]).describe("A frame the server sent to every connection, not tied to the open session (thread_deleted, thread_renamed, host events). Also emitted under its own type."),
+  disconnected: tuple([]).describe("The socket closed."),
+  reconnected: tuple([]).describe("The socket came back and the session was re-opened.")
+}).describe("chatServiceClient events");
+
+class ChatServiceClient extends Client {
+  static shortcut = "clients.chatServiceClient";
+  static stability = "experimental";
+  static category = "ai-assistants";
+  static stateSchema = ChatServiceClientStateSchema;
+  static optionsSchema = ChatServiceClientOptionsSchema;
+  static eventsSchema = ChatServiceClientEventsSchema;
+  static {
+    Client.register(this, "chatServiceClient");
+  }
+  localTools = new Map;
+  _rest;
+  _socket;
+  _waiters = new Map;
+  _finished = new Map;
+  _openedOnce = false;
+  _askHandlers = new Map;
+  _segmentOpen = false;
+  constructor(options, context) {
+    super(options, context);
+  }
+  get initialState() {
+    return {
+      connected: false,
+      authenticated: false,
+      sessionId: null,
+      assistant: null,
+      threadId: null,
+      status: "idle",
+      turnId: null,
+      partial: "",
+      queued: 0,
+      queue: [],
+      pendingSteers: [],
+      failedTurn: null,
+      generation: 0,
+      metadata: {},
+      model: "",
+      settings: {},
+      tools: [],
+      remoteTools: [],
+      usage: { prompt: 0, completion: 0, total: 0 },
+      transcript: [],
+      messages: [],
+      lastError: null
+    };
+  }
+  get baseURL() {
+    const given = this.options.baseURL;
+    if (given)
+      return given.replace(/\/+$/, "");
+    const origin = globalThis.location?.origin;
+    if (origin)
+      return origin;
+    throw new Error("chatServiceClient needs a baseURL outside a browser");
+  }
+  get basePath() {
+    return (this.options.basePath || "/api/chat").replace(/\/+$/, "");
+  }
+  get socketURL() {
+    const query = Object.entries(this.options.socketQuery || {}).map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`).join("&");
+    return `${this.baseURL.replace(/^http/, "ws")}${this.basePath}/ws${query ? `?${query}` : ""}`;
+  }
+  get sessionId() {
+    return this.state.get("sessionId");
+  }
+  get isRunning() {
+    return this.state.get("status") === "running";
+  }
+  get transcript() {
+    return this.state.get("transcript") || [];
+  }
+  get messages() {
+    return this.state.get("messages") || [];
+  }
+  get queue() {
+    return this.state.get("queue") || [];
+  }
+  get failedTurn() {
+    return this.state.get("failedTurn") ?? null;
+  }
+  get rest() {
+    if (this._rest)
+      return this._rest;
+    this._rest = this.container.client("rest", { baseURL: `${this.baseURL}${this.basePath}`, json: true, cached: false });
+    if (this.options.token) {
+      this._rest.axios.defaults.headers.common.Authorization = `Bearer ${this.options.token}`;
     }
-    if (typeof this.ws === "undefined") {
-      throw new Error(`Missing websocket instance`);
-    }
-    if (data && (data.requestId || data.replyTo)) {
-      this.ws.send(JSON.stringify(data));
-    } else {
-      this.ws.send(JSON.stringify({
-        id: this.container.utils.uuid(),
-        data
-      }));
-    }
+    return this._rest;
+  }
+  get socket() {
+    if (this._socket)
+      return this._socket;
+    const socket = this.container.client("websocket", {
+      baseURL: this.socketURL,
+      reconnect: this.options.reconnect !== false,
+      cached: false
+    });
+    socket.on("message", (msg) => this._onFrame(msg));
+    socket.on("close", () => {
+      this.state.set("connected", false);
+      this.state.set("authenticated", false);
+      this.emit("disconnected");
+    });
+    socket.on("open", () => {
+      if (!this._openedOnce)
+        return;
+      this._resume().catch((err) => this.state.set("lastError", err?.message || String(err)));
+    });
+    this._socket = socket;
+    return socket;
   }
   async connect() {
-    if (this.isConnected) {
+    if (this.isConnected)
       return this;
-    }
-    const ws = this.ws = new browser_default2(this.options.baseURL);
-    const state = this.state;
-    await new Promise((resolve, reject) => {
-      ws.onopen = () => {
-        state.set("connected", true);
-        state.set("connectionError", undefined);
-        state.set("reconnectAttempts", 0);
-        this.emit("open");
-        resolve();
-      };
-      ws.onerror = (event) => {
-        state.set("connectionError", event);
-        this.emit("error", event);
-        reject(event);
-      };
-      ws.onmessage = (event) => {
-        let data = event?.data ?? event;
-        try {
-          data = JSON.parse(typeof data === "string" ? data : data.toString());
-        } catch {}
-        if (!this._handleReply(data)) {
-          this.emit("message", data);
-        }
-      };
-      ws.onclose = (event) => {
-        state.set("connected", false);
-        this.emit("close", event?.code, event?.reason);
-      };
-    }).catch((error) => {
-      state.set("connectionError", error);
-      throw error;
-    });
+    await this.socket.connect();
+    this.state.set("connected", true);
+    await this._handshake();
+    this._openedOnce = true;
     return this;
   }
+  async _handshake() {
+    if (this.options.token)
+      await this.authenticate(this.options.token);
+    else
+      this.state.set("authenticated", true);
+    if (this.options.autoOpen !== false) {
+      await this.openSession({ sessionId: this.sessionId || this.options.sessionId, assistant: this.options.assistant });
+    }
+  }
+  async _resume() {
+    this.state.set("connected", true);
+    if (this.options.token)
+      await this.authenticate(this.options.token);
+    else
+      this.state.set("authenticated", true);
+    if (this.sessionId)
+      await this.openSession({ sessionId: this.sessionId, assistant: this.state.get("assistant") || undefined });
+    this.emit("reconnected");
+  }
+  async authenticate(token) {
+    await this.request("auth", { token });
+    this.state.set("authenticated", true);
+    return this;
+  }
+  async disconnect() {
+    this._openedOnce = false;
+    await this._socket?.disconnect();
+    this.state.set("connected", false);
+    for (const waiter of this._waiters.values())
+      waiter.reject(new Error("Disconnected"));
+    this._waiters.clear();
+    return this;
+  }
+  async request(type, data = {}, timeout) {
+    return this.socket.ask(type, data, timeout ?? this.options.requestTimeoutMs ?? 30000);
+  }
+  async _call(type, data, timeout) {
+    return this.request(type, data, timeout);
+  }
+  _requireSession() {
+    const id = this.sessionId;
+    if (!id)
+      throw new Error("No session is open. Call openSession() first.");
+    return id;
+  }
+  async openSession(options = {}) {
+    const snapshot = await this._call("init", {
+      sessionId: options.sessionId,
+      assistant: options.assistant,
+      ...this.options.capabilities ? { capabilities: this.options.capabilities } : {},
+      ...this.options.transcriptLimit ? { transcriptLimit: this.options.transcriptLimit } : {}
+    }, 60000);
+    this._applySnapshot(snapshot);
+    if (this.localTools.size)
+      await this._syncTools();
+    this.emit("session", snapshot);
+    return snapshot;
+  }
+  _applySnapshot(s) {
+    const running = s.status === "running";
+    this._segmentOpen = false;
+    this.state.setState({
+      sessionId: s.sessionId,
+      assistant: s.assistant,
+      threadId: s.threadId,
+      status: s.status,
+      turnId: s.turnId,
+      partial: "",
+      queued: s.queued,
+      queue: s.queue || [],
+      pendingSteers: [],
+      failedTurn: s.failedTurn ?? null,
+      generation: s.generation ?? 0,
+      metadata: s.metadata || {},
+      model: s.model,
+      settings: s.settings,
+      tools: s.tools,
+      remoteTools: s.remoteTools,
+      usage: s.usage
+    });
+    const messages = [...s.transcript];
+    if (running) {
+      messages.push({
+        ...s.assistantMessageId ? { id: s.assistantMessageId } : {},
+        ...s.messageId ? { replyTo: s.messageId } : {},
+        role: "assistant",
+        text: "",
+        tools: [],
+        parts: []
+      });
+    }
+    this._setMessages(messages);
+    if (!running)
+      return;
+    const live = s.live?.length || !s.partial ? s.live || [] : [{ type: "chunk", sessionId: s.sessionId, turnId: s.turnId || "", text: s.partial }];
+    for (const frame of live)
+      this._reduce(frame);
+  }
+  _setMessages(messages, extra = {}) {
+    this.state.setState({ ...extra, messages, transcript: messages.map(toVersion1Entry) });
+  }
+  async send(text, options = {}) {
+    return this._call("user_message", {
+      sessionId: this._requireSession(),
+      text,
+      messageId: options.messageId,
+      ...options.attachments?.length ? { attachments: options.attachments } : {}
+    });
+  }
+  async ask(text, options = {}) {
+    const { turnId } = await this.send(text, options);
+    return this._waitForTurn(turnId);
+  }
+  _waitForTurn(turnId) {
+    const done = this._finished.get(turnId);
+    if (done) {
+      this._finished.delete(turnId);
+      if (done.error !== undefined)
+        return Promise.reject(new Error(done.error));
+      return Promise.resolve(done.text || "");
+    }
+    return new Promise((resolve, reject) => this._waiters.set(turnId, { resolve, reject }));
+  }
+  async steer(text, options = {}) {
+    return (await this._call("steer", { sessionId: this._requireSession(), text, messageId: options.messageId })).accepted;
+  }
+  async abort() {
+    return (await this._call("abort", { sessionId: this._requireSession() })).aborted;
+  }
+  async unqueue(messageId) {
+    return (await this._call("unqueue", { sessionId: this._requireSession(), messageId })).removed;
+  }
+  async sendNow(messageId) {
+    return (await this._call("send_now", { sessionId: this._requireSession(), messageId })).result;
+  }
+  async retry(retryId) {
+    const { turnId } = await this._call("retry_turn", { sessionId: this._requireSession(), retryId });
+    return this._waitForTurn(turnId);
+  }
+  async setSettings(settings) {
+    return this._call("set_settings", { sessionId: this._requireSession(), settings });
+  }
+  async history(options = {}) {
+    const paged = options.before !== undefined || options.limit !== undefined;
+    const { transcript } = await this._call("history", { sessionId: this._requireSession(), ...options });
+    if (!paged)
+      this._setMessages(transcript);
+    return transcript;
+  }
+  async historyPage(options = {}) {
+    const page = await this._call("history", { sessionId: this._requireSession(), limit: 50, ...options });
+    return { transcript: page.transcript, hasMore: !!page.hasMore, total: page.total };
+  }
+  async deleteThread(sessionId, assistant) {
+    return (await this._call("delete_thread", { sessionId: sessionId || this._requireSession(), assistant })).deleted;
+  }
+  async renameThread(title, sessionId, assistant) {
+    return (await this._call("rename_thread", { sessionId: sessionId || this._requireSession(), assistant, title })).renamed;
+  }
+  async clear() {
+    await this._call("clear_session", { sessionId: this._requireSession() });
+  }
+  async closeSession() {
+    const id = this.sessionId;
+    if (!id)
+      return;
+    await this._call("close", { sessionId: id });
+    this.state.setState({ sessionId: null, threadId: null, status: "idle", transcript: [], messages: [], queue: [], queued: 0, pendingSteers: [], failedTurn: null, remoteTools: [] });
+  }
+  async threads(assistant, options = {}) {
+    const res = await this.rest.get("/threads", {
+      ...assistant ? { assistant } : {},
+      ...options.metadata ? { metadata: JSON.stringify(options.metadata) } : {}
+    });
+    if (res?.error)
+      throw new Error(res.error);
+    return res.threads;
+  }
+  async assistants() {
+    const res = await this.rest.get("/assistants");
+    if (res?.error)
+      throw new Error(res.error);
+    return res;
+  }
+  async info() {
+    const res = await this.rest.get("/info");
+    if (res?.error)
+      throw new Error(res.error);
+    return res;
+  }
+  async protocol() {
+    return this.rest.get("/protocol");
+  }
+  async registerTool(name, tool) {
+    this.localTools.set(name, tool);
+    if (this.sessionId && this.isConnected)
+      await this._syncTools([name]);
+    return this;
+  }
+  async unregisterTool(name) {
+    this.localTools.delete(name);
+    if (this.sessionId && this.isConnected) {
+      const { tools } = await this._call("unregister_tools", { sessionId: this.sessionId, names: [name] });
+      this.state.set("remoteTools", tools);
+    }
+    return this;
+  }
+  async _syncTools(names) {
+    const list = [...this.localTools.entries()].filter(([name]) => !names || names.includes(name)).map(([name, tool]) => ({
+      name,
+      description: tool.description,
+      parameters: tool.parameters || { type: "object", properties: {} },
+      timeoutMs: tool.timeoutMs
+    }));
+    if (!list.length)
+      return;
+    const { tools } = await this._call("register_tools", { sessionId: this._requireSession(), tools: list });
+    this.state.set("remoteTools", tools);
+  }
+  async _runTool(msg) {
+    const parsed = ChatToolCallSchema.safeParse(msg.data);
+    const reply = (body) => this.socket.send({ replyTo: msg.requestId, ...body });
+    if (!parsed.success)
+      return reply({ error: `Bad tool_call: ${parsed.error.message}` });
+    const call = parsed.data;
+    const tool = this.localTools.get(call.name);
+    if (!tool)
+      return reply({ error: `This client has no tool named "${call.name}"` });
+    this.emit("toolCall", call);
+    try {
+      const result = await tool.handler(call.args, call);
+      await reply({ data: result === undefined ? null : result });
+    } catch (err) {
+      await reply({ error: err?.message || String(err) });
+    }
+  }
+  onAsk(type, handler) {
+    this._askHandlers.set(type, handler);
+    return this;
+  }
+  async sendEvent(type, data = {}) {
+    await this.socket.send({ type, data });
+  }
+  async _answerAsk(msg, handler) {
+    const reply = (body) => this.socket.send({ replyTo: msg.requestId, ...body });
+    try {
+      const result = await handler(msg.data ?? {}, { type: msg.type, sessionId: msg.data?.sessionId });
+      await reply({ data: result === undefined ? null : result });
+    } catch (err) {
+      await reply({ error: err?.message || String(err) });
+    }
+  }
+  _onFrame(msg) {
+    if (!msg || typeof msg !== "object")
+      return;
+    if (msg.type === "tool_call" && msg.requestId) {
+      if (msg.data?.sessionId === this.sessionId)
+        this._runTool(msg);
+      return;
+    }
+    if (msg.type && msg.requestId) {
+      const handler = this._askHandlers.get(msg.type);
+      if (handler)
+        this._answerAsk(msg, handler);
+      else
+        this.socket.send({ replyTo: msg.requestId, error: `This client does not answer "${msg.type}"` });
+      return;
+    }
+    if (!msg.type)
+      return;
+    const global2 = msg.type === "thread_deleted" || msg.type === "thread_renamed";
+    if (msg.sessionId === undefined || global2 && msg.sessionId !== this.sessionId) {
+      this.emit("broadcast", msg);
+      this.emit(msg.type, msg);
+      return;
+    }
+    if (msg.sessionId !== this.sessionId)
+      return;
+    this._reduce(msg);
+    this.emit("event", msg);
+    this.emit(msg.type, msg);
+  }
+  _reduce(event) {
+    const messages = [...this.messages];
+    const reply = () => {
+      const last = messages[messages.length - 1];
+      if (last?.role === "assistant") {
+        return messages[messages.length - 1] = { ...last, tools: [...last.tools || []], parts: [...last.parts || []] };
+      }
+      const fresh = { role: "assistant", text: "", tools: [], parts: [] };
+      messages.push(fresh);
+      return fresh;
+    };
+    switch (event.type) {
+      case "turn_start": {
+        const known = event.messageId ? messages.some((entry) => entry.role === "user" && entry.id === event.messageId) : false;
+        if (event.retry)
+          while (messages.length && messages[messages.length - 1].role === "assistant")
+            messages.pop();
+        if (!event.retry && !known) {
+          messages.push({
+            ...event.messageId ? { id: event.messageId } : {},
+            ...event.timestamp ? { timestamp: event.timestamp } : {},
+            role: "user",
+            text: event.text,
+            ...event.source === "server" ? { kind: "server" } : {},
+            ...event.from ? { from: event.from } : {},
+            ...event.attachments?.length ? { attachments: event.attachments } : {}
+          });
+        }
+        messages.push({
+          ...event.assistantMessageId ? { id: event.assistantMessageId } : {},
+          ...event.messageId ? { replyTo: event.messageId } : {},
+          role: "assistant",
+          text: "",
+          tools: [],
+          parts: []
+        });
+        this._segmentOpen = false;
+        const queue = this.queue.filter((entry) => entry.messageId !== event.messageId);
+        this._setMessages(messages, { status: "running", turnId: event.turnId, partial: "", failedTurn: null, queue, queued: queue.length });
+        return;
+      }
+      case "chunk": {
+        const partial = this.state.get("partial") + event.text;
+        const entry = reply();
+        entry.text += event.text;
+        const last = entry.parts[entry.parts.length - 1];
+        if (this._segmentOpen && last?.type === "text")
+          entry.parts[entry.parts.length - 1] = { type: "text", text: last.text + event.text };
+        else
+          entry.parts.push({ type: "text", text: event.text });
+        this._segmentOpen = true;
+        this._setMessages(messages, { partial });
+        return;
+      }
+      case "segment_end":
+        this._segmentOpen = false;
+        return;
+      case "tool_start": {
+        const entry = reply();
+        entry.tools.push({ id: event.id, name: event.name, args: JSON.stringify(event.args ?? {}) });
+        entry.parts.push({ type: "tool", id: event.id });
+        this._segmentOpen = false;
+        this._setMessages(messages);
+        return;
+      }
+      case "tool_end": {
+        const entry = reply();
+        entry.tools = entry.tools.map((t) => t.id === event.id ? { ...t, result: event.result, ok: event.ok } : t);
+        this._setMessages(messages);
+        return;
+      }
+      case "steer_accepted": {
+        const queue = this.queue.filter((entry) => entry.messageId !== event.messageId);
+        this.state.setState({
+          pendingSteers: [...this.state.get("pendingSteers") || [], { messageId: event.messageId, text: event.text }],
+          queue,
+          queued: queue.length
+        });
+        return;
+      }
+      case "steer_dropped":
+        this.state.set("pendingSteers", (this.state.get("pendingSteers") || []).filter((steer) => steer.messageId !== event.messageId));
+        return;
+      case "steered": {
+        const current = messages[messages.length - 1];
+        const replyId = current?.role === "assistant" ? current.id : undefined;
+        const replyTo = current?.role === "assistant" ? current.replyTo : undefined;
+        if (current?.role === "assistant" && replyId) {
+          const earlier = messages.filter((entry) => entry.id?.startsWith(`${replyId}:pre`)).length;
+          messages[messages.length - 1] = { ...current, id: `${replyId}:pre${earlier}` };
+        }
+        messages.push({
+          ...event.messageId ? { id: event.messageId } : {},
+          timestamp: new Date().toISOString(),
+          role: "user",
+          text: event.text,
+          kind: "steer"
+        });
+        messages.push({
+          ...replyId ? { id: replyId } : {},
+          ...replyTo ? { replyTo } : {},
+          role: "assistant",
+          text: "",
+          tools: [],
+          parts: []
+        });
+        this._segmentOpen = false;
+        this._setMessages(messages, {
+          partial: "",
+          pendingSteers: (this.state.get("pendingSteers") || []).filter((steer) => steer.messageId !== event.messageId)
+        });
+        return;
+      }
+      case "turn_complete": {
+        const entry = reply();
+        entry.text = event.text;
+        if (event.timestamp)
+          entry.timestamp = event.timestamp;
+        if (!entry.parts.some((part) => part.type === "text") && event.text)
+          entry.parts.push({ type: "text", text: event.text });
+        this._segmentOpen = false;
+        this._setMessages(messages, { status: "idle", turnId: null, partial: "", usage: event.usage, failedTurn: null, pendingSteers: [] });
+        this._settle(event.turnId, { text: event.text });
+        return;
+      }
+      case "turn_failed": {
+        this._segmentOpen = false;
+        const failedTurn = event.aborted || !event.retryId ? null : {
+          retryId: event.retryId,
+          turnId: event.turnId,
+          messageId: event.messageId || "",
+          error: event.error,
+          errorClass: event.errorClass || "Error",
+          retryable: !!event.retryable,
+          at: event.timestamp || new Date().toISOString()
+        };
+        const last = messages[messages.length - 1];
+        if (last?.role === "assistant" && !last.text && !last.tools?.length)
+          messages.pop();
+        this._setMessages(messages, { status: "idle", turnId: null, partial: "", lastError: event.error, failedTurn, pendingSteers: [] });
+        this._settle(event.turnId, { error: event.error });
+        return;
+      }
+      case "message_queued": {
+        const rest = this.queue.filter((entry) => entry.messageId !== event.messageId);
+        const item = { messageId: event.messageId, turnId: event.turnId || "", text: event.text, position: event.position, ...event.attachments?.length ? { attachments: event.attachments } : {} };
+        rest.splice(Math.max(0, Math.min(rest.length, event.position - 1)), 0, item);
+        const queue = rest.map((entry, index) => ({ ...entry, position: index + 1 }));
+        this.state.setState({ queue, queued: queue.length });
+        return;
+      }
+      case "message_dequeued": {
+        const queue = this.queue.filter((entry) => entry.messageId !== event.messageId).map((entry, index) => ({ ...entry, position: index + 1 }));
+        this.state.setState({ queue, queued: queue.length });
+        return;
+      }
+      case "settings_updated":
+        this.state.setState({ settings: event.settings, model: event.model });
+        return;
+      case "tools_changed":
+        this.state.set("tools", event.tools);
+        return;
+      case "session_cleared":
+        this._segmentOpen = false;
+        this.state.setState({
+          transcript: [],
+          messages: [],
+          partial: "",
+          queue: [],
+          queued: 0,
+          pendingSteers: [],
+          failedTurn: null,
+          ...event.generation !== undefined ? { generation: event.generation } : {}
+        });
+        return;
+    }
+  }
+  _settle(turnId, outcome) {
+    const waiter = this._waiters.get(turnId);
+    if (!waiter) {
+      this._finished.set(turnId, outcome);
+      if (this._finished.size > 50)
+        this._finished.delete(this._finished.keys().next().value);
+      return;
+    }
+    this._waiters.delete(turnId);
+    if (outcome.error !== undefined)
+      waiter.reject(new Error(outcome.error));
+    else
+      waiter.resolve(outcome.text || "");
+  }
 }
+function toVersion1Entry(entry) {
+  if (entry.role === "user")
+    return { role: "user", text: entry.text };
+  return {
+    role: "assistant",
+    text: entry.text,
+    ...entry.tools ? { tools: entry.tools.map((tool) => ({ id: tool.id, name: tool.name, args: tool.args, ...tool.result !== undefined ? { result: tool.result } : {} })) } : {}
+  };
+}
+// src/voice/audio.ts
+var ascii = (bytes, start, end) => String.fromCharCode(...bytes.subarray(start, end));
+function isWav(bytes) {
+  return bytes.byteLength >= 12 && ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 12) === "WAVE";
+}
+function pcm16ToWav(pcm, sampleRate, channels = 1) {
+  const out = new Uint8Array(44 + pcm.byteLength);
+  const view = new DataView(out.buffer);
+  const write = (offset, text) => {
+    for (let i = 0;i < text.length; i++)
+      out[offset + i] = text.charCodeAt(i);
+  };
+  write(0, "RIFF");
+  view.setUint32(4, 36 + pcm.byteLength, true);
+  write(8, "WAVE");
+  write(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * channels * 2, true);
+  view.setUint16(32, channels * 2, true);
+  view.setUint16(34, 16, true);
+  write(36, "data");
+  view.setUint32(40, pcm.byteLength, true);
+  out.set(pcm, 44);
+  return out;
+}
+function wavToPcm16(bytes, fallbackRate = 16000) {
+  if (!isWav(bytes))
+    return { pcm: bytes, sampleRate: fallbackRate, channels: 1 };
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 12;
+  let sampleRate = fallbackRate;
+  let channels = 1;
+  let bits = 16;
+  while (offset + 8 <= bytes.byteLength) {
+    const id = ascii(bytes, offset, offset + 4);
+    const size = view.getUint32(offset + 4, true);
+    if (id === "fmt ") {
+      channels = view.getUint16(offset + 10, true);
+      sampleRate = view.getUint32(offset + 12, true);
+      bits = view.getUint16(offset + 22, true);
+    } else if (id === "data") {
+      if (bits !== 16)
+        throw new Error(`Expected 16-bit PCM WAV; got ${bits}-bit audio`);
+      const start = offset + 8;
+      const end = size === 0 || size === 4294967295 ? bytes.byteLength : Math.min(bytes.byteLength, start + size);
+      let pcm = bytes.subarray(start, end - (end - start) % 2);
+      if (channels > 1)
+        pcm = downmixPcm16(pcm, channels);
+      return { pcm, sampleRate, channels: 1 };
+    }
+    offset += 8 + size + size % 2;
+  }
+  throw new Error("WAV file has no data chunk");
+}
+function downmixPcm16(pcm, channels) {
+  const input = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  const frames = Math.floor(pcm.byteLength / (2 * channels));
+  const out = new Uint8Array(frames * 2);
+  const output = new DataView(out.buffer);
+  for (let f = 0;f < frames; f++) {
+    let sum = 0;
+    for (let c = 0;c < channels; c++)
+      sum += input.getInt16((f * channels + c) * 2, true);
+    output.setInt16(f * 2, Math.round(sum / channels), true);
+  }
+  return out;
+}
+function pcm16Seconds(pcm, sampleRate) {
+  return pcm.byteLength / (sampleRate * 2);
+}
+
+// src/clients/speech-to-text.ts
+var SpeechToTextStateSchema = ClientStateSchema.extend({
+  requestCount: number2().default(0).describe("Transcriptions made by this client"),
+  lastLatencyMs: number2().optional().describe("How long the last transcription took, in milliseconds")
+});
+var SpeechToTextOptionsSchema = RestClientOptionsSchema.extend({
+  baseURL: string2().optional().describe("Server that speaks the OpenAI /v1/audio/transcriptions route. With or without a trailing /v1. Defaults to https://api.openai.com"),
+  model: string2().optional().describe("Model the server expects (default whisper-1)"),
+  apiKey: string2().optional().describe("Bearer token. Falls back to OPENAI_API_KEY only when the server is api.openai.com"),
+  language: string2().optional().describe('Default BCP-47 language hint, such as "en". Omit to let the server detect it')
+});
+
+class SpeechToTextClient extends RestClient {
+  static shortcut = "clients.speechToText";
+  static stability = "experimental";
+  static category = "media-browser";
+  static envVars = ["OPENAI_API_KEY"];
+  static stateSchema = SpeechToTextStateSchema;
+  static optionsSchema = SpeechToTextOptionsSchema;
+  static {
+    Client.register(this, "speechToText");
+  }
+  constructor(options, context) {
+    super({ ...options, baseURL: options.baseURL || "https://api.openai.com" }, context);
+  }
+  get apiKey() {
+    return this.options.apiKey || openAiKeyFor(this.baseURL);
+  }
+  async transcribe(audio, options = {}) {
+    const startedAt = Date.now();
+    const form = new FormData;
+    form.append("file", toUpload(audio, options.sampleRate ?? 16000), options.filename || uploadName(audio));
+    form.append("model", this.options.model || "whisper-1");
+    form.append("response_format", "json");
+    const language = options.language ?? this.options.language;
+    if (language)
+      form.append("language", language);
+    if (options.prompt)
+      form.append("prompt", options.prompt);
+    const res = await this.axios({
+      method: "POST",
+      url: audioPath(this.baseURL, "transcriptions"),
+      data: form,
+      ...this.apiKey ? { headers: { Authorization: `Bearer ${this.apiKey}` } } : {},
+      ...options.signal ? { signal: options.signal } : {}
+    });
+    this.setState({ requestCount: (this.state.get("requestCount") || 0) + 1, lastLatencyMs: Date.now() - startedAt });
+    const text = typeof res.data === "string" ? res.data : res.data?.text ?? "";
+    return String(text).trim();
+  }
+  async connect() {
+    const headers = this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {};
+    try {
+      await this.axios({ method: "GET", url: "/health", headers, timeout: 5000 });
+    } catch {
+      await this.axios({ method: "GET", url: apiPath(this.baseURL, "/models"), headers, timeout: 5000 });
+    }
+    return super.connect();
+  }
+}
+function apiPath(baseURL, path) {
+  return /\/v1\/?$/.test(String(baseURL || "")) ? path : `/v1${path}`;
+}
+function audioPath(baseURL, route) {
+  return apiPath(baseURL, `/audio/${route}`);
+}
+function openAiKeyFor(baseURL) {
+  if (!/^https:\/\/api\.openai\.com(\/|$)/.test(String(baseURL || "")))
+    return;
+  return typeof process !== "undefined" ? process.env?.OPENAI_API_KEY : undefined;
+}
+function toUpload(audio, sampleRate) {
+  if (typeof Blob !== "undefined" && audio instanceof Blob)
+    return audio;
+  const bytes = audio;
+  const wav = isWav(bytes) ? bytes : pcm16ToWav(bytes, sampleRate);
+  return new Blob([wav], { type: "audio/wav" });
+}
+function uploadName(audio) {
+  if (typeof Blob !== "undefined" && audio instanceof Blob) {
+    const type = audio.type || "";
+    if (type.includes("webm"))
+      return "audio.webm";
+    if (type.includes("ogg"))
+      return "audio.ogg";
+    if (type.includes("mpeg") || type.includes("mp3"))
+      return "audio.mp3";
+    if (type.includes("mp4") || type.includes("m4a"))
+      return "audio.m4a";
+  }
+  return "audio.wav";
+}
+
+// src/clients/text-to-speech.ts
+var TextToSpeechStateSchema = ClientStateSchema.extend({
+  requestCount: number2().default(0).describe("Syntheses made by this client"),
+  lastLatencyMs: number2().optional().describe("How long the last synthesis took, in milliseconds")
+});
+var TextToSpeechOptionsSchema = RestClientOptionsSchema.extend({
+  baseURL: string2().optional().describe("Server that speaks the OpenAI /v1/audio/speech route (Kokoro, OpenAI, ...). With or without a trailing /v1. Defaults to https://api.openai.com"),
+  model: string2().optional().describe("Model the server expects. Default tts-1 on OpenAI, kokoro elsewhere"),
+  voice: string2().optional().describe("Default voice. Default alloy on OpenAI, af_heart elsewhere"),
+  speed: number2().optional().describe("Default speaking rate, 1.0 is normal"),
+  apiKey: string2().optional().describe("Bearer token. Falls back to OPENAI_API_KEY only when the server is api.openai.com")
+});
+
+class TextToSpeechClient extends RestClient {
+  static shortcut = "clients.textToSpeech";
+  static stability = "experimental";
+  static category = "media-browser";
+  static envVars = ["OPENAI_API_KEY"];
+  static stateSchema = TextToSpeechStateSchema;
+  static optionsSchema = TextToSpeechOptionsSchema;
+  static {
+    Client.register(this, "textToSpeech");
+  }
+  constructor(options, context) {
+    super({ ...options, baseURL: options.baseURL || "https://api.openai.com" }, context);
+  }
+  get isOpenAI() {
+    return /^https:\/\/api\.openai\.com(\/|$)/.test(String(this.baseURL || ""));
+  }
+  get apiKey() {
+    return this.options.apiKey || openAiKeyFor(this.baseURL);
+  }
+  get model() {
+    return this.options.model || (this.isOpenAI ? "tts-1" : "kokoro");
+  }
+  get voice() {
+    return this.options.voice || (this.isOpenAI ? "alloy" : "af_heart");
+  }
+  async synthesize(text, options = {}) {
+    const startedAt = Date.now();
+    const res = await this.axios({
+      method: "POST",
+      url: audioPath(this.baseURL, "speech"),
+      data: {
+        model: this.model,
+        input: text,
+        voice: options.voice || this.voice,
+        response_format: options.format || "wav",
+        speed: options.speed ?? this.options.speed ?? 1
+      },
+      responseType: "arraybuffer",
+      ...this.apiKey ? { headers: { Authorization: `Bearer ${this.apiKey}` } } : {},
+      ...options.signal ? { signal: options.signal } : {}
+    });
+    this.setState({ requestCount: (this.state.get("requestCount") || 0) + 1, lastLatencyMs: Date.now() - startedAt });
+    return new Uint8Array(res.data);
+  }
+  async synthesizePcm(text, options = {}) {
+    const wav = await this.synthesize(text, { ...options, format: "wav" });
+    return wavToPcm16(wav, 24000);
+  }
+  async listVoices() {
+    if (this.isOpenAI)
+      return OPENAI_VOICES.map((id) => ({ id, label: id }));
+    const res = await this.axios({
+      method: "GET",
+      url: audioPath(this.baseURL, "voices"),
+      timeout: 5000,
+      ...this.apiKey ? { headers: { Authorization: `Bearer ${this.apiKey}` } } : {}
+    });
+    const data = res.data;
+    const listed = Array.isArray(data?.voices) ? data.voices : Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
+    return listed.map((v) => typeof v === "string" ? { id: v, label: v } : { id: String(v.id || v.name || ""), label: String(v.name || v.id || "") }).filter((v) => v.id);
+  }
+  async connect() {
+    const headers = this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {};
+    try {
+      await this.axios({ method: "GET", url: "/health", headers, timeout: 5000 });
+    } catch {
+      await this.axios({ method: "GET", url: apiPath(this.baseURL, "/models"), headers, timeout: 5000 });
+    }
+    return super.connect();
+  }
+}
+var OPENAI_VOICES = ["alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse"];
 
 // src/web/feature.ts
 class Feature2 extends Feature {
@@ -48785,6 +49963,15 @@ class AssetLoader extends Feature2 {
     const url = `https://unpkg.com/${packageName}`;
     await this.loadScript(url);
     return window[globalName];
+  }
+  unpkgModuleUrl(specifier) {
+    if (/^https?:\/\//.test(specifier))
+      return specifier;
+    return `https://unpkg.com/${specifier.replace(/^\/+/, "")}?module`;
+  }
+  async importModule(specifier) {
+    const url = this.unpkgModuleUrl(specifier);
+    return import(url);
   }
 }
 
@@ -49752,6 +50939,8 @@ class ContainerLink extends Feature2 {
     try {
       const vm = this.container.feature("vm");
       const result = await vm.run(data.code, data.context || {});
+      if (Object.prototype.toString.call(result) === "[object Error]")
+        throw result;
       const response = this.createMessage(MessageTypes.evalResult, {
         requestId: data.requestId,
         result
@@ -50565,19 +51754,741 @@ function now5() {
   return typeof performance !== "undefined" ? performance.now() : Date.now();
 }
 
-// src/web/extension.ts
-function attach(container, options) {
-  container.use(Client).use(AssetLoader).use(Helpers).use(VoiceRecognition).use(Speech).use(SocketClient).use(Network).use(VM).use(WebVault).use(Esbuild).use(ContainerLink).use(Transformers).use(Embeddings).use(LocalLlm).use(Transcriber).use(Vision);
-  return container;
+// src/web/features/diffusers.ts
+var DiffusersOptionsSchema = FeatureOptionsSchema.extend({
+  model: string2().default("prism-ml/bonsai-image-ternary-4B-mlx-2bit").describe("Hugging Face id of a model diffusers.js supports. It loads only a curated list and rejects any other id"),
+  moduleURL: string2().default("https://cdn.jsdelivr.net/npm/@huggingface/diffusers@0.0.1-preview.1").describe("ESM URL diffusers.js is imported from. Pinned to an exact version because the library is a preview and its API can change"),
+  module: any().optional().describe("An already-loaded diffusers.js module. Skips the CDN import (used by tests and by apps that bundle the library themselves)"),
+  offload: boolean2().default(false).describe("Keep about one part of the model on the GPU at a time. Uses less memory, but every run reads the weights from the browser cache again. Ignored by models without offload support, such as Bonsai Image")
+});
+var DiffusersStateSchema = FeatureStateSchema.extend({
+  status: _enum2(["idle", "loading", "ready", "running", "error"]).default("idle").describe("idle until load(), loading while the library and model open, ready between runs, running during run()"),
+  model: string2().optional().describe("Model id that was loaded"),
+  weightsLoaded: boolean2().default(false).describe("True after the first full run. Until then the weights are still downloading, even when status is ready"),
+  downloading: record(string2(), object({
+    loaded: number2(),
+    total: number2()
+  })).default({}).describe("Bytes loaded and total for every part of the model in flight, keyed by part"),
+  progress: number2().default(100).describe("Percent (0-100) of the parts in flight; 100 when nothing is loading. Parts can load one after another, so this can return to 0"),
+  fromCache: boolean2().default(false).describe("True when every byte of the part in flight has come from the browser cache. Turns false, and stays false for that part, once any of it needs the network"),
+  stage: string2().optional().describe("What the current run is doing: text_encoder, denoise, vae, ..."),
+  step: number2().optional().describe("Denoising steps finished in the current run"),
+  totalSteps: number2().optional().describe("Denoising steps the current run will take"),
+  lastMs: number2().optional().describe("Wall-clock milliseconds of the last run"),
+  error: string2().optional().describe("Message of the last load or run failure")
+});
+var moduleCache2 = new Map;
+var PROGRESS_INTERVAL_MS = 100;
+
+class Diffusers extends Feature2 {
+  static stateSchema = DiffusersStateSchema;
+  static optionsSchema = DiffusersOptionsSchema;
+  static shortcut = "features.diffusers";
+  static stability = "experimental";
+  static category = "media-browser";
+  static {
+    Feature2.register(this, "diffusers");
+  }
+  pipe;
+  loading;
+  loadAbort;
+  runAbort;
+  running;
+  lastProgressAt = 0;
+  fromNetwork = new Set;
+  constructor(options, context) {
+    super(options, context);
+    this.setState({ status: "idle", downloading: {}, progress: 100, weightsLoaded: false, fromCache: false });
+  }
+  get ready() {
+    return !!this.pipe;
+  }
+  get model() {
+    return this.options.model;
+  }
+  async loadModule() {
+    const opts = this.options;
+    if (opts.module)
+      return opts.module;
+    const url = opts.moduleURL;
+    if (!moduleCache2.has(url)) {
+      const specifier = url;
+      moduleCache2.set(url, import(specifier).catch((error) => {
+        moduleCache2.delete(url);
+        throw error;
+      }));
+    }
+    return moduleCache2.get(url);
+  }
+  async checkAvailability() {
+    if (typeof navigator === "undefined" || !navigator.gpu) {
+      if (!this.options.module) {
+        return { ok: false, reason: "This browser has no WebGPU. Use a current Chrome or Edge." };
+      }
+    }
+    return (await this.loadModule()).DiffusionPipeline.checkAvailability(this.model);
+  }
+  async load() {
+    if (this.pipe)
+      return this;
+    if (this.loading)
+      return this.loading;
+    this.loading = this.doLoad().finally(() => {
+      this.loading = undefined;
+    });
+    return this.loading;
+  }
+  async doLoad() {
+    const abort = new AbortController;
+    this.loadAbort = abort;
+    this.setState({ status: "loading", error: undefined });
+    try {
+      const { ok, reason } = await this.checkAvailability();
+      if (!ok)
+        throw new Error(reason ?? `This device cannot run ${this.model}`);
+      const mod = await this.loadModule();
+      abort.signal.throwIfAborted();
+      const pipe = await mod.DiffusionPipeline.from_pretrained(this.model, {
+        signal: abort.signal,
+        progress_callback: (event) => {
+          if (!abort.signal.aborted)
+            this.trackProgress(event);
+        }
+      });
+      if (abort.signal.aborted) {
+        await pipe.dispose?.();
+        abort.signal.throwIfAborted();
+      }
+      if (this.options.offload)
+        pipe.enable_model_cpu_offload?.();
+      this.pipe = pipe;
+      this.setState({ status: "ready", model: this.model });
+      this.emit("ready", this.state.current);
+      return this;
+    } catch (error) {
+      throw await this.fail(error);
+    }
+  }
+  async run(args, options = {}) {
+    if (this.running)
+      throw new Error("This model is already running. Wait for it, or call stop() first.");
+    const running = this.doRun(args, options);
+    this.running = running;
+    try {
+      return await running;
+    } finally {
+      this.running = undefined;
+    }
+  }
+  async doRun(args, options) {
+    const abort = new AbortController;
+    this.runAbort = abort;
+    const started = now6();
+    const seed = options.seed ?? Math.floor(Math.random() * 2 ** 31);
+    await this.load();
+    try {
+      abort.signal.throwIfAborted();
+      const { Generator } = await this.loadModule();
+      this.setState({ status: "running", stage: undefined, step: undefined, totalSteps: undefined, error: undefined });
+      const output = await this.pipe({
+        ...args,
+        generator: new Generator().manual_seed(seed),
+        signal: abort.signal,
+        progress_callback: (stage, step, total) => {
+          this.setState({ stage, ...step !== undefined ? { step, totalSteps: total } : {} });
+          if (stage === "denoise" && step !== undefined) {
+            options.onStep?.(step, total ?? step);
+            this.emit("step", { step, total });
+          }
+        }
+      });
+      const ms = Math.round(now6() - started);
+      this.setState({ status: "ready", stage: undefined, weightsLoaded: true, downloading: {}, progress: 100, lastMs: ms });
+      this.emit("finished", { model: this.model, seed, ms });
+      return { output, seed, ms };
+    } catch (error) {
+      if (abort.signal.aborted && this.state.get("weightsLoaded")) {
+        this.setState({ status: "ready", stage: undefined });
+        throw error;
+      }
+      throw await this.fail(error);
+    } finally {
+      this.runAbort = undefined;
+    }
+  }
+  async fail(error) {
+    const err = error instanceof Error || error?.name === "AbortError" ? error : new Error(String(error));
+    const stopped = err.name === "AbortError";
+    await this.release();
+    this.setState({ status: stopped ? "idle" : "error", error: stopped ? undefined : err.message });
+    return err;
+  }
+  async release() {
+    const pipe = this.pipe;
+    this.pipe = undefined;
+    this.loadAbort?.abort(stopped());
+    this.loadAbort = undefined;
+    await Promise.resolve(pipe?.dispose?.()).catch(() => {});
+    this.setState({ downloading: {}, progress: 100, weightsLoaded: false, stage: undefined, step: undefined, totalSteps: undefined });
+  }
+  stop() {
+    const reason = stopped();
+    this.runAbort?.abort(reason);
+    if (!this.state.get("weightsLoaded"))
+      this.loadAbort?.abort(reason);
+  }
+  async dispose() {
+    this.stop();
+    await Promise.allSettled([this.running, this.loading]);
+    await this.release();
+    this.setState({ status: "idle", error: undefined });
+  }
+  trackProgress(event) {
+    this.emit("progress", event);
+    const key = event.component;
+    if (!key)
+      return;
+    const downloading = { ...this.state.get("downloading") ?? {} };
+    if (event.phase === "open")
+      this.fromNetwork.delete(key);
+    if (event.fromCache === false)
+      this.fromNetwork.add(key);
+    if (event.phase === "loaded") {
+      delete downloading[key];
+    } else if (typeof event.loaded === "number" && event.total) {
+      const finished = event.loaded >= event.total;
+      if (downloading[key] && !finished && now6() - this.lastProgressAt < PROGRESS_INTERVAL_MS)
+        return;
+      downloading[key] = { loaded: event.loaded, total: event.total };
+    } else {
+      return;
+    }
+    this.lastProgressAt = now6();
+    const parts = Object.values(downloading);
+    const total = parts.reduce((sum, part) => sum + part.total, 0);
+    const loaded = parts.reduce((sum, part) => sum + part.loaded, 0);
+    this.setState({
+      downloading,
+      progress: total > 0 ? Math.min(100, Math.round(loaded / total * 100)) : 100,
+      fromCache: !!event.fromCache && !this.fromNetwork.has(key)
+    });
+  }
+}
+function stopped() {
+  return new DOMException("Stopped", "AbortError");
+}
+function now6() {
+  return typeof performance !== "undefined" ? performance.now() : Date.now();
 }
 
+// src/web/features/image-generator.ts
+var ImageGeneratorOptionsSchema = FeatureOptionsSchema.extend({
+  model: string2().default("prism-ml/bonsai-image-ternary-4B-mlx-2bit").describe("Hugging Face id of a text-to-image model diffusers.js supports. The default is a 3.3GB download, Apache 2.0. Check the license of any other: several are non-commercial"),
+  width: number2().default(1024).describe("Default image width in pixels"),
+  height: number2().default(1024).describe("Default image height in pixels"),
+  steps: number2().default(4).describe("Default denoising steps. Bonsai Image is made for 4"),
+  moduleURL: string2().optional().describe("Passed through to the diffusers feature"),
+  diffusers: any().optional().describe("An already-loaded diffusers.js module, passed through to the diffusers feature")
+});
+var ImageGeneratorStateSchema = FeatureStateSchema.extend({
+  status: _enum2(["idle", "loading", "ready", "running", "error"]).default("idle").describe("Follows the diffusers feature: idle, loading while the model opens, running during generate(), ready between runs"),
+  model: string2().optional().describe("Model id this instance uses"),
+  stage: string2().optional().describe("What the current run is doing: text_encoder, denoise, vae, ..."),
+  step: number2().optional().describe("Denoising steps finished in the current run"),
+  totalSteps: number2().optional().describe("Denoising steps the current run will take"),
+  lastPrompt: string2().optional().describe("Prompt of the last finished run"),
+  lastSeed: number2().optional().describe("Seed of the last finished run. Pass it back to make the same result again"),
+  lastMs: number2().optional().describe("Wall-clock milliseconds of the last run"),
+  error: string2().optional().describe("Message of the last load or generate failure")
+});
+
+class ImageGenerator extends Feature2 {
+  static stateSchema = ImageGeneratorStateSchema;
+  static optionsSchema = ImageGeneratorOptionsSchema;
+  static shortcut = "features.imageGenerator";
+  static stability = "experimental";
+  static category = "media-browser";
+  static {
+    Feature2.register(this, "imageGenerator");
+  }
+  source;
+  constructor(options, context) {
+    super(options, context);
+    this.setState({ status: "idle", model: this.options.model });
+  }
+  get diffusers() {
+    if (this.source)
+      return this.source;
+    const opts = this.options;
+    const source = this.container.feature("diffusers", {
+      model: opts.model,
+      ...opts.moduleURL ? { moduleURL: opts.moduleURL } : {},
+      ...opts.diffusers ? { module: opts.diffusers } : {}
+    });
+    const follow = () => {
+      const { status, stage, step, totalSteps, error } = source.state.current;
+      this.setState({ status, stage, step, totalSteps, error });
+    };
+    source.state.observe(follow);
+    follow();
+    this.source = source;
+    return source;
+  }
+  get ready() {
+    return this.diffusers.ready;
+  }
+  async checkAvailability() {
+    return this.diffusers.checkAvailability();
+  }
+  async load() {
+    await this.diffusers.load();
+    return this;
+  }
+  async generate(prompt, options = {}) {
+    if (!prompt.trim())
+      throw new Error("generate() needs a prompt");
+    const opts = this.options;
+    const { width = opts.width, height = opts.height, steps = opts.steps, seed, onStep } = options;
+    const run = await this.diffusers.run({ prompt, width, height, num_inference_steps: steps }, { seed, onStep });
+    const image = run.output.images[0];
+    const result = { blob: await image.toBlob(), width: image.width, height: image.height, seed: run.seed, ms: run.ms };
+    this.setState({ lastPrompt: prompt, lastSeed: run.seed, lastMs: run.ms });
+    this.emit("generated", result);
+    return result;
+  }
+  stop() {
+    this.diffusers.stop();
+  }
+  async dispose() {
+    await this.diffusers.dispose();
+  }
+}
+
+// src/web/features/music-generator.ts
+var MusicGeneratorOptionsSchema = FeatureOptionsSchema.extend({
+  model: string2().default("ACE-Music/acestep-v15-xl-turbo-diffusers").describe("Hugging Face id of a text-to-music model diffusers.js supports. The default is a 11GB download, MIT"),
+  duration: number2().default(30).describe("Default length in seconds"),
+  steps: number2().default(8).describe("Default denoising steps. ACE-Step Turbo is made for 8"),
+  offload: boolean2().default(false).describe("Keep about one part of the model on the GPU at a time. Uses less memory, but each song starts slower"),
+  moduleURL: string2().optional().describe("Passed through to the diffusers feature"),
+  diffusers: any().optional().describe("An already-loaded diffusers.js module, passed through to the diffusers feature")
+});
+var MusicGeneratorStateSchema = FeatureStateSchema.extend({
+  status: _enum2(["idle", "loading", "ready", "running", "error"]).default("idle").describe("Follows the diffusers feature: idle, loading while the model opens, running during generate(), ready between runs"),
+  model: string2().optional().describe("Model id this instance uses"),
+  stage: string2().optional().describe("What the current run is doing: text_encoder, denoise, vae, ..."),
+  step: number2().optional().describe("Denoising steps finished in the current run"),
+  totalSteps: number2().optional().describe("Denoising steps the current run will take"),
+  lastPrompt: string2().optional().describe("Prompt of the last finished run"),
+  lastSeed: number2().optional().describe("Seed of the last finished run. Pass it back to make the same result again"),
+  lastMs: number2().optional().describe("Wall-clock milliseconds of the last run"),
+  error: string2().optional().describe("Message of the last load or generate failure")
+});
+
+class MusicGenerator extends Feature2 {
+  static stateSchema = MusicGeneratorStateSchema;
+  static optionsSchema = MusicGeneratorOptionsSchema;
+  static shortcut = "features.musicGenerator";
+  static stability = "experimental";
+  static category = "media-browser";
+  static {
+    Feature2.register(this, "musicGenerator");
+  }
+  source;
+  constructor(options, context) {
+    super(options, context);
+    this.setState({ status: "idle", model: this.options.model });
+  }
+  get diffusers() {
+    if (this.source)
+      return this.source;
+    const opts = this.options;
+    const source = this.container.feature("diffusers", {
+      model: opts.model,
+      ...opts.moduleURL ? { moduleURL: opts.moduleURL } : {},
+      ...opts.diffusers ? { module: opts.diffusers } : {},
+      ...opts.offload ? { offload: true } : {}
+    });
+    const follow = () => {
+      const { status, stage, step, totalSteps, error } = source.state.current;
+      this.setState({ status, stage, step, totalSteps, error });
+    };
+    source.state.observe(follow);
+    follow();
+    this.source = source;
+    return source;
+  }
+  get ready() {
+    return this.diffusers.ready;
+  }
+  async checkAvailability() {
+    return this.diffusers.checkAvailability();
+  }
+  async load() {
+    await this.diffusers.load();
+    return this;
+  }
+  async generate(prompt, options = {}) {
+    if (!prompt.trim())
+      throw new Error("generate() needs a prompt");
+    const opts = this.options;
+    const { duration = opts.duration, steps = opts.steps, lyrics = "", bpm, key, language, seed, onStep } = options;
+    const run = await this.diffusers.run({
+      prompt,
+      lyrics,
+      audio_duration: duration,
+      num_inference_steps: steps,
+      ...bpm ? { bpm } : {},
+      ...key ? { keyscale: key } : {},
+      ...language ? { vocal_language: language } : {}
+    }, { seed, onStep });
+    const audio = run.output.audios[0];
+    const result = {
+      blob: audio.toBlob(),
+      duration: audio.audio.length / audio.channels / audio.sampling_rate,
+      sampleRate: audio.sampling_rate,
+      channels: audio.channels,
+      seed: run.seed,
+      ms: run.ms
+    };
+    this.setState({ lastPrompt: prompt, lastSeed: run.seed, lastMs: run.ms });
+    this.emit("generated", result);
+    return result;
+  }
+  stop() {
+    this.diffusers.stop();
+  }
+  async dispose() {
+    await this.diffusers.dispose();
+  }
+}
+
+// src/web/features/browser-assistant.ts
+var BrowserAssistantOptionsSchema = FeatureOptionsSchema.extend({
+  baseURL: string2().optional().describe("The chatService server origin. Default: the page origin."),
+  basePath: string2().optional().describe('REST prefix of the chatService server. Default "/api/chat".'),
+  token: string2().optional().describe("chatService server token, when it has one."),
+  assistant: string2().optional().describe("Server-side assistant to talk to. Default: the server default."),
+  sessionId: string2().optional().describe("Resume this session. Omit to start a new one; read sessionId after start() to resume it later."),
+  capabilities: record(string2(), any()).optional().describe("What this page can do, sent to the server when the session opens, e.g. { reasoning: true }.")
+});
+var BrowserAssistantStateSchema = FeatureStateSchema.extend({
+  started: boolean2().default(false).describe("start() finished: connected, session open, tools registered."),
+  streaming: boolean2().default(false).describe("A turn is running on the server."),
+  sessionId: string2().nullable().default(null),
+  lastResponse: string2().default("").describe("Text of the running turn so far, or the last full answer.")
+});
+var BrowserAssistantEventsSchema = FeatureEventsSchema.extend({
+  started: tuple([]).describe("Connected and the session is open."),
+  turnStart: tuple([object({ turnId: string2(), text: string2() })]).describe("A turn began on the server."),
+  chunk: tuple([string2().describe("A chunk of streamed text")]).describe("Emitted as tokens stream in."),
+  reasoning: tuple([string2().describe("Reasoning text delta")]).describe("Emitted as a thinking model streams its reasoning."),
+  preview: tuple([string2().describe("The accumulated response so far")]).describe("Emitted with the full text so far after every chunk."),
+  toolCall: tuple([string2().describe("Tool name"), any().describe("Arguments")]).describe("A tool was called. Fires for server tools and browser tools."),
+  toolResult: tuple([string2().describe("Tool name"), any().describe("Result text, capped")]).describe("A tool returned."),
+  toolError: tuple([string2().describe("Tool name"), any().describe("Error or result text")]).describe("A tool failed."),
+  response: tuple([string2().describe("The final response text")]).describe("A turn finished with this answer."),
+  turnFailed: tuple([string2().describe("Error message"), boolean2().describe("True when aborted"), any().describe("The turn_failed event: retryId, retryable, errorClass")]).describe("A turn failed or was aborted."),
+  segmentEnd: tuple([]).describe("Text stopped and a tool call follows. Close the current text block."),
+  steered: tuple([string2().describe("The steer text"), any().describe("Its messageId")]).describe("A steer reached the model."),
+  steerDropped: tuple([string2().describe("messageId of the steer")]).describe("The turn ended before the model saw a steer."),
+  queueChanged: tuple([any().describe("The queued messages, next first")]).describe("A message joined or left the queue behind the running turn."),
+  toolsChanged: tuple([]).describe("A browser tool was added or removed.")
+}).describe("BrowserAssistant events");
+
+class BrowserAssistant extends Feature2 {
+  static stateSchema = BrowserAssistantStateSchema;
+  static optionsSchema = BrowserAssistantOptionsSchema;
+  static eventsSchema = BrowserAssistantEventsSchema;
+  static shortcut = "features.browserAssistant";
+  static stability = "experimental";
+  static category = "ai-assistants";
+  static {
+    Feature2.register(this, "browserAssistant");
+  }
+  _tools = new Map;
+  _client;
+  _starting = null;
+  constructor(options, context) {
+    super(options, context);
+  }
+  get initialState() {
+    return { ...super.initialState, started: false, streaming: false, sessionId: null, lastResponse: "" };
+  }
+  get client() {
+    if (this._client)
+      return this._client;
+    const { baseURL, basePath, token, assistant, sessionId, capabilities } = this.options;
+    const client = this.container.client("chatServiceClient", {
+      baseURL,
+      basePath,
+      token,
+      assistant,
+      sessionId,
+      capabilities,
+      cached: false
+    });
+    this._bindClient(client);
+    this._client = client;
+    return client;
+  }
+  get isStarted() {
+    return !!this.state.get("started");
+  }
+  get isStreaming() {
+    return !!this.state.get("streaming");
+  }
+  get sessionId() {
+    return this.client.sessionId;
+  }
+  get messages() {
+    const messages = this.client.messages;
+    return messages.length ? messages : this.client.transcript;
+  }
+  get queue() {
+    return this.client.queue;
+  }
+  get failedTurn() {
+    return this.client.failedTurn;
+  }
+  get toolNames() {
+    return [...this._tools.keys()];
+  }
+  get availableTools() {
+    return this.client.state.get("tools") || [];
+  }
+  async start() {
+    if (this.isStarted)
+      return this;
+    if (this._starting)
+      return this._starting;
+    this._starting = (async () => {
+      for (const [name, entry] of this._tools)
+        await this.client.registerTool(name, this._clientTool(name, entry));
+      await this.client.connect();
+      this.state.setState({ started: true, sessionId: this.client.sessionId });
+      this.emit("started");
+      return this;
+    })().finally(() => {
+      this._starting = null;
+    });
+    return this._starting;
+  }
+  async stop() {
+    await this._client?.disconnect();
+    this.state.set("started", false);
+    return this;
+  }
+  async ask(question, options = {}) {
+    if (!this.isStarted)
+      await this.start();
+    return this.client.ask(question, options);
+  }
+  async retry() {
+    return this.client.retry(this.client.failedTurn?.retryId);
+  }
+  async unqueue(messageId) {
+    return this.client.unqueue(messageId);
+  }
+  async sendNow(messageId) {
+    return this.client.sendNow(messageId);
+  }
+  async abort() {
+    await this.client.abort();
+    return this;
+  }
+  async steer(text, options = {}) {
+    return this.client.steer(text, options);
+  }
+  async clear() {
+    await this.client.clear();
+    return this;
+  }
+  async setModel(model) {
+    await this.client.setSettings({ model });
+    return this;
+  }
+  async setSettings(settings) {
+    return this.client.setSettings(settings);
+  }
+  async threads() {
+    return this.client.threads(this.options.assistant || this.client.state.get("assistant") || undefined);
+  }
+  addTool(nameOrHandler, handlerOrSchema, maybeSchema) {
+    const named = typeof nameOrHandler === "function";
+    const handler = named ? nameOrHandler : handlerOrSchema;
+    const schema = named ? handlerOrSchema : maybeSchema;
+    const name = named ? nameOrHandler.name : nameOrHandler;
+    if (!name)
+      throw new Error("addTool handler must be a named function");
+    if (typeof handler !== "function")
+      throw new Error(`addTool("${name}") needs a handler function`);
+    const entry = { handler, schema };
+    this._tools.set(name, entry);
+    if (this._client)
+      this.client.registerTool(name, this._clientTool(name, entry));
+    this.emit("toolsChanged");
+    return this;
+  }
+  removeTool(name) {
+    this._tools.delete(name);
+    if (this._client)
+      this.client.unregisterTool(name);
+    this.emit("toolsChanged");
+    return this;
+  }
+  use(source) {
+    if (typeof source === "function") {
+      source(this);
+      return this;
+    }
+    const bundle = "toTools" in source && typeof source.toTools === "function" ? source.toTools() : source;
+    for (const [name, schema] of Object.entries(bundle.schemas || {})) {
+      const handler = bundle.handlers?.[name];
+      if (handler)
+        this.addTool(name, handler, schema);
+    }
+    return this;
+  }
+  _clientTool(name, entry) {
+    const json = entry.schema ? toJSONSchema(entry.schema) : { type: "object", properties: {} };
+    const { description, $schema, ...parameters } = json;
+    return {
+      description: entry.description || description || name,
+      parameters: { type: "object", properties: {}, ...parameters },
+      handler: (args) => entry.handler(args)
+    };
+  }
+  _bindClient(client) {
+    client.on("turn_start", (e) => {
+      this.state.setState({ streaming: true, lastResponse: "" });
+      this.emit("turnStart", { turnId: e.turnId, text: e.text });
+    });
+    client.on("chunk", (e) => {
+      const text = this.state.get("lastResponse") + e.text;
+      this.state.set("lastResponse", text);
+      this.emit("chunk", e.text);
+      this.emit("preview", text);
+    });
+    client.on("reasoning", (e) => this.emit("reasoning", e.text));
+    client.on("tool_start", (e) => this.emit("toolCall", e.name, e.args));
+    client.on("tool_end", (e) => e.ok ? this.emit("toolResult", e.name, e.result) : this.emit("toolError", e.name, e.error ?? e.result));
+    client.on("segment_end", () => this.emit("segmentEnd"));
+    client.on("steered", (e) => this.emit("steered", e.text, e.messageId));
+    client.on("steer_dropped", (e) => this.emit("steerDropped", e.messageId));
+    client.on("message_queued", () => this.emit("queueChanged", this.client.queue));
+    client.on("message_dequeued", () => this.emit("queueChanged", this.client.queue));
+    client.on("turn_complete", (e) => {
+      this.state.setState({ streaming: false, lastResponse: e.text });
+      this.emit("response", e.text);
+    });
+    client.on("turn_failed", (e) => {
+      this.state.set("streaming", false);
+      this.emit("turnFailed", e.error, e.aborted, e);
+    });
+    client.on("session", (s) => this.state.set("sessionId", s.sessionId));
+  }
+}
+
+// src/web/extension.ts
+function attach(container, options) {
+  container.use(Client).use(AssetLoader).use(Helpers).use(VoiceRecognition).use(Speech).use(WebSocketClient).use(Network).use(VM).use(WebVault).use(Esbuild).use(ContainerLink).use(Transformers).use(Embeddings).use(LocalLlm).use(Transcriber).use(Vision).use(Diffusers).use(ImageGenerator).use(MusicGenerator).use(BrowserAssistant);
+  return container;
+}
+// src/voice/protocol.ts
+var VOICE_PROTOCOL_VERSION = 1;
+var VOICE_FRAME_HEADER_BYTES = 24;
+var VOICE_INPUT_SAMPLE_RATE = 16000;
+var FRAME_KIND_TO_BYTE = {
+  "input-pcm": 1,
+  "output-pcm": 2
+};
+var BYTE_TO_FRAME_KIND = {
+  1: "input-pcm",
+  2: "output-pcm"
+};
+function isVoiceClientMessage(value) {
+  if (!value || typeof value !== "object")
+    return false;
+  return typeof value.type === "string" && value.type.startsWith("voice.");
+}
+function encodeVoiceFrame(frame) {
+  const pcm = frame.pcm instanceof Uint8Array ? frame.pcm : new Uint8Array(frame.pcm);
+  if (pcm.byteLength % 2 !== 0)
+    throw new Error("PCM16 payload must contain an even number of bytes");
+  if (!Number.isInteger(frame.sampleRate) || frame.sampleRate <= 0) {
+    throw new Error(`Invalid sample rate: ${frame.sampleRate}`);
+  }
+  if (!Number.isInteger(frame.flags) || frame.flags < 0 || frame.flags > 65535) {
+    throw new Error(`Invalid voice frame flags: ${frame.flags}`);
+  }
+  const output = new Uint8Array(VOICE_FRAME_HEADER_BYTES + pcm.byteLength);
+  const view = new DataView(output.buffer);
+  view.setUint8(0, frame.protocolVersion ?? VOICE_PROTOCOL_VERSION);
+  view.setUint8(1, FRAME_KIND_TO_BYTE[frame.kind]);
+  output.set(uuidToBytes(frame.turnId), 2);
+  view.setUint32(18, frame.sampleRate, true);
+  view.setUint16(22, frame.flags, true);
+  output.set(pcm, VOICE_FRAME_HEADER_BYTES);
+  return output;
+}
+function decodeVoiceFrame(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (bytes.byteLength < VOICE_FRAME_HEADER_BYTES) {
+    throw new Error(`Voice frame is ${bytes.byteLength} bytes; expected at least ${VOICE_FRAME_HEADER_BYTES}`);
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const protocolVersion = view.getUint8(0);
+  if (protocolVersion !== VOICE_PROTOCOL_VERSION) {
+    throw new Error(`Unsupported voice protocol version: ${protocolVersion}`);
+  }
+  const kind = BYTE_TO_FRAME_KIND[view.getUint8(1)];
+  if (!kind)
+    throw new Error(`Unknown voice frame kind: ${view.getUint8(1)}`);
+  const sampleRate = view.getUint32(18, true);
+  if (sampleRate <= 0)
+    throw new Error(`Invalid voice frame sample rate: ${sampleRate}`);
+  const pcm = bytes.subarray(VOICE_FRAME_HEADER_BYTES);
+  if (pcm.byteLength % 2 !== 0)
+    throw new Error("PCM16 payload must contain an even number of bytes");
+  return {
+    protocolVersion,
+    kind,
+    turnId: bytesToUuid(bytes.subarray(2, 18)),
+    sampleRate,
+    flags: view.getUint16(22, true),
+    pcm
+  };
+}
+function uuidToBytes(uuid) {
+  const hex = uuid.toLowerCase().replace(/-/g, "");
+  if (!/^[0-9a-f]{32}$/.test(hex))
+    throw new Error(`Invalid UUID: ${uuid}`);
+  const bytes = new Uint8Array(16);
+  for (let index = 0;index < bytes.length; index++) {
+    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16);
+  }
+  return bytes;
+}
+function bytesToUuid(bytes) {
+  if (bytes.byteLength !== 16)
+    throw new Error(`UUID requires 16 bytes; received ${bytes.byteLength}`);
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20)
+  ].join("-");
+}
 // src/web/container.ts
 class WebContainer extends Container {
   get Client() {
     return Client;
   }
   get SocketClient() {
-    return SocketClient;
+    return WebSocketClient;
   }
   get RestClient() {
     return RestClient;
@@ -50591,6 +52502,296 @@ class WebContainer extends Container {
 }
 var helperCache3 = new Map;
 // src/introspection/generated.web.ts
+setBuildTimeData("clients.speechToText", {
+  id: "clients.speechToText",
+  description: "Speech-to-text over the OpenAI-compatible `POST /v1/audio/transcriptions` route. That is what OpenAI, faster-whisper-server, speaches and most self-hosted Whisper servers speak. Works in node and in the browser. `transcribe()` takes raw PCM16 (it adds the WAV header), a WAV file, or a Blob from a browser MediaRecorder, and returns the text. Point it at a provider from `~/.luca/model-providers.yml` with `container.feature('voiceProviders').speechToText('whisper')` on the server. The result is one plain string. There are no timestamps or segments.",
+  shortcut: "clients.speechToText",
+  className: "SpeechToTextClient",
+  methods: {
+    transcribe: {
+      description: "Transcribe audio and return the text, trimmed. Empty when nothing was heard. Gotcha: a Uint8Array is sent as WAV. If it is not a WAV file, it is wrapped as raw PCM16. So the bytes of an mp3, m4a or webm file must go in a Blob with the right `type`, or the server gets noise.",
+      parameters: {
+        audio: {
+          type: "Uint8Array | Blob",
+          description: "Raw PCM16 mono, a WAV file, or a Blob (webm, mp3, ...)"
+        },
+        options: {
+          type: "TranscribeOptions",
+          description: "Language, prompt, sample rate for raw PCM, abort signal",
+          properties: {
+            sampleRate: {
+              type: "number",
+              description: "Rate of raw PCM16 input. Ignored for WAV and Blob input. Default 16000."
+            },
+            language: {
+              type: "string",
+              description: "BCP-47 language hint. Overrides the client's `language`."
+            },
+            prompt: {
+              type: "string",
+              description: "Words to bias toward: names, jargon."
+            },
+            filename: {
+              type: "string",
+              description: "File name sent with the upload. The server reads the format from it."
+            },
+            signal: {
+              type: "AbortSignal",
+              description: "Cancels the request."
+            }
+          }
+        }
+      },
+      required: [
+        "audio"
+      ],
+      returns: "Promise<string>",
+      examples: [
+        {
+          language: "ts",
+          code: `// (no-run) needs a running Whisper server, or OPENAI_API_KEY for api.openai.com
+const stt = container.client('speechToText') // api.openai.com, model whisper-1
+const wavBytes = await container.feature('fs').readFileAsync('recordings/memo.wav', null)
+const text = await stt.transcribe(wavBytes, { prompt: 'derailleur' })
+// "The rear derailleur needs a new cable."
+
+// an mp3 (or m4a, webm, ogg): wrap the bytes in a Blob that names the format
+const mp3 = await container.feature('fs').readFileAsync('recordings/call.mp3', null)
+const fromMp3 = await stt.transcribe(new Blob([mp3], { type: 'audio/mpeg' }))`
+        }
+      ]
+    },
+    connect: {
+      description: "Check the server answers. Tries `/health`, then the models list. Throws when neither route answers.",
+      parameters: {},
+      required: [],
+      returns: "Promise<this>",
+      examples: [
+        {
+          language: "ts",
+          code: `// (no-run) needs a running Whisper server
+const stt = container.client('speechToText', { baseURL: 'http://localhost:8001' })
+try {
+ await stt.connect()
+} catch (error) {
+ console.log('speech server is not reachable:', error.message)
+}`
+        }
+      ]
+    }
+  },
+  getters: {
+    apiKey: {
+      description: "The bearer token in use, if any.",
+      returns: "string | undefined"
+    }
+  },
+  events: {},
+  state: {},
+  options: {},
+  envVars: [],
+  stability: "experimental",
+  category: "media-browser",
+  examples: [
+    {
+      language: "ts",
+      code: `// (no-run) needs a running Whisper server, or OPENAI_API_KEY for api.openai.com
+const stt = container.client('speechToText', { baseURL: 'http://localhost:8001' })
+const text = await stt.transcribe(pcm, { sampleRate: 16000, language: 'en' })
+// "Two inner tubes and a chain, please."`
+    }
+  ],
+  types: {
+    TranscribeOptions: {
+      description: "Per-call transcription options.",
+      properties: {
+        sampleRate: {
+          type: "number",
+          description: "Rate of raw PCM16 input. Ignored for WAV and Blob input. Default 16000.",
+          optional: true
+        },
+        language: {
+          type: "string",
+          description: "BCP-47 language hint. Overrides the client's `language`.",
+          optional: true
+        },
+        prompt: {
+          type: "string",
+          description: "Words to bias toward: names, jargon.",
+          optional: true
+        },
+        filename: {
+          type: "string",
+          description: "File name sent with the upload. The server reads the format from it.",
+          optional: true
+        },
+        signal: {
+          type: "AbortSignal",
+          description: "Cancels the request.",
+          optional: true
+        }
+      }
+    }
+  }
+});
+setBuildTimeData("clients.textToSpeech", {
+  id: "clients.textToSpeech",
+  description: "Text-to-speech over the OpenAI-compatible `POST /v1/audio/speech` route. That is what OpenAI, kokoro-fastapi and most self-hosted TTS servers speak. Works in node and in the browser. `synthesize()` returns the audio file bytes. `synthesizePcm()` returns the PCM16 samples and their rate, ready to stream or play.",
+  shortcut: "clients.textToSpeech",
+  className: "TextToSpeechClient",
+  methods: {
+    synthesize: {
+      description: "Speak text and return the audio file bytes.",
+      parameters: {
+        text: {
+          type: "string",
+          description: "What to say"
+        },
+        options: {
+          type: "SynthesizeOptions",
+          description: "Voice, speed, format, abort signal",
+          properties: {
+            voice: {
+              type: "string",
+              description: ""
+            },
+            speed: {
+              type: "number",
+              description: ""
+            },
+            format: {
+              type: "SpeechFormat",
+              description: "Default wav. `pcm` is headerless 24 kHz PCM16 on OpenAI."
+            },
+            signal: {
+              type: "AbortSignal",
+              description: "Cancels the request, so a barge-in stops the server's work too."
+            }
+          }
+        }
+      },
+      required: [
+        "text"
+      ],
+      returns: "Promise<Uint8Array>",
+      examples: [
+        {
+          language: "ts",
+          code: `// (no-run) needs a running speech server
+const mp3 = await tts.synthesize('Done.', { format: 'mp3' })`
+        }
+      ]
+    },
+    synthesizePcm: {
+      description: "Speak text and return PCM16 mono samples with their rate. Asks for WAV and strips the header, so it works on any server that can make WAV.",
+      parameters: {
+        text: {
+          type: "string",
+          description: "What to say"
+        },
+        options: {
+          type: "Omit<SynthesizeOptions, 'format'>",
+          description: "Voice, speed, abort signal"
+        }
+      },
+      required: [
+        "text"
+      ],
+      returns: "Promise<Pcm16Audio>",
+      examples: [
+        {
+          language: "ts",
+          code: `// (no-run) needs a running speech server
+const { pcm, sampleRate } = await tts.synthesizePcm('Hello')`
+        }
+      ]
+    },
+    listVoices: {
+      description: "The voices the server offers. Kokoro servers answer `/v1/audio/voices`; OpenAI has no such route, so its fixed list comes back.",
+      parameters: {},
+      required: [],
+      returns: "Promise<Array<{ id: string; label: string }>>",
+      examples: [
+        {
+          language: "ts",
+          code: "const voices = await tts.listVoices()"
+        }
+      ]
+    },
+    connect: {
+      description: "Check the server answers. Tries `/health`, then the models list.",
+      parameters: {},
+      required: [],
+      returns: "Promise<this>",
+      examples: [
+        {
+          language: "ts",
+          code: `// (no-run) needs a running speech server
+await tts.connect()`
+        }
+      ]
+    }
+  },
+  getters: {
+    isOpenAI: {
+      description: "True when this client talks to OpenAI itself.",
+      returns: "boolean"
+    },
+    apiKey: {
+      description: "The bearer token in use, if any.",
+      returns: "string | undefined"
+    },
+    model: {
+      description: "The model sent when a call names none.",
+      returns: "string"
+    },
+    voice: {
+      description: "The voice used when a call names none.",
+      returns: "string"
+    }
+  },
+  events: {},
+  state: {},
+  options: {},
+  envVars: [],
+  stability: "experimental",
+  category: "media-browser",
+  examples: [
+    {
+      language: "ts",
+      code: `// (no-run) needs a running speech server
+const tts = container.client('textToSpeech', { baseURL: 'http://localhost:8002' })
+const wav = await tts.synthesize('Hello there', { voice: 'af_heart' })`
+    }
+  ],
+  types: {
+    SynthesizeOptions: {
+      description: "Per-call synthesis options.",
+      properties: {
+        voice: {
+          type: "string",
+          description: "",
+          optional: true
+        },
+        speed: {
+          type: "number",
+          description: "",
+          optional: true
+        },
+        format: {
+          type: "SpeechFormat",
+          description: "Default wav. `pcm` is headerless 24 kHz PCM16 on OpenAI.",
+          optional: true
+        },
+        signal: {
+          type: "AbortSignal",
+          description: "Cancels the request, so a barge-in stops the server's work too.",
+          optional: true
+        }
+      }
+    }
+  }
+});
 setBuildTimeData("features.assetLoader", {
   id: "features.assetLoader",
   description: "Injects scripts and stylesheets into the page at runtime. Provides helpers for loading external libraries from unpkg.com, injecting arbitrary script/link tags, and managing load state. Used by other web features (e.g. Esbuild) to pull in dependencies on demand.",
@@ -50640,6 +52841,45 @@ setBuildTimeData("features.assetLoader", {
         "globalName"
       ],
       returns: "Promise<any>"
+    },
+    unpkgModuleUrl: {
+      description: "The unpkg URL of a package as an ES module. `?module` makes unpkg rewrite the package's bare imports to unpkg URLs, so the module loads with no bundler. A full URL is returned as is.",
+      parameters: {
+        specifier: {
+          type: "string",
+          description: "Parameter specifier"
+        }
+      },
+      required: [
+        "specifier"
+      ],
+      returns: "string",
+      examples: [
+        {
+          language: "ts",
+          code: "loader.unpkgModuleUrl('d3@7') // 'https://unpkg.com/d3@7?module'"
+        }
+      ]
+    },
+    importModule: {
+      description: "Import an ES module from unpkg (or from a full URL) and return its namespace. Use it for packages that ship ESM and no UMD global.",
+      parameters: {
+        specifier: {
+          type: "string",
+          description: "Parameter specifier"
+        }
+      },
+      required: [
+        "specifier"
+      ],
+      returns: "Promise<any>",
+      examples: [
+        {
+          language: "ts",
+          code: `const d3 = await loader.importModule('d3@7')
+const THREE = await loader.importModule('three@0.170.0')`
+        }
+      ]
     }
   },
   getters: {},
@@ -50657,6 +52897,341 @@ await loader.loadScript('https://unpkg.com/lodash')
 await AssetLoader.loadStylesheet('https://unpkg.com/normalize.css')`
     }
   ]
+});
+setBuildTimeData("features.browserAssistant", {
+  id: "features.browserAssistant",
+  description: "An assistant for the browser whose tools run in the page. The model and the turn loop run on a luca `chatService` server. This feature opens a session there through `container.client('chatServiceClient')`, and every tool you add with `addTool()` or `use()` is registered on that session as a browser tool: when the model calls it, the call comes back over the socket and runs here, with the DOM, `speech`, `vision`, `localLlm`, or anything else the page can reach. The surface follows the agi Assistant: `ask()`, `addTool()`, `use()`, `abort()`, `steer()`, and the chunk / toolCall / toolResult / response events, so code written against one reads the same against the other.",
+  shortcut: "features.browserAssistant",
+  className: "BrowserAssistant",
+  methods: {
+    start: {
+      description: "Connect, open the session, and register this page's tools on it. Safe to call twice.",
+      parameters: {},
+      required: [],
+      returns: "Promise<this>"
+    },
+    stop: {
+      description: "Disconnect from the server. The session and its history stay on the server.",
+      parameters: {},
+      required: [],
+      returns: "Promise<this>"
+    },
+    ask: {
+      description: "Ask the assistant something and wait for the full answer. Starts the assistant if needed.",
+      parameters: {
+        question: {
+          type: "string",
+          description: "Parameter question"
+        },
+        options: {
+          type: "{ messageId?: string; attachments?: ChatAttachment[] }",
+          description: "Parameter options"
+        }
+      },
+      required: [
+        "question"
+      ],
+      returns: "Promise<string>"
+    },
+    retry: {
+      description: "Run the failed turn again and wait for the answer.",
+      parameters: {},
+      required: [],
+      returns: "Promise<string>"
+    },
+    unqueue: {
+      description: "Remove a queued message before it starts.",
+      parameters: {
+        messageId: {
+          type: "string",
+          description: "Parameter messageId"
+        }
+      },
+      required: [
+        "messageId"
+      ],
+      returns: "Promise<boolean>"
+    },
+    sendNow: {
+      description: "Send a queued message into the running turn now.",
+      parameters: {
+        messageId: {
+          type: "string",
+          description: "Parameter messageId"
+        }
+      },
+      required: [
+        "messageId"
+      ],
+      returns: "Promise<'steered' | 'front' | 'missing'>"
+    },
+    abort: {
+      description: "Stop the running turn.",
+      parameters: {},
+      required: [],
+      returns: "Promise<this>"
+    },
+    steer: {
+      description: "Add a message to the running turn. Returns false when no turn is running.",
+      parameters: {
+        text: {
+          type: "string",
+          description: "Parameter text"
+        },
+        options: {
+          type: "{ messageId?: string }",
+          description: "Parameter options"
+        }
+      },
+      required: [
+        "text"
+      ],
+      returns: "Promise<boolean>"
+    },
+    clear: {
+      description: "Erase the conversation on the server.",
+      parameters: {},
+      required: [],
+      returns: "Promise<this>"
+    },
+    setModel: {
+      description: "Use another model for later turns. Pass null to go back to the assistant's own.",
+      parameters: {
+        model: {
+          type: "string | null",
+          description: "Parameter model"
+        }
+      },
+      required: [
+        "model"
+      ],
+      returns: "Promise<this>"
+    },
+    setSettings: {
+      description: "Change model, provider or reasoning effort for this session.",
+      parameters: {
+        settings: {
+          type: "ChatSettings",
+          description: "Parameter settings"
+        }
+      },
+      required: [
+        "settings"
+      ],
+      returns: "Promise<ChatSettings>"
+    },
+    threads: {
+      description: "Persisted conversations for this assistant on the server, newest first.",
+      parameters: {},
+      required: [],
+      returns: "Promise<ChatThreadSummary[]>"
+    },
+    addTool: {
+      description: "",
+      parameters: {
+        nameOrHandler: {
+          type: "string | ToolHandler",
+          description: "Parameter nameOrHandler"
+        },
+        handlerOrSchema: {
+          type: "ToolHandler | z.ZodType",
+          description: "Parameter handlerOrSchema"
+        },
+        maybeSchema: {
+          type: "z.ZodType",
+          description: "Parameter maybeSchema"
+        }
+      },
+      required: [
+        "nameOrHandler"
+      ],
+      returns: "this"
+    },
+    removeTool: {
+      description: "Stop providing a tool.",
+      parameters: {
+        name: {
+          type: "string",
+          description: "Parameter name"
+        }
+      },
+      required: [
+        "name"
+      ],
+      returns: "this"
+    },
+    use: {
+      description: "Add a bundle of tools: `{ schemas, handlers }`, anything with `toTools()`, or a setup function that receives this assistant.",
+      parameters: {
+        source: {
+          type: "BrowserToolsBundle | { toTools: () => BrowserToolsBundle } | ((assistant: this) => void)",
+          description: "Parameter source",
+          properties: {
+            schemas: {
+              type: "Record<string, z.ZodType>",
+              description: ""
+            },
+            handlers: {
+              type: "Record<string, ToolHandler>",
+              description: ""
+            }
+          }
+        }
+      },
+      required: [
+        "source"
+      ],
+      returns: "this"
+    }
+  },
+  getters: {
+    client: {
+      description: "The chatServiceClient this assistant talks through. Its state mirrors the session.",
+      returns: "ChatServiceClient"
+    },
+    isStarted: {
+      description: "",
+      returns: "boolean"
+    },
+    isStreaming: {
+      description: "",
+      returns: "boolean"
+    },
+    sessionId: {
+      description: "Session id on the server. Pass it as the sessionId option to resume later.",
+      returns: "string | null"
+    },
+    messages: {
+      description: "The conversation as user entries and assistant replies. Entries have an id and a timestamp; replies have parts (text and tool calls in order).",
+      returns: "ChatTranscriptEntry[]"
+    },
+    queue: {
+      description: "Messages waiting behind the running turn, next first.",
+      returns: "ChatQueuedMessage[]"
+    },
+    failedTurn: {
+      description: "The failed turn retry() would run again, or null.",
+      returns: "ChatFailedTurn | null"
+    },
+    toolNames: {
+      description: "Names of the tools this page provides.",
+      returns: "string[]"
+    },
+    availableTools: {
+      description: "Every tool the assistant can call: the server's and this page's.",
+      returns: "string[]"
+    }
+  },
+  events: {
+    started: {
+      name: "started",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    toolsChanged: {
+      name: "toolsChanged",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    turnStart: {
+      name: "turnStart",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    chunk: {
+      name: "chunk",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    preview: {
+      name: "preview",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    reasoning: {
+      name: "reasoning",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    toolCall: {
+      name: "toolCall",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    toolResult: {
+      name: "toolResult",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    toolError: {
+      name: "toolError",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    segmentEnd: {
+      name: "segmentEnd",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    steered: {
+      name: "steered",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    steerDropped: {
+      name: "steerDropped",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    queueChanged: {
+      name: "queueChanged",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    response: {
+      name: "response",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    },
+    turnFailed: {
+      name: "turnFailed",
+      description: "Event emitted by BrowserAssistant",
+      arguments: {}
+    }
+  },
+  state: {},
+  options: {},
+  envVars: [],
+  stability: "experimental",
+  category: "ai-assistants",
+  examples: [
+    {
+      language: "ts",
+      code: `const assistant = container.feature('browserAssistant', { assistant: 'default' })
+
+assistant.addTool('readSelection', () => ({ text: String(window.getSelection()) }),
+ z.object({}).describe('Read the text the user has selected on the page'))
+
+assistant.on('chunk', (text) => output.append(text))
+await assistant.start()
+const answer = await assistant.ask('Summarize what I selected')`
+    }
+  ],
+  types: {
+    BrowserToolsBundle: {
+      description: "The shape agi assistants accept in use(): zod schemas plus a handler per key.",
+      properties: {
+        schemas: {
+          type: "Record<string, z.ZodType>",
+          description: ""
+        },
+        handlers: {
+          type: "Record<string, ToolHandler>",
+          description: ""
+        }
+      }
+    }
+  }
 });
 setBuildTimeData("features.containerLink", {
   id: "features.containerLink",
@@ -50762,7 +53337,176 @@ link.on('evalRequest', (code, requestId) => {
  console.log('Host is evaluating:', code)
 })`
     }
+  ],
+  uses: [
+    {
+      id: "features.vm",
+      kind: "feature"
+    }
   ]
+});
+setBuildTimeData("features.diffusers", {
+  id: "features.diffusers",
+  description: "Runs one diffusers.js model (Hugging Face's WebGPU library for making images, music and video) in the page. `imageGenerator` and `musicGenerator` are built on it. Use it directly for a model they do not cover. There is one instance per model, so features that ask for the same model share its weights. WebGPU is required and there is no WASM fallback: call `checkAvailability()` first. Models are several gigabytes, so start one only when a person asks. The browser caches the weights, and a stopped download resumes. The library is not bundled into luca: it is imported from a CDN (override with `moduleURL`, or pass an imported module via `module`).",
+  shortcut: "features.diffusers",
+  className: "Diffusers",
+  methods: {
+    loadModule: {
+      description: "Import the diffusers.js library without loading a model. Cached per URL across all instances.",
+      parameters: {},
+      required: [],
+      returns: "Promise<DiffusersModule>"
+    },
+    checkAvailability: {
+      description: "Ask whether this browser and GPU can run the model, without downloading its weights. `reason` is text to show a person.",
+      parameters: {},
+      required: [],
+      returns: "Promise<{ ok: boolean; reason?: string }>"
+    },
+    load: {
+      description: "Open the model. This resolves before the weights have arrived: diffusers.js streams them during the first run. Throws when this device cannot run the model. Concurrent callers share one in-flight load.",
+      parameters: {},
+      required: [],
+      returns: "Promise<this>"
+    },
+    run: {
+      description: "Run the model with its own arguments (`prompt`, `num_inference_steps`, ...), loading it first when needed. One run at a time: a second call while one is in progress throws. Rejects with an `AbortError` after `stop()`.",
+      parameters: {
+        args: {
+          type: "Record<string, unknown>",
+          description: "Parameter args"
+        },
+        options: {
+          type: "DiffusersRunOptions",
+          description: "Parameter options",
+          properties: {
+            seed: {
+              type: "number",
+              description: "Same seed, same output. A random one is picked, and returned, when omitted."
+            },
+            onStep: {
+              type: "(step: number, total: number) => void",
+              description: "Called after each denoising step."
+            }
+          }
+        }
+      },
+      required: [
+        "args"
+      ],
+      returns: "Promise<DiffusersRunResult<O>>"
+    },
+    stop: {
+      description: "Stop the run or the download in progress. What was downloaded stays in the browser cache.",
+      parameters: {},
+      required: [],
+      returns: "void"
+    },
+    dispose: {
+      description: "Stop any work, free the GPU memory, and return to idle. Call it before you load another large model.",
+      parameters: {},
+      required: [],
+      returns: "Promise<void>"
+    }
+  },
+  getters: {
+    ready: {
+      description: "True when the model is open and run() can start. The weights may still be downloading: see `state.weightsLoaded`.",
+      returns: "boolean"
+    },
+    model: {
+      description: "The Hugging Face id of the model this instance runs.",
+      returns: "string"
+    }
+  },
+  events: {
+    ready: {
+      name: "ready",
+      description: "Event emitted by Diffusers",
+      arguments: {}
+    },
+    step: {
+      name: "step",
+      description: "Event emitted by Diffusers",
+      arguments: {}
+    },
+    finished: {
+      name: "finished",
+      description: "Event emitted by Diffusers",
+      arguments: {}
+    },
+    progress: {
+      name: "progress",
+      description: "Event emitted by Diffusers",
+      arguments: {}
+    }
+  },
+  state: {},
+  options: {},
+  envVars: [],
+  stability: "experimental",
+  category: "media-browser",
+  examples: [
+    {
+      language: "ts",
+      code: `const video = container.feature('diffusers', { model: 'Wan-AI/Wan2.1-T2V-1.3B-Diffusers' })
+const { ok, reason } = await video.checkAvailability()
+if (ok) {
+ const { output, seed } = await video.run({ prompt: 'a paper boat in the rain', num_frames: 33 })
+ output.frames[0] // one image per frame
+}`
+    }
+  ],
+  types: {
+    DiffusersModule: {
+      description: "The subset of the diffusers.js module that the web features call.",
+      properties: {
+        DiffusionPipeline: {
+          type: `{
+    checkAvailability(model: string): Promise<{ ok: boolean; reason?: string }>
+    from_pretrained(model: string, options?: Record<string, unknown>): Promise<any>
+  }`,
+          description: ""
+        },
+        Generator: {
+          type: "new () => { manual_seed(seed: number): any }",
+          description: ""
+        }
+      }
+    },
+    DiffusersRunOptions: {
+      description: "Options for one `run()`.",
+      properties: {
+        seed: {
+          type: "number",
+          description: "Same seed, same output. A random one is picked, and returned, when omitted.",
+          optional: true
+        },
+        onStep: {
+          type: "(step: number, total: number) => void",
+          description: "Called after each denoising step.",
+          optional: true
+        }
+      }
+    },
+    DiffusersRunResult: {
+      description: "What `run()` resolves to.",
+      properties: {
+        output: {
+          type: "O",
+          description: "The pipeline's own output: `{ images }`, `{ audios }` or `{ frames }`."
+        },
+        seed: {
+          type: "number",
+          description: ""
+        },
+        ms: {
+          type: "number",
+          description: "Wall-clock milliseconds. The first run includes the model download."
+        }
+      }
+    }
+  }
 });
 setBuildTimeData("features.embeddings", {
   id: "features.embeddings",
@@ -50952,7 +53696,13 @@ hits[0].text // 'fs.readFile'`
         }
       }
     }
-  }
+  },
+  uses: [
+    {
+      id: "features.transformers",
+      kind: "feature"
+    }
+  ]
 });
 setBuildTimeData("features.esbuild", {
   id: "features.esbuild",
@@ -51461,7 +54211,13 @@ console.log(result.code)`
         }
       }
     }
-  }
+  },
+  uses: [
+    {
+      id: "features.assetLoader",
+      kind: "feature"
+    }
+  ]
 });
 setBuildTimeData("features.helpers", {
   id: "features.helpers",
@@ -51590,6 +54346,161 @@ await helpers.discover('features')
 
 // Unified view of all available helpers
 console.log(helpers.available)`
+    }
+  ],
+  uses: [
+    {
+      id: "features.assetLoader",
+      kind: "feature"
+    }
+  ]
+});
+setBuildTimeData("features.imageGenerator", {
+  id: "features.imageGenerator",
+  description: "Makes images from text, entirely in the browser, through diffusers.js. Nothing is sent to a server. It needs WebGPU and has no WASM fallback, and the default model is a 3.3GB first download, so check `checkAvailability()` and ask the person before the first `generate()`.",
+  shortcut: "features.imageGenerator",
+  className: "ImageGenerator",
+  methods: {
+    checkAvailability: {
+      description: "Ask whether this browser and GPU can run the model, without downloading it. `reason` is text to show a person.",
+      parameters: {},
+      required: [],
+      returns: "Promise<{ ok: boolean; reason?: string }>"
+    },
+    load: {
+      description: "Open the model ahead of time. generate() does this when needed.",
+      parameters: {},
+      required: [],
+      returns: "Promise<this>"
+    },
+    generate: {
+      description: "Make one image from a text prompt. One at a time: a second call while one is in progress throws.",
+      parameters: {
+        prompt: {
+          type: "string",
+          description: "Parameter prompt"
+        },
+        options: {
+          type: "GenerateImageOptions",
+          description: "Parameter options",
+          properties: {
+            width: {
+              type: "number",
+              description: "Pixels. Rounded down to a multiple of 16."
+            },
+            height: {
+              type: "number",
+              description: ""
+            },
+            steps: {
+              type: "number",
+              description: ""
+            }
+          }
+        }
+      },
+      required: [
+        "prompt"
+      ],
+      returns: "Promise<GeneratedImage>"
+    },
+    stop: {
+      description: "Stop the run or the download in progress. generate() rejects with an `AbortError`.",
+      parameters: {},
+      required: [],
+      returns: "void"
+    },
+    dispose: {
+      description: "Free the GPU memory and return to idle. The download stays in the browser cache.",
+      parameters: {},
+      required: [],
+      returns: "Promise<void>"
+    }
+  },
+  getters: {
+    diffusers: {
+      description: "The diffusers feature that runs this model. Its state holds the download progress.",
+      returns: "Diffusers"
+    },
+    ready: {
+      description: "True when the model is open. The weights arrive during the first generate().",
+      returns: "boolean"
+    }
+  },
+  events: {
+    generated: {
+      name: "generated",
+      description: "Event emitted by ImageGenerator",
+      arguments: {}
+    }
+  },
+  state: {},
+  options: {},
+  envVars: [],
+  stability: "experimental",
+  category: "media-browser",
+  examples: [
+    {
+      language: "ts",
+      code: `const images = container.feature('imageGenerator')
+const { ok, reason } = await images.checkAvailability()
+if (ok) {
+ const { blob, seed } = await images.generate('a lighthouse at dusk, oil painting', { width: 512, height: 512 })
+ img.src = URL.createObjectURL(blob)
+}`
+    }
+  ],
+  types: {
+    GenerateImageOptions: {
+      description: "",
+      properties: {
+        width: {
+          type: "number",
+          description: "Pixels. Rounded down to a multiple of 16.",
+          optional: true
+        },
+        height: {
+          type: "number",
+          description: "",
+          optional: true
+        },
+        steps: {
+          type: "number",
+          description: "",
+          optional: true
+        }
+      }
+    },
+    GeneratedImage: {
+      description: "What `generate()` resolves to.",
+      properties: {
+        blob: {
+          type: "Blob",
+          description: "PNG file. Show it with `URL.createObjectURL(blob)`."
+        },
+        width: {
+          type: "number",
+          description: ""
+        },
+        height: {
+          type: "number",
+          description: ""
+        },
+        seed: {
+          type: "number",
+          description: ""
+        },
+        ms: {
+          type: "number",
+          description: "Wall-clock milliseconds. The first run includes the model download."
+        }
+      }
+    }
+  },
+  uses: [
+    {
+      id: "features.diffusers",
+      kind: "feature"
     }
   ]
 });
@@ -51827,7 +54738,196 @@ const { text } = await llm.generate([{ role: 'user', content: 'Say hi' }])`
         }
       }
     }
-  }
+  },
+  uses: [
+    {
+      id: "features.transformers",
+      kind: "feature"
+    }
+  ]
+});
+setBuildTimeData("features.musicGenerator", {
+  id: "features.musicGenerator",
+  description: "Makes music from a description, with sung lyrics if you give it words, entirely in the browser through diffusers.js. Nothing is sent to a server. It needs WebGPU and has no WASM fallback, and the default model (ACE-Step 1.5) is a 10.8GB first download, so check `checkAvailability()` and ask the person before the first `generate()`.",
+  shortcut: "features.musicGenerator",
+  className: "MusicGenerator",
+  methods: {
+    checkAvailability: {
+      description: "Ask whether this browser and GPU can run the model, without downloading it. `reason` is text to show a person.",
+      parameters: {},
+      required: [],
+      returns: "Promise<{ ok: boolean; reason?: string }>"
+    },
+    load: {
+      description: "Open the model ahead of time. generate() does this when needed.",
+      parameters: {},
+      required: [],
+      returns: "Promise<this>"
+    },
+    generate: {
+      description: "Make one piece of music from a description of its sound. One at a time: a second call while one is in progress throws.",
+      parameters: {
+        prompt: {
+          type: "string",
+          description: "Parameter prompt"
+        },
+        options: {
+          type: "GenerateMusicOptions",
+          description: "Parameter options",
+          properties: {
+            lyrics: {
+              type: "string",
+              description: "Words to sing. Tags such as [Verse] and [Chorus] give them structure. Leave out for an instrumental."
+            },
+            duration: {
+              type: "number",
+              description: "Length in seconds."
+            },
+            steps: {
+              type: "number",
+              description: ""
+            },
+            bpm: {
+              type: "number",
+              description: ""
+            },
+            key: {
+              type: "string",
+              description: 'Such as "D major".'
+            },
+            language: {
+              type: "string",
+              description: "Language code the lyrics are sung in."
+            }
+          }
+        }
+      },
+      required: [
+        "prompt"
+      ],
+      returns: "Promise<GeneratedMusic>"
+    },
+    stop: {
+      description: "Stop the run or the download in progress. generate() rejects with an `AbortError`.",
+      parameters: {},
+      required: [],
+      returns: "void"
+    },
+    dispose: {
+      description: "Free the GPU memory and return to idle. The download stays in the browser cache.",
+      parameters: {},
+      required: [],
+      returns: "Promise<void>"
+    }
+  },
+  getters: {
+    diffusers: {
+      description: "The diffusers feature that runs this model. Its state holds the download progress.",
+      returns: "Diffusers"
+    },
+    ready: {
+      description: "True when the model is open. The weights arrive during the first generate().",
+      returns: "boolean"
+    }
+  },
+  events: {
+    generated: {
+      name: "generated",
+      description: "Event emitted by MusicGenerator",
+      arguments: {}
+    }
+  },
+  state: {},
+  options: {},
+  envVars: [],
+  stability: "experimental",
+  category: "media-browser",
+  examples: [
+    {
+      language: "ts",
+      code: `const music = container.feature('musicGenerator')
+const { ok, reason } = await music.checkAvailability()
+if (ok) {
+ const { blob } = await music.generate('warm indie folk, fingerpicked guitar', {
+   lyrics: '[Verse]\\nLeave the porch light on for me',
+   duration: 30,
+ })
+ audio.src = URL.createObjectURL(blob)
+}`
+    }
+  ],
+  types: {
+    GenerateMusicOptions: {
+      description: "",
+      properties: {
+        lyrics: {
+          type: "string",
+          description: "Words to sing. Tags such as [Verse] and [Chorus] give them structure. Leave out for an instrumental.",
+          optional: true
+        },
+        duration: {
+          type: "number",
+          description: "Length in seconds.",
+          optional: true
+        },
+        steps: {
+          type: "number",
+          description: "",
+          optional: true
+        },
+        bpm: {
+          type: "number",
+          description: "",
+          optional: true
+        },
+        key: {
+          type: "string",
+          description: 'Such as "D major".',
+          optional: true
+        },
+        language: {
+          type: "string",
+          description: "Language code the lyrics are sung in.",
+          optional: true
+        }
+      }
+    },
+    GeneratedMusic: {
+      description: "What `generate()` resolves to.",
+      properties: {
+        blob: {
+          type: "Blob",
+          description: "WAV file. Play it with `URL.createObjectURL(blob)`."
+        },
+        duration: {
+          type: "number",
+          description: "Length in seconds."
+        },
+        sampleRate: {
+          type: "number",
+          description: ""
+        },
+        channels: {
+          type: "number",
+          description: ""
+        },
+        seed: {
+          type: "number",
+          description: ""
+        },
+        ms: {
+          type: "number",
+          description: "Wall-clock milliseconds. The first run includes the model download."
+        }
+      }
+    }
+  },
+  uses: [
+    {
+      id: "features.diffusers",
+      kind: "feature"
+    }
+  ]
 });
 setBuildTimeData("features.network", {
   id: "features.network",
@@ -51870,7 +54970,7 @@ setBuildTimeData("features.network", {
       code: `const network = container.feature('network')
 console.log(network.state.get('offline')) // false when online
 
-network.on('stateChanged', ({ offline }) => {
+network.on('stateChange', ({ offline }) => {
  console.log(offline ? 'Went offline' : 'Back online')
 })`
     }
@@ -52089,7 +55189,13 @@ recorder.ondataavailable = async (e) => {
         }
       }
     }
-  }
+  },
+  uses: [
+    {
+      id: "features.transformers",
+      kind: "feature"
+    }
+  ]
 });
 setBuildTimeData("features.transformers", {
   id: "features.transformers",
@@ -52501,7 +55607,13 @@ labels[0] // { label: 'a terminal window', score: 0.91 }`
         }
       }
     }
-  }
+  },
+  uses: [
+    {
+      id: "features.transformers",
+      kind: "feature"
+    }
+  ]
 });
 setBuildTimeData("features.vm", {
   id: "features.vm",
@@ -52568,6 +55680,12 @@ setBuildTimeData("features.vm", {
       code: `const vm = container.feature('vm')
 const result = vm.run('1 + 2 + 3') // 6
 const greeting = vm.run('container.uuid') // accesses container globals`
+    }
+  ],
+  uses: [
+    {
+      id: "features.esbuild",
+      kind: "feature"
     }
   ]
 });
@@ -52645,8 +55763,8 @@ setBuildTimeData("features.voice", {
       language: "ts",
       code: `const voice = container.feature('voice', { continuous: true, autoListen: true })
 
-voice.on('transcript', ({ text }) => {
- console.log('Heard:', text)
+voice.on('result', ({ finalTranscript }) => {
+ console.log('Heard:', finalTranscript)
 })
 
 // Or start manually
@@ -52833,6 +55951,27 @@ user.greet() // "Hello Alice"`
 const { uuid } = assistant
 // ... later ...
 const same = container.getHelperByUUID(uuid) // === assistant`
+        }
+      ]
+    },
+    forgetHelper: {
+      description: "Drop a helper instance from the uuid lookup so it can be garbage collected. Every helper is tracked there for `getHelperByUUID()`, including ones made with `cached: false`. A long-lived process that builds a helper per request should forget each one when the request ends, or they pile up.",
+      parameters: {
+        helper: {
+          type: "Helper",
+          description: "The instance to forget"
+        }
+      },
+      required: [
+        "helper"
+      ],
+      returns: "boolean",
+      examples: [
+        {
+          language: "ts",
+          code: `const conversation = container.feature('conversation', { cached: false })
+// ... one request later
+container.forgetHelper(conversation)`
         }
       ]
     },
@@ -53132,6 +56271,10 @@ container.features.lookup('fs') // FS class`
       description: "Returns true if the container is running in a browser.",
       returns: "boolean"
     },
+    isWorker: {
+      description: "Returns true if the container is running in a Cloudflare Worker. Cloudflare sets this user agent for exactly this check.",
+      returns: "boolean"
+    },
     isBun: {
       description: "Returns true if the container is running in Bun.",
       returns: "boolean"
@@ -53199,7 +56342,7 @@ var container3 = new WebContainer({});
 if (typeof window !== "undefined") {
   window.luca = container3;
 }
-var browser_default3 = container3;
+var browser_default = container3;
 function createContainer() {
   console.warn(`[luca] createContainer() is unnecessary — import the default export instead.
 ` + '       `import container from "luca"`\n' + "       For a separate instance, use container.subcontainer().");
@@ -53209,11 +56352,26 @@ export {
   Client,
   Container,
   RestClient,
-  SocketClient,
+  WebSocketClient as SocketClient,
+  SpeechToTextClient,
+  TextToSpeechClient,
+  VOICE_FRAME_HEADER_BYTES,
+  VOICE_INPUT_SAMPLE_RATE,
+  VOICE_PROTOCOL_VERSION,
   WebContainer,
   allHelperInstances,
+  bytesToUuid,
   createContainer,
-  browser_default3 as default,
+  decodeVoiceFrame,
+  browser_default as default,
+  downmixPcm16,
+  encodeVoiceFrame,
   helperCache3 as helperCache,
+  isVoiceClientMessage,
+  isWav,
+  pcm16Seconds,
+  pcm16ToWav,
+  uuidToBytes,
+  wavToPcm16,
   exports_external as z
 };

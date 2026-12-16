@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Text to image in your browser — Luca Browser AI</title>
+    <meta name="description" content="Describe a picture and your own GPU makes it, in the page, through the Luca imageGenerator feature." />
+    <meta property="og:title" content="Text to image in your browser — Luca Browser AI" />
+    <meta property="og:image" content="https://luca-js.soederpop.com/assets/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="shared.css" />
+    <script type="importmap">{ "imports": { "react": "https://esm.sh/react@19", "react-dom": "https://esm.sh/react-dom@19" } }</script>
+    <style>
+      .stack { display: grid; gap: 0.35rem; margin-bottom: 1rem; color: var(--muted); }
+      #out { border: 1px dashed var(--steel); border-radius: 10px; min-height: 260px; display: grid; place-items: center; color: var(--muted); background: var(--panel); overflow: hidden; text-align: center; }
+      #out img { max-width: 100%; display: block; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <main>
+        <h1>Describe a picture.</h1>
+        <p class="lead">Your GPU paints it, right here. <code>images.generate(prompt)</code> gives you a PNG, and the prompt never leaves the page.</p>
+        <div class="panel">
+          <h3>Before you start</h3>
+          <p class="hint">The first run downloads <b>3.3 GB</b>, so use a good connection and a computer, not a phone. It needs WebGPU and has no slower fallback. Nothing downloads until you press the button. After that the model stays in your browser's cache.</p>
+          <p class="hint">Want it faster? In Chrome, turn on <code>chrome://flags/#enable-unsafe-webgpu</code> and relaunch. It opens experimental GPU features to every site, so turn it off when you are done.</p>
+        </div>
+        <label class="stack" style="margin-top:1rem">Prompt
+          <textarea id="prompt">A friendly red toy robot standing next to a tower of colorful toy bricks on a wooden table, warm window light, photo</textarea>
+        </label>
+        <div class="row">
+          <label class="field">Size
+            <select id="size"><option value="512">512 × 512, fastest</option><option value="768">768 × 768</option><option value="1024">1024 × 1024, best</option></select>
+          </label>
+          <label class="field">Seed <input id="seed" type="number" min="0" placeholder="random" style="width:9rem" /></label>
+          <button id="again" data-keep>Clear seed</button>
+        </div>
+        <div class="row">
+          <button id="go" class="primary">Make image</button>
+          <button id="stop" data-keep disabled>Stop</button>
+          <span class="status" id="status" role="status"></span>
+        </div>
+        <div id="out"><span>Your picture appears here</span></div>
+        <h2>Log</h2>
+        <pre class="log" id="log"></pre>
+      </main>
+      <aside class="inspector"></aside>
+    </div>
+    <script type="module">
+      import { container, mount, fmtBytes } from './shell.js'
+      const $ = (id) => document.getElementById(id)
+      const SIZE = '3.3 GB'
+      const images = container.feature('imageGenerator')
+      const { status, log, busy } = mount({ features: [images], loader: images.diffusers, inspectorNote: 'The weights arrive during the first run. weightsLoaded turns true when it ends.' })
+
+      // Only a label: the browser owns the cache and can clear it at any time.
+      const downloaded = () => localStorage.getItem('luca-demo:imageGenerator') === '1'
+      const label = () => { $('go').textContent = downloaded() ? 'Make image' : `Download ${SIZE} and make image` }
+      label()
+
+      const support = await images.checkAvailability()
+      if (!support.ok) {
+        $('go').disabled = true
+        $('go').dataset.keep = ''
+        status(support.reason, true)
+      }
+
+      const READING = { text_encoder: 'reading the prompt', condition_encoder: 'reading the lyrics' }
+      images.diffusers.state.observe(() => {
+        const s = images.diffusers.state.current
+        if (s.status === 'loading') status('opening the model…')
+        else if (s.status !== 'running') return
+        else if (Object.keys(s.downloading).length) status(s.fromCache ? 'reading the model from the cache…' : 'downloading the model…')
+        else if (s.stage === 'vae') status('turning it into pixels…')
+        // The library names other stages between steps, so the step count wins once there is one.
+        else if (s.step) status(`step ${s.step} of ${s.totalSteps} done…`)
+        else status(`${READING[s.stage] ?? 'painting'}…`)
+      })
+
+      async function go() {
+        $('stop').disabled = false
+        try {
+          await make()
+          localStorage.setItem('luca-demo:imageGenerator', '1')
+        } catch (error) {
+          if (error.name !== 'AbortError') throw error
+          status('stopped')
+          log('stopped. A partial download picks up where it left off.')
+        } finally {
+          $('stop').disabled = true
+          label()
+        }
+      }
+      const seed = () => $('seed').value === '' ? undefined : Number($('seed').value)
+      $('go').onclick = () => busy(go)
+      $('stop').onclick = () => images.stop()
+      $('again').onclick = () => { $('seed').value = '' }
+
+      let url
+      async function make() {
+        const prompt = $('prompt').value
+        const size = Number($('size').value)
+        const r = await images.generate(prompt, { width: size, height: size, seed: seed() })
+        URL.revokeObjectURL(url)
+        url = URL.createObjectURL(r.blob)
+        const link = Object.assign(document.createElement('a'), { href: url, download: `luca-${r.seed}.png`, title: 'Save this picture' })
+        link.append(Object.assign(new Image(), { src: url, alt: prompt }))
+        $('out').replaceChildren(link)
+        $('seed').value = r.seed
+        status(`${(r.ms / 1000).toFixed(1)}s · click the picture to save it`)
+        log(`${r.width}×${r.height}, seed ${r.seed}, ${(r.ms / 1000).toFixed(1)}s, ${fmtBytes(r.blob.size)}`)
+      }
+    </script>
+  </body>
+</html>
