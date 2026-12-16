@@ -27,6 +27,24 @@ function run(cmd: string[], cwd: string, show = false): string {
   return result.stdout?.toString().trim() ?? ''
 }
 
+/**
+ * npm accepts a version many minutes before it shows it, and returns 404 until
+ * then. Without this wait, a publish that worked looks like one that failed.
+ */
+async function waitForNpm(version: string, minutes = 30) {
+  const started = Date.now()
+  const elapsed = () => Math.round((Date.now() - started) / 60_000)
+  console.log(`npm accepted luca@${version}. It can take 10 minutes or more to show it, and says 404 until then.`)
+  console.log('Waiting for it. Ctrl-C is safe: the upload is done.')
+  while (Date.now() - started < minutes * 60_000) {
+    const status = await fetch(`https://registry.npmjs.org/luca/${version}`, { signal: AbortSignal.timeout(10_000) }).then((r) => r.status, () => 0)
+    if (status === 200) return console.log(`luca@${version} is on npm.`)
+    await Bun.sleep(15_000)
+    console.log(`  not shown yet (${elapsed()} min)`)
+  }
+  throw new Error(`npm accepted luca@${version} but does not show it after ${minutes} minutes. Do not publish it again. Check https://status.npmjs.org and the email npm sent.`)
+}
+
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const tag = `v${version}`
 const work = mkdtempSync(join(tmpdir(), 'luca-publish-'))
@@ -48,7 +66,11 @@ try {
   console.log('Checking it, and installing it in an empty project')
   console.log(`${tag}: ${run(['bun', 'run', 'scripts/verify-package.ts', tarball], clone)}`)
   if (dryRun) console.log('Dry run: nothing was uploaded.')
-  else run(['npm', 'publish', tarball], work, true)
+  else {
+    run(['npm', 'publish', tarball], work, true)
+    await waitForNpm(version)
+    console.log(`This does not publish the GitHub release. If ${tag} is still a draft there: gh release edit ${tag} --draft=false --latest`)
+  }
 } catch (err: any) {
   console.error(err?.message ?? err)
   process.exitCode = 1
