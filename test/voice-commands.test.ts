@@ -14,6 +14,7 @@ describe('matchVoiceCommand', () => {
 	it('reads what speech-to-text really writes', () => {
 		expect(spokenWords(' Hey Luca, could you scroll down, please? ')).toBe('scroll down')
 		expect(matchVoiceCommand('Scroll down.')).toEqual({ action: 'scroll', direction: 'down', amount: 10 })
+		expect(matchVoiceCommand('Hey, uh, scroll up.')).toEqual({ action: 'scroll', direction: 'up', amount: 10 })
 		expect(matchVoiceCommand('Page up')).toEqual({ action: 'scroll', direction: 'up', amount: 10 })
 		expect(matchVoiceCommand('scroll up a little')).toEqual({ action: 'scroll', direction: 'up', amount: 3 })
 		expect(matchVoiceCommand('Go to the next tab!')).toEqual({ action: 'tab', direction: 'next' })
@@ -179,12 +180,12 @@ describe('voiceChat commands', () => {
 		expect(h.calls.turns).toEqual(['Scroll down and find the price'])
 	})
 
-	it('uses the early words for a normal turn, so it transcribes once', async () => {
-		const h = await spoken(['What time is it?'])
+	it('hears a normal sentence again in full, because the early words can miss its quiet end', async () => {
+		const h = await spoken(['What time is it?', 'What time is it in Tokyo?'])
 		await h.send('voice.input.paused')
 		await sleep(60)
 		await h.send('voice.input.ended')
-		expect(h.calls).toMatchObject({ stt: 1, ran: 0, turns: ['What time is it?'] })
+		expect(h.calls).toMatchObject({ stt: 2, ran: 0, turns: ['What time is it in Tokyo?'] })
 	})
 
 	it('runs the command once when the input ends while it still transcribes', async () => {
@@ -192,7 +193,7 @@ describe('voiceChat commands', () => {
 		await h.send('voice.input.paused')
 		await h.send('voice.input.ended')
 		await sleep(60)
-		expect(h.calls).toMatchObject({ stt: 1, ran: 1, turns: [] })
+		expect(h.calls).toMatchObject({ stt: 2, ran: 1, turns: [] })
 	})
 
 	it('does not guess with a paid engine, and still finds the command at the end', async () => {

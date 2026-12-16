@@ -138,7 +138,8 @@ interface EarlyTranscript {
  * paused (`voice.input.paused`), transcription starts at once. If the words
  * are a command and the user stays quiet, it runs with no model, no speech
  * and no wait for the end of the utterance. Any other words take the normal
- * turn, which uses the same early transcript.
+ * turn, which transcribes the whole utterance: the early words can miss a
+ * quiet end.
  *
  * The wire protocol is `luca/voice/protocol` (VOICE_PROTOCOL_VERSION). The
  * transport is the host's: hand `open()` a peer for each socket.
@@ -417,8 +418,9 @@ export class VoiceChat extends Feature<VoiceChatState, VoiceChatOptions> {
 	private async processInput(runtime: Runtime, turnId: string): Promise<void> {
 		const abort = runtime.abort
 		if (!abort || runtime.turnId !== turnId || runtime.state !== 'listening') return
-		const early = runtime.early
-		runtime.early = null
+		// The early transcript is only good for spotting a command. Quiet speech
+		// counts as a pause in the app, so it can miss the end of a sentence.
+		this.dropEarly(runtime)
 
 		const pcm = concat(runtime.inputChunks)
 		runtime.inputChunks = []
@@ -430,11 +432,8 @@ export class VoiceChat extends Feature<VoiceChatState, VoiceChatOptions> {
 		this.setVoiceState(runtime, 'transcribing')
 		let transcript = ''
 		try {
-			// The user stayed quiet since the early transcription, so its words are all there is.
-			transcript = (early && await early.text) || ''
-			if (!this.isCurrent(runtime, turnId, abort)) return
-			const stt = transcript ? null : this.providers.speechToText(runtime.engines.stt)
-			if (stt) transcript = String(await stt.transcribe(pcm, { sampleRate: runtime.sampleRate, language: runtime.engines.language, signal: abort.signal }) || '').trim()
+			const stt = this.providers.speechToText(runtime.engines.stt)
+			transcript = String(await stt.transcribe(pcm, { sampleRate: runtime.sampleRate, language: runtime.engines.language, signal: abort.signal }) || '').trim()
 		} catch (error) {
 			if (abort.signal.aborted) return
 			this.sendError(runtime.peer, turnId, 'stt-unavailable', error)

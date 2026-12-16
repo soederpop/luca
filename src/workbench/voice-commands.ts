@@ -34,7 +34,7 @@ const APP_ALIASES: Record<string, string[]> = {
 	powerpoint: ['microsoft powerpoint'],
 }
 
-/** Speech-to-text as a command is compared: lower case, no punctuation at the ends, no politeness. Pure. */
+/** Speech-to-text as a command is compared: lower case, no punctuation at the ends, no politeness, no "hey, uh" at the start. Pure. */
 export function spokenWords(text: string): string {
 	return String(text || '')
 		.toLowerCase()
@@ -42,7 +42,7 @@ export function spokenWords(text: string): string {
 		.replace(/\s+/g, ' ')
 		.trim()
 		.replace(/^[\s.,!?…-]+|[\s.,!?…-]+$/g, '')
-		.replace(/^(?:hey |ok |okay )?luca,? /, '')
+		.replace(/^(?:(?:hey|ok|okay|alright|so|now|uh|um|er|luca)\b[\s.,!?…-]+)+/, '')
 		.replace(/^(?:can|could|would) you /, '')
 		.replace(/^please,? /, '')
 		.replace(/,? please$/, '')

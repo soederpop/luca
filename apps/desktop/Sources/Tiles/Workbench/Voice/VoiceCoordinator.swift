@@ -75,6 +75,53 @@ struct VoicePauseDetector {
     mutating func reset() { isPaused = false }
 }
 
+/// Decides when the user started to talk, and keeps the sound from before that
+/// moment so the first word is not lost.
+///
+/// The mic hands over pieces of any length (about 20 ms on some devices, 100 ms
+/// on others). Loudness is judged over `frameSeconds` of sound, and the sound is
+/// kept by time, so the piece size changes nothing. Judged piece by piece, a
+/// short gap inside "scroll down" restarted the count and the host heard "down".
+struct VoiceOnsetDetector {
+    static let frameSeconds: Double = 0.1
+    static let onsetSeconds: Double = 0.28
+    /// The onset itself, and time for a soft first word before it.
+    static let keptSeconds: Double = 0.8
+
+    private var kept: [(chunk: Data, seconds: Double)] = []
+    private var energy: Double = 0
+    private var frame: Double = 0
+    private var loudSeconds: Double = 0
+
+    /// True once the user has been louder than `threshold` for long enough.
+    mutating func observe(chunk: Data, rms: Double, seconds: Double, threshold: Double) -> Bool {
+        kept.append((chunk, seconds))
+        var total = kept.reduce(0) { $0 + $1.seconds }
+        while let first = kept.first, total - first.seconds >= Self.keptSeconds {
+            total -= first.seconds
+            kept.removeFirst()
+        }
+        energy += rms * rms * seconds
+        frame += seconds
+        // A little slack: pieces rarely add up to the frame exactly.
+        if frame >= Self.frameSeconds * 0.95 {
+            loudSeconds = (energy / frame).squareRoot() >= threshold ? loudSeconds + frame : 0
+            energy = 0
+            frame = 0
+        }
+        return loudSeconds >= Self.onsetSeconds
+    }
+
+    /// The kept sound, oldest first. Starts over.
+    mutating func take() -> [Data] {
+        let chunks = kept.map(\.chunk)
+        reset()
+        return chunks
+    }
+
+    mutating func reset() { self = VoiceOnsetDetector() }
+}
+
 /// The one microphone and speaker for voice, shared by every chat tile. One
 /// chat talks at a time; starting voice on another stops the first.
 @MainActor
@@ -109,13 +156,11 @@ final class VoiceCoordinator: ObservableObject, VoiceSocketDelegate {
 
     private var vadSpeaking = false
     private var vadSilentSeconds: Double = 0
-    private var vadOnsetSeconds: Double = 0
     private var vadTurnId: UUID?
-    private var preRoll: [Data] = []
+    private var vadOnset = VoiceOnsetDetector()
     private var vadNoise = VoiceActivityNoiseEstimator()
     private var vadPause = VoicePauseDetector()
     private let minimumVADThreshold: Double = 260
-    private let vadMinimumOnsetSeconds: Double = 0.28
     private let vadHangoverSeconds: Double = 0.9
 
     private init() {
@@ -203,11 +248,10 @@ final class VoiceCoordinator: ObservableObject, VoiceSocketDelegate {
         converter = audioConverter
         vadSpeaking = false
         vadSilentSeconds = 0
-        vadOnsetSeconds = 0
+        vadOnset.reset()
         vadTurnId = nil
         vadNoise.reset()
         vadPause.reset()
-        preRoll = []
         input.installTap(onBus: 0, bufferSize: 1024, format: hardwareFormat) { [weak self] buffer, _ in
             self?.handleCapturedBuffer(buffer)
         }
@@ -234,8 +278,7 @@ final class VoiceCoordinator: ObservableObject, VoiceSocketDelegate {
         inputLevel = min(1, rms / 600)
 
         if speaking && !bargeInEnabled {
-            vadOnsetSeconds = 0
-            preRoll.removeAll(keepingCapacity: true)
+            vadOnset.reset()
             return
         }
 
@@ -246,7 +289,6 @@ final class VoiceCoordinator: ObservableObject, VoiceSocketDelegate {
                 if vadSilentSeconds >= vadHangoverSeconds {
                     vadSpeaking = false
                     vadSilentSeconds = 0
-                    vadOnsetSeconds = 0
                     vadTurnId = nil
                     socket.endInput(turnId: turnId)
                 }
@@ -259,35 +301,19 @@ final class VoiceCoordinator: ObservableObject, VoiceSocketDelegate {
             case .resumed: socket.resumeInput(turnId: turnId)
             case nil: break
             }
-        } else if rms >= onset {
-            vadOnsetSeconds += seconds
-            guard vadOnsetSeconds >= vadMinimumOnsetSeconds else {
-                keepPreRoll(chunk)
-                return
-            }
+        } else {
+            vadNoise.observe(rms: rms, speechFloor: minimumVADThreshold)
+            guard vadOnset.observe(chunk: chunk, rms: rms, seconds: seconds, threshold: onset) else { return }
             // Barge-in is device first: silence the speaker before the host
             // hears about it.
             if speaking { resetPlayback() }
             guard let turnId = socket.beginInput() else { return }
             vadSpeaking = true
             vadSilentSeconds = 0
-            vadOnsetSeconds = 0
             vadPause.reset()
             vadTurnId = turnId
-            for buffered in preRoll { socket.sendAudio(buffered, turnId: turnId) }
-            preRoll = []
-            socket.sendAudio(chunk, turnId: turnId)
-        } else {
-            vadOnsetSeconds = 0
-            vadNoise.observe(rms: rms, speechFloor: minimumVADThreshold)
-            keepPreRoll(chunk)
+            for buffered in vadOnset.take() { socket.sendAudio(buffered, turnId: turnId) }
         }
-    }
-
-    /// The last few chunks before speech counts, so the first syllable is kept.
-    private func keepPreRoll(_ chunk: Data) {
-        preRoll.append(chunk)
-        if preRoll.count > 3 { preRoll.removeFirst(preRoll.count - 3) }
     }
 
     private nonisolated func convertToPCM16(_ buffer: AVAudioPCMBuffer) -> Data? {
@@ -341,7 +367,6 @@ final class VoiceCoordinator: ObservableObject, VoiceSocketDelegate {
         guard socket === activeSocket, vadTurnId == turnId else { return }
         vadSpeaking = false
         vadSilentSeconds = 0
-        vadOnsetSeconds = 0
         vadTurnId = nil
         vadPause.reset()
     }
@@ -407,9 +432,8 @@ final class VoiceCoordinator: ObservableObject, VoiceSocketDelegate {
         engine.stop()
         converter = nil
         playbackFormat = nil
-        preRoll = []
+        vadOnset.reset()
         vadSpeaking = false
-        vadOnsetSeconds = 0
         vadTurnId = nil
         vadNoise.reset()
     }

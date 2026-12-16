@@ -72,6 +72,34 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(noise.value, 100)
     }
 
+    /// "open Slack": a word, a short gap, a word. Sent in pieces of `piece` seconds.
+    private func onset(piece: Double) -> (startedAt: Double, keptSeconds: Double)? {
+        var detector = VoiceOnsetDetector()
+        var at = 0.0
+        while at < 3 {
+            let talking = (1.0..<1.25).contains(at) || (1.29..<1.8).contains(at)
+            let started = detector.observe(chunk: Data([1]), rms: talking ? 900 : 20, seconds: piece, threshold: 260)
+            at += piece
+            if started { return (at, Double(detector.take().count) * piece) }
+        }
+        return nil
+    }
+
+    func testTheFirstWordIsKeptWhateverPieceSizeTheMicSends() throws {
+        for piece in [0.01, 0.0213, 0.1] {
+            let found = try XCTUnwrap(onset(piece: piece), "speech in \(piece) s pieces never started")
+            XCTAssertLessThan(found.startedAt - found.keptSeconds, 1.0, "the sound sent starts before the first word, \(piece) s pieces")
+        }
+    }
+
+    func testAShortNoiseIsNotSpeech() {
+        var detector = VoiceOnsetDetector()
+        for i in 0..<100 {
+            XCTAssertFalse(detector.observe(chunk: Data([1]), rms: (50..<55).contains(i) ? 900 : 20, seconds: 0.02, threshold: 260))
+        }
+        XCTAssertLessThanOrEqual(detector.take().count, 41, "only the last part is kept")
+    }
+
     func testAPauseIsReportedOnceAndEndsWhenTheUserTalksAgain() {
         var pause = VoicePauseDetector()
         XCTAssertNil(pause.observe(silentSeconds: 0), "talking is not a change")
