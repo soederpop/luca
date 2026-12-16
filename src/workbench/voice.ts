@@ -1,5 +1,7 @@
 import type { WebSocket } from 'ws'
 import type { ChatSessions } from './chat.js'
+import './voice-commands.js'
+import type { VoiceCommands } from './voice-commands.js'
 
 /**
  * Voice for workbench chats. The client (Luca Desktop) opens one socket per
@@ -10,9 +12,17 @@ import type { ChatSessions } from './chat.js'
  * Engines come from the query (`stt`, `tts`, `voice`, `language`), else
  * voiceProviders' defaults (the first kind: stt / kind: tts entries in
  * ~/.luca/model-providers.yml).
+ *
+ * A chat with computer use on also gets spoken commands that skip the model
+ * (`voiceCommands`, src/workbench/voice-commands.ts).
  */
 export class WorkbenchVoice {
-	constructor(private container: any, private chats: ChatSessions) {}
+	/** The commands of each chat that has voice on. */
+	private commands = new Map<string, { feature: VoiceCommands; ws: WebSocket }>()
+
+	constructor(private container: any, private chats: ChatSessions) {
+		chats.computerChanged = (key) => { void this.commands.get(key)?.feature.refresh() }
+	}
 
 	private get providers(): any {
 		return this.container.feature('voiceProviders')
@@ -92,24 +102,56 @@ export class WorkbenchVoice {
 			sendText: (text: string) => ws.send(text),
 			sendBinary: (bytes: Uint8Array) => ws.send(bytes, { binary: true }),
 		}
+		const id = `${assistant}|${conversationId}`
+		const commands = this.startCommands(id, assistant, conversationId, ws)
 		const session = this.voiceChat.open({
-			id: `${assistant}|${conversationId}`,
+			id,
 			peer,
 			engines: { stt: pick('stt'), tts: pick('tts'), voice: pick('voice'), language: pick('language') },
 			host: {
 				runTurn: (text: string, o: any) => chats.voiceTurn(assistant, conversationId, text, o),
 				abort: () => { chats.stop(assistant, conversationId) },
+				...(commands ? { commands } : {}),
 			},
 		})
 		ws.on('message', (data: any, isBinary: boolean) => {
 			const payload = isBinary ? new Uint8Array(data as Buffer) : String(data)
 			session.receive(payload).catch(() => {})
 		})
-		ws.on('close', () => session.disconnect())
-		ws.on('error', () => session.disconnect())
+		const gone = () => {
+			session.disconnect()
+			// A second window that was turned away must not stop the first one's commands.
+			const mine = this.commands.get(id)
+			if (mine?.ws !== ws) return
+			this.commands.delete(id)
+			void mine.feature.stop()
+		}
+		ws.on('close', gone)
+		ws.on('error', gone)
+	}
+
+	/** This chat's spoken commands, as voiceChat wants them. They connect only while the chat has computer use on. */
+	private startCommands(id: string, assistant: string, conversationId: string, ws: WebSocket) {
+		const computer = this.chats.computer
+		if (!computer) return undefined
+		const feature = this.container.feature('voiceCommands', { chat: id }) as VoiceCommands
+		if (this.commands.get(id)?.ws.readyState !== 1) {
+			this.commands.set(id, { feature, ws })
+			feature.configure({ computer, wanted: () => this.commands.get(id)?.feature === feature && this.chats.wantsComputer(assistant, conversationId) })
+			void feature.refresh()
+		}
+		return {
+			get ready() { return feature.ready },
+			match: (text: string) => {
+				const command = feature.match(text)
+				return command ? { run: () => feature.run(command, text) } : null
+			},
+		}
 	}
 
 	closeAll() {
 		try { this.voiceChat.closeAll() } catch {}
+		for (const { feature } of this.commands.values()) void feature.stop()
+		this.commands.clear()
 	}
 }

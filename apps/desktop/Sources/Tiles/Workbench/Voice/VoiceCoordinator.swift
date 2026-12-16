@@ -49,6 +49,32 @@ func voiceActivityReleaseThreshold(onsetThreshold: Double) -> Double {
     max(240, onsetThreshold * 0.85)
 }
 
+/// Tells the host when the user goes quiet and when they talk again, long
+/// before the utterance ends. The host uses it to run a spoken command
+/// without waiting for the full silence.
+struct VoicePauseDetector {
+    enum Change { case paused, resumed }
+
+    /// A gap between words is shorter than this. The host waits longer still
+    /// before it acts.
+    static let quietSeconds: Double = 0.1
+    private(set) var isPaused = false
+
+    /// `silentSeconds` is how long the mic has been quiet, 0 while the user talks.
+    mutating func observe(silentSeconds: Double) -> Change? {
+        if silentSeconds == 0 {
+            guard isPaused else { return nil }
+            isPaused = false
+            return .resumed
+        }
+        guard !isPaused, silentSeconds >= Self.quietSeconds else { return nil }
+        isPaused = true
+        return .paused
+    }
+
+    mutating func reset() { isPaused = false }
+}
+
 /// The one microphone and speaker for voice, shared by every chat tile. One
 /// chat talks at a time; starting voice on another stops the first.
 @MainActor
@@ -87,6 +113,7 @@ final class VoiceCoordinator: ObservableObject, VoiceSocketDelegate {
     private var vadTurnId: UUID?
     private var preRoll: [Data] = []
     private var vadNoise = VoiceActivityNoiseEstimator()
+    private var vadPause = VoicePauseDetector()
     private let minimumVADThreshold: Double = 260
     private let vadMinimumOnsetSeconds: Double = 0.28
     private let vadHangoverSeconds: Double = 0.9
@@ -179,6 +206,7 @@ final class VoiceCoordinator: ObservableObject, VoiceSocketDelegate {
         vadOnsetSeconds = 0
         vadTurnId = nil
         vadNoise.reset()
+        vadPause.reset()
         preRoll = []
         input.installTap(onBus: 0, bufferSize: 1024, format: hardwareFormat) { [weak self] buffer, _ in
             self?.handleCapturedBuffer(buffer)
@@ -225,6 +253,12 @@ final class VoiceCoordinator: ObservableObject, VoiceSocketDelegate {
             } else {
                 vadSilentSeconds = 0
             }
+            guard vadSpeaking else { return }
+            switch vadPause.observe(silentSeconds: vadSilentSeconds) {
+            case .paused: socket.pauseInput(turnId: turnId)
+            case .resumed: socket.resumeInput(turnId: turnId)
+            case nil: break
+            }
         } else if rms >= onset {
             vadOnsetSeconds += seconds
             guard vadOnsetSeconds >= vadMinimumOnsetSeconds else {
@@ -238,6 +272,7 @@ final class VoiceCoordinator: ObservableObject, VoiceSocketDelegate {
             vadSpeaking = true
             vadSilentSeconds = 0
             vadOnsetSeconds = 0
+            vadPause.reset()
             vadTurnId = turnId
             for buffered in preRoll { socket.sendAudio(buffered, turnId: turnId) }
             preRoll = []
@@ -298,6 +333,17 @@ final class VoiceCoordinator: ObservableObject, VoiceSocketDelegate {
     func voiceSocket(_ socket: VoiceSocket, didInterrupt turnId: UUID) {
         guard socket === activeSocket else { return }
         resetPlayback()
+    }
+
+    /// The host ran the words as a command, so this utterance is over. What
+    /// the user says next is a new one.
+    func voiceSocket(_ socket: VoiceSocket, didTakeCommand turnId: UUID) {
+        guard socket === activeSocket, vadTurnId == turnId else { return }
+        vadSpeaking = false
+        vadSilentSeconds = 0
+        vadOnsetSeconds = 0
+        vadTurnId = nil
+        vadPause.reset()
     }
 
     func voiceSocketClosed(_ socket: VoiceSocket) {

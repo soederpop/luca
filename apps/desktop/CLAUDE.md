@@ -852,6 +852,21 @@ spoken. One chat has the mic at a time.
 - **Barge-in** (talking over a reply stops it) is on only with headphones,
   judged by the output device's name, since speakers would hear
   themselves. `bargeIn: on|off|auto` in settings changes that.
+- **Spoken commands** skip the model: "scroll down", "a little more",
+  "next tab", "open Slack" (`voiceCommands`, one per chat,
+  `src/workbench/voice-commands.ts`). They work only in a chat with computer
+  use on (`, c`) and add no permission of their own. After 0.1 s of quiet
+  the app sends `voice.input.paused` (`VoicePauseDetector`) and the host
+  transcribes at once. If the whole sentence is a command and the user stays
+  quiet for 0.18 s more, the host runs it through its own cua-driver and
+  answers `voice.command`; the app ends the recording there. Other words take
+  the normal turn and reuse that transcript. A command is not in the chat
+  history. Only actions that change nothing belong in `matchVoiceCommand`:
+  nothing asks first, and speech-to-text mishears. A paid engine is never
+  asked early (`voiceProviders.isCloud`).
+  Last sound to driver call, measured with generated speech and a stand-in
+  driver: about 0.3 s with a `whisper-server` that stays loaded, 0.7 s with
+  `whisper-cli`, which loads its model on each call.
 - **Engines** come from `voice:` in `settings.yml` (`VoiceSettings`, sent
   as the socket's query), else the voice tile's choice
   (`~/.luca/store/voice.json`, one for every project), else the host's

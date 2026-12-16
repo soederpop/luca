@@ -72,6 +72,18 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(noise.value, 100)
     }
 
+    func testAPauseIsReportedOnceAndEndsWhenTheUserTalksAgain() {
+        var pause = VoicePauseDetector()
+        XCTAssertNil(pause.observe(silentSeconds: 0), "talking is not a change")
+        XCTAssertNil(pause.observe(silentSeconds: 0.04), "a gap between words is not a pause")
+        XCTAssertEqual(pause.observe(silentSeconds: 0.12), .paused)
+        XCTAssertNil(pause.observe(silentSeconds: 0.5), "one pause, one message")
+        XCTAssertEqual(pause.observe(silentSeconds: 0), .resumed)
+        XCTAssertEqual(pause.observe(silentSeconds: 0.2), .paused)
+        pause.reset()
+        XCTAssertNil(pause.observe(silentSeconds: 0), "a new utterance starts clean")
+    }
+
     func testChatVoiceKeysAndVerbAreDeclared() {
         let ids = Keymap.merged(defaults: DefaultKeymap.file, user: nil).bindings.map(\.action)
         XCTAssertTrue(ids.contains("lucaChat.voice"))

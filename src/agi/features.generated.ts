@@ -69,7 +69,7 @@ export type { OpenAPIRequest, OpenAPIBeforeRequestHook, OpenAPIOptions, OpenAPIS
 export { SkillsLibrary } from "./features/skills-library";
 export type { SkillInfo, SkillsPluginSpec, SkillInstallResult, SkillsLibraryState, SkillsLibraryOptions } from "./features/skills-library";
 export { VoiceChat } from "./features/voice-chat";
-export type { VoicePeer, VoiceChatHost, VoiceSessionOptions, VoiceChatOptions, VoiceChatState, VoiceSession } from "./features/voice-chat";
+export type { VoicePeer, VoiceChatHost, VoiceChatCommands, VoiceSessionOptions, VoiceChatOptions, VoiceChatState, VoiceSession } from "./features/voice-chat";
 export { VoiceMode } from "./features/voice-mode";
 export type { VoiceModeOptions, VoiceModeState, TtsProvider, TtsSynthesizeOptions, VoiceConfig } from "./features/voice-mode";
 export { VoiceProviders } from "./features/voice-providers";

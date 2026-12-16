@@ -481,6 +481,8 @@ export class ChatSessions {
 	sessionTools?: (assistant: string, conversationId: string) => ToolBundle | null
 	/** Computer use (cua-driver): the machine switch and each chat's connection. */
 	computer?: ComputerUse
+	/** Called with `assistant|conversationId` when a chat's computer use changes. Voice commands follow it. */
+	computerChanged?: (key: string) => void
 	readonly extensionsIndex: ChatExtensions
 
 	constructor(private container: any, private broadcast: Broadcast) {
@@ -882,7 +884,13 @@ export class ChatSessions {
 		}
 	}
 
+	/** Whether this conversation has computer use on. False when it is not open. */
+	wantsComputer(name: string, conversationId: string): boolean {
+		return this.sessions.get(this.key(name, conversationId))?.computerUse === true
+	}
+
 	private computerFrame(s: Session) {
+		this.computerChanged?.(`${s.assistant}|${s.conversationId}`)
 		this.frame(s, 'chat-computer-use', { computerUse: chatComputerUseView(s) })
 	}
 
