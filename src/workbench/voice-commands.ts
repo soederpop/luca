@@ -276,9 +276,11 @@ export class VoiceCommands extends Feature<VoiceCommandsState, VoiceCommandsOpti
 			await this.call(link, 'hotkey', { scope: 'desktop', keys: ['cmd', 'shift', command.direction === 'next' ? ']' : '['] })
 			return command.direction === 'next' ? 'Next tab' : 'Previous tab'
 		}
-		const launched = await this.call(link, 'launch_app', { bundle_id: command.app.bundleId })
-		// launch_app leaves the app behind the others. "Open" means show it.
-		if (Number.isInteger(launched?.pid) && launched.pid > 0) await this.call(link, 'bring_to_front', { pid: launched.pid })
+		// macOS does this one, as a click in the Dock would. The driver's launch_app
+		// leaves the app behind the others, and its bring_to_front wants a window id
+		// as soon as an app has more than one window. Chrome has a dozen hidden ones.
+		const opened = await this.container.feature('proc').spawnAndCapture('/usr/bin/open', ['-b', command.app.bundleId])
+		if (opened.exitCode !== 0) throw new Error(String(opened.stderr || '').trim() || `Could not open ${command.app.name}`)
 		return `Opened ${command.app.name}`
 	}
 

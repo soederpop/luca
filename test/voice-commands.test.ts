@@ -43,7 +43,6 @@ async function commands(over: Record<string, (args: any) => any> = {}) {
 		get_cursor_position: () => ({ structuredContent: { x: 100, y: 200 } }),
 		get_screen_size: () => ({ structuredContent: { width: 1440, height: 900, scale_factor: 2 } }),
 		list_apps: () => ({ structuredContent: { apps: APPS.map((a) => ({ name: a.name, bundle_id: a.bundleId })) } }),
-		launch_app: () => ({ structuredContent: { pid: 42 } }),
 		...over,
 	}
 	const switches = { machine: true, chat: true }
@@ -80,12 +79,22 @@ describe('voiceCommands', () => {
 		expect(calls.some((c) => c.name === 'scroll')).toBe(false)
 	})
 
-	it('switches tabs and shows the app it opens', async () => {
+	it('switches tabs', async () => {
 		const { feature, calls } = await commands()
 		await feature.run(feature.match('previous tab'))
 		expect(calls.at(-1)).toEqual({ name: 'hotkey', args: { scope: 'desktop', keys: ['cmd', 'shift', '['] } })
+	})
+
+	it('opens an app the way the Dock does, so it needs no window id', async () => {
+		const { feature, calls } = await commands()
+		const ran: any[] = []
+		let answer = { exitCode: 0, stdout: '', stderr: '' }
+		feature.container.feature('proc').spawnAndCapture = async (...a: any[]) => { ran.push(a); return answer }
 		expect(await feature.run(feature.match('open slack'))).toBe('Opened Slack')
-		expect(calls.slice(-2)).toEqual([{ name: 'launch_app', args: { bundle_id: APPS[0]!.bundleId } }, { name: 'bring_to_front', args: { pid: 42 } }])
+		expect(ran).toEqual([['/usr/bin/open', ['-b', APPS[0]!.bundleId]]])
+		expect(calls).toEqual([])
+		answer = { exitCode: 1, stdout: '', stderr: 'Unable to find application\n' }
+		await expect(feature.run(feature.match('open slack'))).rejects.toThrow('Unable to find application')
 	})
 
 	it('says why when the driver refuses, and does not try again', async () => {
