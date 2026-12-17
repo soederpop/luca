@@ -179,7 +179,7 @@ bindings:
   lucaProject.registry: { key: "o", label: "open the registry", scope: kind.luca-project }
   lucaRegistry.restart: { key: "R", label: "restart the workbench host", scope: kind.luca-registry }
   lucaRegistry.take:    { key: "t", label: "take into… another project", scope: kind.luca-registry }
-  lucaRegistry.remove:  { key: "x", label: "remove this project's helper in focus (shows the change first)", scope: kind.luca-registry }
+  lucaRegistry.remove:  { key: "x", label: "remove this project's helper in focus: its file goes to the Trash", scope: kind.luca-registry }
   lucaRegistry.own:     { key: "o", label: "this project, plugins, or all", scope: kind.luca-registry }
   lucaRegistry.origin:  { key: "O", label: "next origin: own, borrowed, plugins, built in", scope: kind.luca-registry }
   lucaRegistry.servers: { key: "s", label: "the servers tile: start and stop them", scope: kind.luca-registry }
@@ -197,20 +197,13 @@ bindings:
   lucaHelper.chat:      { key: "c", label: "chat with lucaArchitect about this helper, or close that chat (one thread per helper)", scope: kind.luca-helper }
   lucaHelper.keepMine:  { key: "d p", label: "conflict: keep mine", scope: kind.luca-helper }
   lucaHelper.takeTheirs: { key: "d o", label: "conflict: take the file on disk", scope: kind.luca-helper }
-  lucaChange.apply:     { key: "a", label: "write the change (asks first)", scope: kind.luca-change }
-  lucaChange.imports:   { key: "i", label: "copy the relative imports too, or not", scope: kind.luca-change }
-  lucaChange.overwrite: { key: "o", label: "write over clashes, or not (asks first)", scope: kind.luca-change }
-  lucaChange.reload:    { key: "r", label: "plan again", scope: kind.luca-change }
-  lucaChange.restart:   { key: "R", label: "restart the workbench host", scope: kind.luca-change }
-  lucaChange.registry:  { key: "u", label: "the receiving project's registry", scope: kind.luca-change }
   lucaPlugins.down:     { key: "j", label: "next row", scope: kind.luca-plugins }
   lucaPlugins.up:       { key: "k", label: "previous row", scope: kind.luca-plugins }
-  lucaPlugins.toggle:   { key: "t", label: "turn on or off · stop a borrow (shows the change)", scope: kind.luca-plugins }
+  lucaPlugins.toggle:   { key: "t", label: "turn on or off · stop a borrow", scope: kind.luca-plugins }
   lucaPlugins.link:     { key: "l", label: "link a project folder as a plugin", scope: kind.luca-plugins }
   lucaPlugins.open:     { key: "o", label: "show or hide what the plugin in focus adds", scope: kind.luca-plugins }
   lucaPlugins.filter:   { key: "/", label: "filter the helpers the plugins add by name", scope: kind.luca-plugins }
-  lucaPlugins.apply:    { key: "a", label: "write the change shown (asks first)", scope: kind.luca-plugins }
-  lucaPlugins.cancel:   { key: "c", label: "drop the change shown", scope: kind.luca-plugins }
+  lucaPlugins.private:  { key: "p", label: "keep a plugin private (.env), or share it (luca.yml)", scope: kind.luca-plugins }
   lucaPlugins.reload:   { key: "r", label: "reload", scope: kind.luca-plugins }
   lucaPlugins.restart:  { key: "R", label: "restart the workbench host", scope: kind.luca-plugins }
   lucaConsole.input:    { key: "i", label: "write an expression", scope: kind.luca-console }
@@ -282,7 +275,7 @@ bindings:
   lucaNewClient.name:    { key: "n", label: "name the client", scope: kind.luca-new-client }
   lucaNewClient.baseURL: { key: "b", label: "the API's base URL", scope: kind.luca-new-client }
   lucaNewClient.code:    { key: "v", label: "show the code, or the calls", scope: kind.luca-new-client }
-  lucaNewClient.write:   { key: "w", label: "write the client to the project (asks first)", scope: kind.luca-new-client }
+  lucaNewClient.write:   { key: "w", label: "write the client to the project", scope: kind.luca-new-client }
   lucaNewClient.url:     { key: "l", label: "point at another spec", scope: kind.luca-new-client }
   lucaNewClient.clients: { key: "u", label: "up to the clients tile", scope: kind.luca-new-client }
   lucaNewClient.reload:  { key: "r", label: "read the spec again", scope: kind.luca-new-client }

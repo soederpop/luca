@@ -7,7 +7,7 @@
  */
 import type { EndpointInfo, OpenAPI } from '../agi/features/openapi.js'
 import { methodNames, operationId, specBaseURL, type OpenAPIClientMethod } from '../agi/features/openapi-client.js'
-import { digestOf, emptyView, finish, plannedFile, type ChangeView, type Plan } from './changes.js'
+import { newPlan, type Plan } from './changes.js'
 import { displayPath } from './origins.js'
 import type { Origins } from './views.js'
 
@@ -46,12 +46,16 @@ export type NewClientRequest = {
 	calls: string[]
 	/** Method names by call id, for the ones the person renamed. */
 	names?: Record<string, string>
+	/** The person said yes to replacing a file that is there. */
 	overwrite?: boolean
-	digest?: string
 }
 
 export type NewClientView = {
-	change: ChangeView
+	/** The file it goes in, as shown: `shop/clients/bike-shop.ts`. */
+	file: string
+	/** Why it cannot be written. */
+	blocked: string | null
+	notes: string[]
 	/** The registry id: `bikeShop`. */
 	id: string
 	/** The file's text, cut for drawing when it is long. The whole of it is written. */
@@ -162,26 +166,23 @@ export async function planNewClient(container: any, origins: Origins, req: NewCl
 	const fs = container.feature('fs')
 	const cwd = String(container.cwd)
 	const home = String(container.feature('os').homedir)
-	const change = emptyView('create', `New client ${id}`)
-	const plan: Plan = { view: change, writes: [], allowedRoots: [container.paths.resolve(cwd, 'clients')] }
+	const plan = newPlan('create', `New client ${id}`, [container.paths.resolve(cwd, 'clients')])
 
 	let file = container.paths.resolve(cwd, 'clients', `${kebabCase(id)}.ts`)
 	if (container.clients.has(id)) {
 		const origin = origins.of('clients', id)
 		// The same name in another of the project's client files: that one is the client to write over.
 		if (origin.kind === 'own' && origin.file) file = origin.file
-		else change.blocked = origin.kind === 'builtin' ? `Luca already has a client named ${id}. Pick another name` : `This project already loads a client named ${id}, ${origin.label}. Pick another name`
+		else plan.blocked = origin.kind === 'builtin' ? `Luca already has a client named ${id}. Pick another name` : `This project already loads a client named ${id}, ${origin.label}. Pick another name`
 	}
+	const display = displayPath(file, home, cwd)
 	let before: string | null = null
 	try { before = fs.exists(file) ? String(fs.readFile(file)) : null } catch {}
-	if (before !== null && before !== made.code) change.clashes.push(`${displayPath(file, home, cwd)} exists. Your edits in it would be lost`)
-	change.summary = `${made.methods.length} method${made.methods.length === 1 ? '' : 's'} from ${api.info.title || api.options.url}`
-	change.notes = made.notes
-	change.files.push(plannedFile(file, home, before, made.code, undefined, cwd))
-	if (!change.blocked && before !== made.code) plan.writes.push({ path: file, content: made.code })
-	finish(change, plan.writes, req.overwrite === true)
-	change.digest = digestOf(plan.writes, { overwrite: req.overwrite === true, before })
+	if (before !== null && before !== made.code) plan.clashes.push({ path: file, text: `${display} exists. Your edits in it would be lost` })
+	if (before !== made.code) plan.writes.push({ path: file, content: made.code })
+	plan.done = `Wrote ${display}`
+	plan.notes = made.notes
 	const lines = made.code.split('\n')
 	const code = lines.length > SHOWN_LINES ? [...lines.slice(0, SHOWN_LINES), `// … ${lines.length - SHOWN_LINES} more lines`].join('\n') : made.code
-	return { plan, file, view: { change, id, code, methods: made.methods, env: made.env } }
+	return { plan, file, view: { file: display, blocked: plan.blocked, notes: plan.notes, id, code, methods: made.methods, env: made.env } }
 }

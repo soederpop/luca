@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// `luca://<project>/plugins`: the plugins the project loads (the
-/// `LUCA_PLUGINS` line in its `.env`), the plugins installed (folders and
-/// links in the plugins folder) with what each adds, and the folders it
-/// borrows in `luca.cli.ts`. `t` turns the row in focus on or off (or stops
-/// a borrow), `l` links a project folder as a plugin. Each write is shown
-/// first, here, and made on `a`. `o` opens what the plugin in focus adds, one
+/// `luca://<project>/plugins`: the plugins the project loads (listed in
+/// `luca.yml`, or in `.env` when they are private), the plugins installed
+/// (folders and links in the plugins folder) with what each adds, and the
+/// folders it borrows in `luca.cli.ts`. `t` turns the row in focus on or off
+/// (or stops a borrow), `p` keeps a plugin private or shares it, `l` links a
+/// project folder as a plugin. The host makes each edit at once and the tile
+/// says which file it went in. `o` opens what the plugin in focus adds, one
 /// block per helper type with each name a link to its tile; `/` keeps only
 /// the names with some text, across every plugin.
 @MainActor
@@ -38,6 +39,12 @@ final class PluginsContent: WorkbenchContent {
         }
     }
 
+    /// The change `p` asks for: a plugin listed in `.env` moves to `luca.yml`;
+    /// any other goes to `.env`, which turns it on when it is off.
+    nonisolated static func privacy(_ plugin: WorkbenchPlugins.Plugin) -> ChangeRequest {
+        ChangeRequest(route: "plugins", op: plugin.source == ".env" ? "shared" : "private", name: plugin.name)
+    }
+
     nonisolated static func rows(_ info: WorkbenchPlugins) -> [Row] {
         info.plugins.map(Row.plugin) + info.missing.map(Row.missing) + info.borrowed.map(Row.borrowed)
     }
@@ -45,8 +52,6 @@ final class PluginsContent: WorkbenchContent {
     @Published private(set) var info: WorkbenchPlugins?
     @Published private(set) var error: String?
     @Published private(set) var cursor = 0
-    /// A change waiting for `a`.
-    @Published private(set) var pending: (request: ChangeRequest, change: WorkbenchChange)?
     @Published private(set) var working = false
     @Published private(set) var done: String?
     /// Plugins whose contents are open (`o`), and the `plugin:type` groups
@@ -82,10 +87,7 @@ final class PluginsContent: WorkbenchContent {
         case "lucaPlugins.link": pickLink()
         case "lucaPlugins.open": toggleExpanded()
         case "lucaPlugins.filter": askFilter()
-        case "lucaPlugins.apply": confirmApply()
-        case "lucaPlugins.cancel":
-            if pending == nil { return false }
-            pending = nil
+        case "lucaPlugins.private": togglePrivacy()
         case "lucaPlugins.reload": reload()
         case "lucaPlugins.restart": restartHost()
         default: return false
@@ -98,7 +100,7 @@ final class PluginsContent: WorkbenchContent {
         case "link-plugin":
             guard !rest.isEmpty else { pickLink(); return true }
             let parts = rest.split(separator: " ").map(String.init)
-            plan(ChangeRequest(route: "plugins", op: "link", name: parts.count > 1 ? parts[1] : nil, folder: parts[0]))
+            make(ChangeRequest(route: "plugins", op: "link", name: parts.count > 1 ? parts[1] : nil, folder: parts[0]))
         case "filter":
             // `:filter <text>`; empty clears.
             filter = rest
@@ -106,7 +108,7 @@ final class PluginsContent: WorkbenchContent {
             // `:plugin on|off <name>`
             let parts = rest.split(separator: " ").map(String.init)
             guard parts.count == 2, ["on", "off"].contains(parts[0]) else { Shell.shared.flash("Usage: plugin on|off <name>"); return true }
-            plan(ChangeRequest(route: "plugins", op: parts[0], name: parts[1]))
+            make(ChangeRequest(route: "plugins", op: parts[0], name: parts[1]))
         default:
             return false
         }
@@ -201,12 +203,12 @@ final class PluginsContent: WorkbenchContent {
 
     func toggleFocused() {
         guard rows.indices.contains(cursor) else { return Shell.shared.flash("Nothing in focus") }
-        plan(rows[cursor].toggle)
+        make(rows[cursor].toggle)
     }
 
     func toggle(_ row: Row) {
         if let index = rows.firstIndex(of: row) { cursor = index }
-        plan(row.toggle)
+        make(row.toggle)
     }
 
     /// `l`: a known project folder (or another path) to link as a plugin.
@@ -216,53 +218,33 @@ final class PluginsContent: WorkbenchContent {
         }
         Shell.shared.pickTarget(excluding: nil, prompt: "link which project folder as a plugin") { [weak self] project in
             guard let path = ProjectHub.shared.project(project)?.path else { return }
-            self?.plan(ChangeRequest(route: "plugins", op: "link", folder: path))
+            self?.make(ChangeRequest(route: "plugins", op: "link", folder: path))
         }
     }
 
-    /// Ask the host for the plan; it shows at the top until `a` or `c`.
-    func plan(_ request: ChangeRequest) {
-        guard let host else { return Shell.shared.flash("The workbench host is not running") }
+    /// `p` on the row in focus.
+    func togglePrivacy() {
+        guard rows.indices.contains(cursor), case .plugin(let plugin) = rows[cursor] else { return Shell.shared.flash("Put the cursor on a plugin first") }
+        make(Self.privacy(plugin))
+    }
+
+    func togglePrivacy(_ plugin: WorkbenchPlugins.Plugin) {
+        if let index = rows.firstIndex(of: .plugin(plugin)) { cursor = index }
+        make(Self.privacy(plugin))
+    }
+
+    /// Have the host make the edit. It restarts after, and the list reloads.
+    func make(_ request: ChangeRequest) {
+        guard !working else { return }
         done = nil
+        error = nil
         working = true
-        Task { [weak self] in
-            do {
-                let change = try await host.preview(request)
-                guard let self else { return }
-                self.working = false
-                self.pending = (request, change)
-            } catch {
-                guard let self else { return }
-                self.working = false
-                self.error = ErrorText.message(error)
-            }
-        }
-    }
-
-    private func confirmApply() {
-        guard let pending else { return Shell.shared.flash("Nothing to write. \(key("lucaPlugins.toggle")) on a row plans one.") }
-        guard pending.change.ok else { return Shell.shared.flash(pending.change.blocked ?? "This change cannot be made") }
-        PaletteController.shared.confirm("\(pending.change.title)?", yes: "Yes, write") { [weak self] in self?.apply() }
-    }
-
-    private func apply() {
-        guard let host, let pending else { return }
-        var request = pending.request
-        request.digest = pending.change.digest
-        working = true
-        Task { [weak self] in
-            do {
-                let result = try await host.apply(request)
-                guard let self else { return }
-                self.working = false
-                self.pending = nil
-                self.done = result.text
-                // The project loads plugins and borrows at start: restart, and the list reloads.
-                self.restartHost()
-            } catch {
-                guard let self else { return }
-                self.working = false
-                self.error = ErrorText.message(error)
+        Shell.shared.makeChanges([request], in: projectId) { [weak self] result in
+            guard let self else { return }
+            self.working = false
+            switch result {
+            case .success(let text): self.done = text
+            case .failure(let error): self.error = ErrorText.message(error)
             }
         }
     }
@@ -295,17 +277,8 @@ struct PluginsView: View {
                         }
                     }
                 }
-                if let pending = model.pending {
-                    VStack(alignment: .leading, spacing: KitTokens.Space.s4) {
-                        ChangePreview(change: pending.change, applyKey: model.key("lucaPlugins.apply"))
-                        Text("\(model.key("lucaPlugins.cancel")) to drop this change")
-                            .font(WorkbenchStyle.ui(KitTokens.TypeScale.xs)).foregroundStyle(p.textFaint.color)
-                    }
-                    .padding(KitTokens.Space.s6)
-                    .background(RoundedRectangle(cornerRadius: KitTokens.Radius.lg).fill(p.inset.color.opacity(0.6)))
-                }
                 if let info = model.info {
-                    envCard(info)
+                    loadedCard(info)
                     pluginsSection(info)
                     if !info.missing.isEmpty { missingSection(info) }
                     borrowedSection(info)
@@ -321,15 +294,24 @@ struct PluginsView: View {
         .background(p.surface.color)
     }
 
-    private func envCard(_ info: WorkbenchPlugins) -> some View {
+    private func loadedCard(_ info: WorkbenchPlugins) -> some View {
         VStack(alignment: .leading, spacing: KitTokens.Space.s3) {
-            WorkbenchSectionTitle(title: "Loaded by this project", note: info.envFile)
+            WorkbenchSectionTitle(title: "Loaded by this project", note: "luca.yml is committed · .env is not")
             WorkbenchCard(tint: WorkbenchStyle.originColor("plugin")) {
                 VStack(alignment: .leading, spacing: KitTokens.Space.s3) {
-                    Text(info.line ?? "no LUCA_PLUGINS line")
-                        .font(WorkbenchStyle.code(KitTokens.TypeScale.sm, weight: .semibold))
-                        .foregroundStyle(info.line == nil ? p.textFaint.color : p.text.color)
-                        .textSelection(.enabled)
+                    if let problem = info.problem {
+                        Text(problem).font(WorkbenchStyle.ui(KitTokens.TypeScale.sm)).foregroundStyle(p.bad.color).textSelection(.enabled)
+                    }
+                    ForEach(["luca.yml", ".env"], id: \.self) { file in
+                        let names = info.listed.filter { $0.source == file }.map(\.entry)
+                        HStack(alignment: .firstTextBaseline, spacing: KitTokens.Space.s4) {
+                            Text(file).font(WorkbenchStyle.code(KitTokens.TypeScale.xs)).foregroundStyle(p.textFaint.color).fixedSize().frame(width: 96, alignment: .leading)
+                            Text(names.isEmpty ? "none" : names.joined(separator: ", "))
+                                .font(WorkbenchStyle.code(KitTokens.TypeScale.sm, weight: .semibold))
+                                .foregroundStyle(names.isEmpty ? p.textFaint.color : p.text.color)
+                                .textSelection(.enabled)
+                        }
+                    }
                     HStack(spacing: KitTokens.Space.s3) {
                         Text("plugins folder").font(WorkbenchStyle.ui(KitTokens.TypeScale.xs)).foregroundStyle(p.textFaint.color)
                         Text(info.pluginsDir).font(WorkbenchStyle.code(KitTokens.TypeScale.xs)).foregroundStyle(p.textMuted.color)
@@ -338,6 +320,26 @@ struct PluginsView: View {
                 }
             }
         }
+    }
+
+    /// Which file turns the plugin on, as a button that moves it to the other
+    /// one. On a plugin that is off it turns it on in `.env`.
+    private func privacyButton(_ plugin: WorkbenchPlugins.Plugin) -> some View {
+        let isPrivate = plugin.source == ".env"
+        return Button { model.togglePrivacy(plugin) } label: {
+            HStack(spacing: KitTokens.Space.s2) {
+                Image(systemName: isPrivate ? "lock.fill" : plugin.on ? "doc.text" : "lock").font(.system(size: 10, weight: .semibold))
+                Text(isPrivate ? "private · .env" : plugin.on ? "luca.yml" : "turn on privately").font(WorkbenchStyle.ui(KitTokens.TypeScale.xs, weight: .medium))
+            }
+            .foregroundStyle(isPrivate ? p.accent.color : p.textMuted.color)
+            .padding(.horizontal, KitTokens.Space.s4)
+            .padding(.vertical, 3)
+            .background(Capsule().stroke((isPrivate ? p.accent.color : p.textFaint.color).opacity(0.5)))
+        }
+        .buttonStyle(.plain)
+        .help(isPrivate ? "Listed in .env, which is not committed. Click to share it in luca.yml"
+              : plugin.on ? "Listed in luca.yml, which is committed. Click to keep it private in .env"
+              : "Turn it on in .env, so its name is not committed")
     }
 
     private func pluginsSection(_ info: WorkbenchPlugins) -> some View {
@@ -369,6 +371,7 @@ struct PluginsView: View {
                                 }
                             }
                             Spacer(minLength: 0)
+                            privacyButton(plugin)
                         }
                         addsSummary(plugin)
                         if model.isExpanded(plugin) { addsDetail(plugin) }
@@ -499,7 +502,7 @@ struct PluginsView: View {
                         Switch(on: true) { model.toggle(.missing(item)) }
                         VStack(alignment: .leading, spacing: KitTokens.Space.s2) {
                             Text(item.entry).font(WorkbenchStyle.code(KitTokens.TypeScale.sm, weight: .semibold)).foregroundStyle(p.text.color)
-                            Text(item.note).font(WorkbenchStyle.ui(KitTokens.TypeScale.xs)).foregroundStyle(WorkbenchStyle.clashColor)
+                            Text("\(item.source): \(item.note)").font(WorkbenchStyle.ui(KitTokens.TypeScale.xs)).foregroundStyle(WorkbenchStyle.clashColor)
                         }
                     }
                 }

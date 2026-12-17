@@ -253,27 +253,16 @@ extension Shell {
         chatHomes[ChatPlace.key(project: tile.uri.project, conversation: chat.conversationId)] = index
     }
 
-    /// lucaPortfolio sent copies to review: remember the receiving project
-    /// (it may be one the app never opened), then one change tile per
-    /// helper beside the lucaPortfolio chat. The keyboard stays where it is.
-    func showReview(_ review: PortfolioReview) {
+    /// The person approved copies in the lucaPortfolio chat: remember the
+    /// receiving project (it may be one the app never opened), and have its
+    /// host make them. The keyboard stays where it is.
+    func makePortfolioCopy(_ copy: PortfolioCopy) {
         // The portfolio sends real paths; a known project may be listed through a symlink.
-        let real = URL(fileURLWithPath: review.target).resolvingSymlinksInPath().path
+        let real = URL(fileURLWithPath: copy.target).resolvingSymlinksInPath().path
         let known = ProjectHub.shared.recent.first { !$0.isRemote && URL(fileURLWithPath: $0.path).resolvingSymlinksInPath().path == real }
-        switch known.map({ .success($0) }) ?? ProjectHub.shared.remember(path: review.target) {
-        case .failure(let error):
-            flash(error.errorDescription ?? "Could not open \(review.target)")
-        case .success(let project):
-            let uris = review.changes
-                .map { TileURI.luca(project: project.id, tool: "change", options: $0.options) }
-                .filter { uri in !tiles.values.contains { $0.uri == uri } }
-            guard !uris.isEmpty else { return }
-            // Beside the lucaPortfolio chat, wherever the keyboard is now.
-            let isChat = { (id: UUID) in self.tiles[id].map { $0.uri.project == PortfolioProject.id && $0.uri.kind == "chat" } ?? false }
-            let chat = focusedId.flatMap { isChat($0) ? $0 : nil }
-                ?? workspace.tiles.first(where: isChat)
-                ?? tiles.keys.first(where: isChat)
-            if let near = chat ?? focusedId { openBeside(uris, near: near) } else { uris.forEach { open($0) } }
+        switch known.map({ .success($0) }) ?? ProjectHub.shared.remember(path: copy.target) {
+        case .failure(let error): flash(error.errorDescription ?? "Could not open \(copy.target)")
+        case .success(let project): makeChanges(copy.changes, in: project.id)
         }
     }
 

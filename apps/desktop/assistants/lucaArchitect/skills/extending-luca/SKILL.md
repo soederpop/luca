@@ -183,7 +183,7 @@ For long-running features (servers, watchers), pair development with `luca conso
 
 ## The `luca.plugin.ts` entry point
 
-Most projects don't need this. Write a `luca.plugin.ts` only when packaging your project as a plugin that *other* Luca projects can mount via `LUCA_PLUGINS=your-project` or `container.use('your-project')`.
+Most projects don't need this. Write a `luca.plugin.ts` only when packaging your project as a plugin that *other* Luca projects can mount by naming it under `plugins:` in `luca.yml` (or in `LUCA_PLUGINS`), or with `container.use('your-project')`.
 
 By the time `attach(container, { pluginDir })` runs, the framework has already auto-discovered everything in `features/`, `commands/`, `endpoints/`, `clients/`, `servers/`. `attach` is only for non-standard assets: registering assistants, lending skills folders, wiring context objects.
 

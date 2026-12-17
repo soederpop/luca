@@ -140,12 +140,11 @@ struct WorkbenchNewClientRequest: Encodable, Equatable {
     var calls: [String]
     /// Method names by call id, for the renamed ones.
     var names: [String: String]
+    /// The person said yes to replacing the file that is there.
     var overwrite = false
-    /// The preview's digest, with an apply.
-    var digest: String?
 }
 
-/// The file a new client would be.
+/// The file a new client would be, for the code view.
 struct WorkbenchNewClient: Decodable, Equatable {
     struct Method: Decodable, Equatable {
         let id: String
@@ -153,7 +152,10 @@ struct WorkbenchNewClient: Decodable, Equatable {
         let signature: String
     }
 
-    let change: WorkbenchChange
+    /// As shown: `shop/clients/bike-shop.ts`.
+    let file: String
+    let blocked: String?
+    let notes: [String]
     /// The registry id: `bikeShop`.
     let id: String
     let code: String
@@ -161,12 +163,15 @@ struct WorkbenchNewClient: Decodable, Equatable {
     let env: [String]
 }
 
-/// The answer to a write: the instance to open, or a restart when the file replaced a loaded client.
+/// The answer to a write: the instance to open, or a restart when the file
+/// replaced a loaded client. Not `ok`: nothing was written, and `question`
+/// asks whether to replace the file that is there.
 struct WorkbenchNewClientWritten: Decodable, Equatable {
-    let id: String
+    let ok: Bool
     let key: String?
-    let restart: Bool
-    let text: String
+    let restart: Bool?
+    let text: String?
+    let question: String?
 }
 
 extension WorkbenchClient {

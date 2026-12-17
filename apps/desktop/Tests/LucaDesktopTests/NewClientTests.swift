@@ -12,7 +12,7 @@ final class NewClientTests: XCTestCase {
         XCTAssertEqual(spec.calls.first?.name, "listBikes")
         let done = try JSONDecoder().decode(WorkbenchNewClientWritten.self, from: Data(#"{"ok":true,"id":"bikes","key":null,"written":["p/clients/bikes.ts"],"restart":true,"text":"Wrote"}"#.utf8))
         XCTAssertNil(done.key)
-        XCTAssertTrue(done.restart)
+        XCTAssertEqual(done.restart, true)
     }
 
     func testFilterNeedsEveryWordAnywhere() {

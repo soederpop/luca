@@ -67,41 +67,22 @@ final class BundledPortfolioTests: XCTestCase {
         XCTAssertFalse(ProjectHub.shared.recent.contains { $0.id == PortfolioProject.id })
     }
 
-    private func reviewEvent(_ body: String) throws -> WorkbenchEvent {
+    private func portfolioEvent(_ body: String) throws -> WorkbenchEvent {
         try JSONDecoder().decode(WorkbenchEvent.self, from: Data(body.utf8))
     }
 
-    func testReviewEventBecomesCopyRequests() throws {
-        let event = try reviewEvent(#"{"type":"event","registry":"features","id":"portfolio","name":"review","args":[{"target":"/p/poker","changes":[{"registry":"features","id":"microsoftGraph","file":"/p/shop/features/microsoft-graph.ts","root":"/p/shop"},{"registry":"commands","id":"x","file":"relative.ts","root":"/p/shop"}]}]}"#)
-        let review = try XCTUnwrap(PortfolioReview(event: event))
-        XCTAssertEqual(review.target, "/p/poker")
-        XCTAssertEqual(review.changes, [ChangeRequest(route: "borrow", op: "copy", registry: "features", id: "microsoftGraph", file: "/p/shop/features/microsoft-graph.ts", root: "/p/shop")])
+    func testCopyEventBecomesCopyRequests() throws {
+        let event = try portfolioEvent(#"{"type":"event","registry":"features","id":"portfolio","name":"copy","args":[{"target":"/p/poker","changes":[{"registry":"features","id":"microsoftGraph","file":"/p/shop/features/microsoft-graph.ts","root":"/p/shop"},{"registry":"commands","id":"x","file":"relative.ts","root":"/p/shop"}],"replaces":["/p/poker/features/microsoft-graph.ts"]}]}"#)
+        let copy = try XCTUnwrap(PortfolioCopy(event: event))
+        XCTAssertEqual(copy.target, "/p/poker")
+        var expected = ChangeRequest(route: "borrow", op: "copy", registry: "features", id: "microsoftGraph", file: "/p/shop/features/microsoft-graph.ts", root: "/p/shop")
+        // Only the file the person was told about may be replaced.
+        expected.overwrite = .files(["/p/poker/features/microsoft-graph.ts"])
+        XCTAssertEqual(copy.changes, [expected])
     }
 
-    func testOtherEventsAreNotReviews() throws {
-        XCTAssertNil(PortfolioReview(event: try reviewEvent(#"{"type":"event","registry":"features","id":"other","name":"review","args":[{"target":"/p","changes":[]}]}"#)))
-        XCTAssertNil(PortfolioReview(event: try reviewEvent(#"{"type":"canvas-open","id":"c1"}"#)))
-    }
-
-    @MainActor
-    func testColumnGoesRightWhenThereIsRoom() {
-        let screen = CGRect(x: 0, y: 0, width: 3000, height: 1000)
-        let anchor = CGRect(x: 0, y: 100, width: 1000, height: 800)
-        let placed = Shell.columnBeside(anchor, screen: screen, count: 2, width: 900)
-        XCTAssertEqual(placed.anchor, anchor)
-        XCTAssertEqual(placed.column.count, 2)
-        XCTAssertEqual(placed.column[0].minX, anchor.maxX + Shell.gap)
-        XCTAssertEqual(placed.column[0].maxY, anchor.maxY)
-        XCTAssertLessThan(placed.column[1].maxY, placed.column[0].minY)
-    }
-
-    @MainActor
-    func testWithNoRoomTheAnchorGivesUpHalf() {
-        let screen = CGRect(x: 0, y: 0, width: 2000, height: 1000)
-        let anchor = CGRect(x: 0, y: 0, width: 1280, height: 900)
-        let placed = Shell.columnBeside(anchor, screen: screen, count: 1, width: 1280)
-        XCTAssertFalse(placed.anchor.intersects(placed.column[0]))
-        XCTAssertEqual(placed.anchor.minX, 0)
-        XCTAssertEqual(placed.column[0].maxX, anchor.maxX)
+    func testOtherEventsAreNotCopies() throws {
+        XCTAssertNil(PortfolioCopy(event: try portfolioEvent(#"{"type":"event","registry":"features","id":"other","name":"copy","args":[{"target":"/p","changes":[]}]}"#)))
+        XCTAssertNil(PortfolioCopy(event: try portfolioEvent(#"{"type":"canvas-open","id":"c1"}"#)))
     }
 }

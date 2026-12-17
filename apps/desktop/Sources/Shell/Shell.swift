@@ -227,51 +227,6 @@ final class Shell: ObservableObject {
         scheduleSave()
     }
 
-    /// Free-mode frames for `count` tiles in one column beside `anchor`,
-    /// stacked top to bottom, the anchor's height. The column goes right of
-    /// the anchor, else left of it. When neither side has room, the anchor
-    /// gives up its right half, so neither covers the other.
-    static func columnBeside(_ anchor: CGRect, screen: CGRect, count: Int, width wanted: CGFloat) -> (anchor: CGRect, column: [CGRect]) {
-        let width = min(wanted, max(360, anchor.width))
-        var kept = anchor
-        var column: CGRect
-        if screen.maxX - (anchor.maxX + gap) >= width {
-            column = CGRect(x: anchor.maxX + gap, y: anchor.minY, width: width, height: anchor.height)
-        } else if anchor.minX - gap - screen.minX >= width {
-            column = CGRect(x: anchor.minX - gap - width, y: anchor.minY, width: width, height: anchor.height)
-        } else {
-            let half = ((anchor.width - gap) / 2).rounded(.down)
-            kept.size.width = half
-            column = CGRect(x: anchor.minX + half + gap, y: anchor.minY, width: anchor.width - half - gap, height: anchor.height)
-        }
-        let n = max(1, count)
-        let height = ((column.height - gap * CGFloat(n - 1)) / CGFloat(n)).rounded(.down)
-        let rows = (0..<n).map { i in
-            CGRect(x: column.minX, y: column.maxY - CGFloat(i + 1) * height - CGFloat(i) * gap, width: column.width, height: height).integral
-        }
-        return (kept.integral, rows)
-    }
-
-    /// Open tiles beside `near` without taking the keyboard from it: in a
-    /// free workspace as one column (`columnBeside`), in an organized one
-    /// as splits of its slot.
-    func openBeside(_ uris: [TileURI], near: UUID) {
-        guard let ws = workspaceIndex(of: near), workspaces[ws].mode == .free,
-              let anchor = workspaces[ws].frames[near] else {
-            for uri in uris { open(uri, focus: false, near: near) }
-            return
-        }
-        let ids = uris.compactMap { open($0, focus: false, near: near) }
-        guard !ids.isEmpty else { return }
-        let screen = Self.screen(containing: anchor)?.visibleFrame ?? Self.primaryArea
-        let width = max(760, min(1280, Self.primaryArea.width * 0.5))
-        let placed = Self.columnBeside(anchor, screen: screen, count: ids.count, width: width)
-        workspaces[ws].frames[near] = placed.anchor
-        for (id, frame) in zip(ids, placed.column) { workspaces[ws].frames[id] = frame }
-        if ws == current { applyLayout(animated: true) }
-        scheduleSave()
-    }
-
     /// Split a free-mode frame in two for a grouped companion (`open` with
     /// `group: true`): side by side when the frame is wider than tall (the
     /// companion on the right), else stacked (the companion below, or above

@@ -12,7 +12,7 @@ workbench host (`luca workbench`) reads every `*.ts` / `*.js` file there.
 Files that start with `_` and `*.test.*` files are skipped.
 
 A plugin can carry the same `workbench/` folder. When the project loads the
-plugin (`LUCA_PLUGINS` in `.env`, or `usePlugin` in `luca.cli.ts`), its
+plugin (`plugins` in `luca.yml`, `LUCA_PLUGINS` in `.env`, or `usePlugin` in `luca.cli.ts`), its
 tools show too, tagged `plugin`. If two tools have one id, the project's
 own wins and the other is listed as an error.
 

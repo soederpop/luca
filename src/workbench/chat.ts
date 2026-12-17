@@ -760,6 +760,8 @@ export class ChatSessions {
 			// Cached by `{ chat }`: a plugin that asks for the same options gets this instance.
 			const cards = this.container.feature('chatCards', { chat: conversationId }) as ChatCards
 			const ask = cards.toTools()
+			// So a tool of the assistant can ask in this chat: `chatCards` with `{ chat: assistant.state.get('chatId') }`.
+			;(instance as any).state.set('chatId', conversationId)
 			let own: ToolBundle | null = null
 			try { own = this.sessionTools?.(name, conversationId) ?? null } catch (err: any) { console.error(`[workbench] could not make ${name}'s own host tools: ${err?.message}`) }
 			const support = mergeBundles(
@@ -1192,11 +1194,13 @@ export class ChatSessions {
 		}
 		a.on('toolResult', (name: string, result: any) => settle(name, 'done', result))
 		a.on('toolError', (name: string, error: any) => settle(name, 'failed', { error: error?.message || String(error) }))
-		// A question rides on its askUser call; any other card is the conversation's own.
+		// A question rides on the call that asks it: askUser, or a tool of the assistant's own that
+		// asks before it acts. Any other card is the conversation's own.
 		const onCard = (card: Card) => {
 			if (!card.inline) return this.frame(s, 'chat-card', { card })
 			const tools = s.turn?.tools ?? []
 			const tool = tools.find((t) => t.card?.id === card.id) ?? [...tools].reverse().find((t) => isAskUser(t.name) && t.status === 'running' && !t.card)
+				?? [...tools].reverse().find((t) => t.status === 'running' && !t.card)
 			if (!tool) return
 			tool.card = card
 			this.frame(s, 'chat-tool', { tool: this.publicTool(tool) })

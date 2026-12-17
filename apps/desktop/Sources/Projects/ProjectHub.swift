@@ -254,7 +254,7 @@ final class ProjectHub: ObservableObject {
                     .filter { $0.type == "canvas-open" || $0.type == "run-open" || (id == PortfolioProject.id && $0.type == "event") }
                     .receive(on: DispatchQueue.main)
                     .sink { event in
-                        if let review = PortfolioReview(event: event) { return Shell.shared.showReview(review) }
+                        if let copy = PortfolioCopy(event: event) { return Shell.shared.makePortfolioCopy(copy) }
                         if event.type == "run-open", let runId = event.runId {
                             return Shell.shared.showBesideChat(RunContent.address(project: id, runId: runId), chat: event.conversationId)
                         }

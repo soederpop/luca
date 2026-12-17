@@ -20,20 +20,21 @@ export const PortfolioOptionsSchema = FeatureOptionsSchema.extend({
 })
 export type PortfolioOptions = z.infer<typeof PortfolioOptionsSchema>
 
-/** One helper for Luca Desktop to copy: the request of its change tile (`route=borrow&op=copy`). */
-export const ReviewChangeSchema = z.object({
+/** One helper for Luca Desktop to copy. */
+export const CopyChangeSchema = z.object({
 	registry: z.string().describe('The registry: features, clients, servers, commands, endpoints, selectors or assistants'),
 	id: z.string().describe('The helper id'),
 	file: z.string().describe('The absolute path of its file, or of its folder for an assistant'),
 	root: z.string().describe('The absolute path of the source project'),
 })
-export type ReviewChange = z.infer<typeof ReviewChangeSchema>
+export type CopyChange = z.infer<typeof CopyChangeSchema>
 
 export const PortfolioEventsSchema = FeatureEventsSchema.extend({
-	review: z.tuple([z.object({
+	copy: z.tuple([z.object({
 		target: z.string().describe('The absolute path of the receiving project'),
-		changes: z.array(ReviewChangeSchema),
-	})]).describe('Ask Luca Desktop to show copies for review: one change tile per helper, in the receiving project. The human writes each one there.'),
+		changes: z.array(CopyChangeSchema),
+		replaces: z.array(z.string()).describe('Absolute paths of the files in the target the person agreed to replace'),
+	})]).describe('Have Luca Desktop make copies the person agreed to, through the host of the receiving project'),
 })
 
 /** The helper folders a Luca project discovers, and the registry each one fills. */
@@ -84,13 +85,17 @@ export type PortfolioProject = {
 	insideProject: string | null
 }
 
-/** What reviewCopy sent to Luca Desktop, and what the human should hear about it. */
-export type CopyReview = {
+/** A copy worked out but not made: what to ask the person about, and what they should hear. */
+export type CopyPlan = {
 	from: string
 	to: string
-	/** One change tile each. */
-	changes: { registry: string; id: string; file: string }[]
-	/** Files that are not a helper: the change tiles copy helpers only. */
+	/** The absolute path of the receiving project. */
+	target: string
+	/** One per helper, as Luca Desktop needs them. */
+	changes: CopyChange[]
+	/** Every file of those helpers, with absolute paths. `same` is there already, `replaces` is there and different. */
+	files: { source: string; destination: string; state: 'new' | 'same' | 'replaces' }[]
+	/** Files that are not a helper: only helpers are copied. */
 	notHelpers: string[]
 	/** Project helpers the files call through container.feature() and the like, which the target lacks. */
 	helperDeps: { helper: string; file: string }[]
@@ -103,8 +108,8 @@ export type CopyReview = {
  * configured roots plus the ones Luca Desktop knows, with their helpers, git
  * activity and descriptions. It answers "which projects do we have", "what
  * has not been touched in a while", "do we have a Microsoft 365 integration
- * anywhere", and asks Luca Desktop to show a copy of a helper from one
- * project into another, which the human reviews and writes there.
+ * anywhere", and has Luca Desktop copy a helper from one project into
+ * another.
  *
  * Config is `portfolio.yml` in the current project: `roots`,
  * `newProjectsFolder`, `skip`. A root's children are checked, and so are the
@@ -123,7 +128,7 @@ export class Portfolio extends Feature<PortfolioState, PortfolioOptions> {
 	static override stateSchema = PortfolioStateSchema
 	static override optionsSchema = PortfolioOptionsSchema
 	static override eventsSchema = PortfolioEventsSchema
-	static override description = 'The Luca projects on this machine: list, search, compare activity, and send helpers from one to another for review in Luca Desktop'
+	static override description = 'The Luca projects on this machine: list, search, compare activity, and copy helpers from one to another through Luca Desktop'
 
 	static { Feature.register(this, 'portfolio') }
 
@@ -172,7 +177,7 @@ export class Portfolio extends Feature<PortfolioState, PortfolioOptions> {
 	private async isLucaProject(dir: string): Promise<boolean> {
 		const fs = this.container.feature('fs')
 		const p = (f: string) => this.container.paths.resolve(dir, f)
-		if (await fs.existsAsync(p('luca.cli.ts'))) return true
+		if (await fs.existsAsync(p('luca.yml')) || await fs.existsAsync(p('luca.cli.ts'))) return true
 		if (await fs.existsAsync(p('package.json'))) {
 			try {
 				const pkg = await fs.readJsonAsync(p('package.json'))
@@ -220,8 +225,8 @@ export class Portfolio extends Feature<PortfolioState, PortfolioOptions> {
 		const fs = this.container.feature('fs')
 		const p = (f: string) => this.container.paths.resolve(dir, f)
 		try {
-			const pkg = await fs.readJsonAsync(p('package.json'))
-			if (pkg?.description) return String(pkg.description)
+			const manifest = this.container.readManifest(dir)
+			if (manifest?.description) return String(manifest.description)
 		} catch {}
 		for (const f of ['README.md', 'AGENTS.md', 'CLAUDE.md']) {
 			if (!(await fs.existsAsync(p(f)))) continue
@@ -518,22 +523,20 @@ export class Portfolio extends Feature<PortfolioState, PortfolioOptions> {
 	}
 
 	/**
-	 * Send helpers from one project to another for review. This writes
-	 * nothing: it emits `review`, and Luca Desktop opens one change tile per
-	 * helper in the receiving project. The tile shows the plan (files, clashes,
-	 * relative imports, packages) and the human writes it there.
+	 * Work out a copy of helpers from one project to another. This writes
+	 * nothing: show `files` to the person, then pass the plan to `copy()`.
 	 *
 	 * A path inside an assistant folder means the whole assistant. A path that
-	 * is not a helper is listed in `notHelpers` and not sent.
+	 * is not a helper is listed in `notHelpers` and left out.
 	 *
 	 * @param options - `from` and `to`: project names or paths. `files`: paths relative to `from`, e.g. `features/microsoft-graph.ts`
-	 * @returns The helpers sent, the files that are not helpers, helpers the code needs that the target lacks, and env vars the code reads
+	 * @returns The helpers and their files, the files that are not helpers, helpers the code needs that the target lacks, and env vars the code reads
 	 * @example
 	 * ```typescript
-	 * await container.feature('portfolio').reviewCopy({ from: 'office-tools', to: 'invoice-sync', files: ['features/microsoft-graph.ts'] })
+	 * await container.feature('portfolio').planCopy({ from: 'office-tools', to: 'invoice-sync', files: ['features/microsoft-graph.ts'] })
 	 * ```
 	 */
-	async reviewCopy(options: { from: string; to: string; files: string[] }): Promise<CopyReview> {
+	async planCopy(options: { from: string; to: string; files: string[] }): Promise<CopyPlan> {
 		const fs = this.container.feature('fs')
 		const paths = this.container.paths
 		const from = await this.resolve(options.from)
@@ -542,7 +545,7 @@ export class Portfolio extends Feature<PortfolioState, PortfolioOptions> {
 
 		const sourceList = await this.helperFiles(from.path)
 		const inside = (root: string, p: string) => p === root || p.startsWith(root + '/')
-		const changes: ReviewChange[] = []
+		const changes: CopyChange[] = []
 		const notHelpers: string[] = []
 		for (const rel of options.files) {
 			const abs = paths.resolve(from.path, rel)
@@ -555,16 +558,32 @@ export class Portfolio extends Feature<PortfolioState, PortfolioOptions> {
 			changes.push({ registry: entry.registry, id: helper.id, file: entry.file, root: from.path })
 		}
 
-		// What the change tile cannot see: helpers the code calls that only the
+		// What the receiving project's host cannot see: helpers the code calls that only the
 		// source project defines, and env vars the code reads.
 		const helperRefs = new Set<string>()
 		const env = new Set<string>()
 		const codeFiles: string[] = []
+		const files: CopyPlan['files'] = []
+		// The places the host puts them (`destinationOf` in src/workbench/borrow.ts).
+		const put = async (source: string, rel: string) => {
+			const destination = paths.resolve(to.path, rel)
+			const there = await fs.existsAsync(destination)
+			files.push({ source, destination, state: !there ? 'new' : await this.sameText(source, destination) ? 'same' : 'replaces' })
+		}
 		for (const c of changes) {
-			if (c.registry !== 'assistants') { codeFiles.push(c.file); continue }
+			if (c.registry !== 'assistants') {
+				codeFiles.push(c.file)
+				const rel = paths.relative(from.path, c.file)
+				await put(c.file, rel.startsWith(`${c.registry}/`) ? rel : `${c.registry}/${paths.basename(c.file)}`)
+				continue
+			}
 			const listing = await fs.walkAsync(c.file, { directories: false, exclude: ['node_modules', '.DS_Store'] })
 			const list: string[] = Array.isArray(listing) ? listing : (listing?.files || [])
-			codeFiles.push(...list.map((f) => paths.resolve(c.file, f)))
+			for (const f of list) {
+				const file = paths.resolve(c.file, f)
+				codeFiles.push(file)
+				await put(file, `assistants/${paths.basename(c.file)}/${paths.relative(c.file, file)}`)
+			}
 		}
 		for (const file of codeFiles) {
 			if (!/\.(ts|js|tsx|jsx)$/.test(file)) continue
@@ -581,21 +600,59 @@ export class Portfolio extends Feature<PortfolioState, PortfolioOptions> {
 			.map((ref) => ({ helper: ref, file: paths.relative(from.path, sourceHelpers.get(ref)!) }))
 
 		const notes: string[] = []
-		if (changes.length) notes.push(`Luca Desktop was asked to open ${changes.length} change tile${changes.length === 1 ? '' : 's'} in ${to.name}, beside this chat. The human reviews each one and writes it there; nothing is written until then.`)
-		if (helperDeps.length) notes.push(`The code uses ${helperDeps.map((d) => `${d.helper} (${d.file})`).join(', ')}, which ${from.name} defines and ${to.name} does not have. Send those too, or the copy fails when it calls them.`)
-		if (notHelpers.length) notes.push(`Not helpers, so not sent: ${notHelpers.join(', ')}. Tell the human; they can copy those by hand.`)
+		if (helperDeps.length) notes.push(`The code uses ${helperDeps.map((d) => `${d.helper} (${d.file})`).join(', ')}, which ${from.name} defines and ${to.name} does not have. Copy those too, or the copy fails when it calls them.`)
+		if (notHelpers.length) notes.push(`Not helpers, so not copied: ${notHelpers.join(', ')}. Tell the human; they can copy those by hand.`)
 		if (env.size) notes.push(`The code reads ${[...env].sort().join(', ')}. They go in ${to.pathDisplay}/.env.`)
 
-		if (changes.length) this.emit('review', { target: to.path, changes })
 		return {
 			from: from.pathDisplay,
 			to: to.pathDisplay,
-			changes: changes.map(({ registry, id, file }) => ({ registry, id, file: paths.relative(from.path, file) })),
+			target: to.path,
+			changes,
+			files,
 			notHelpers,
 			helperDeps,
 			envVars: [...env].sort(),
 			notes,
 		}
+	}
+
+	private async sameText(a: string, b: string): Promise<boolean> {
+		const fs = this.container.feature('fs')
+		try { return String(await fs.readFileAsync(a)) === String(await fs.readFileAsync(b)) } catch { return false }
+	}
+
+	/**
+	 * Make a copy the person agreed to. It emits `copy`; Luca Desktop has the
+	 * receiving project's host write the files, then this looks for them. The
+	 * app asks about any other file it would replace, so the files can take as
+	 * long as the person does: they are in `missing` after `timeoutMs`.
+	 *
+	 * @param plan - From `planCopy()`, after a yes to every file in it
+	 * @param options - `timeoutMs`: how long to look for the files. Default: one minute
+	 * @returns The files that are in the target now, and the ones that are not
+	 * @example
+	 * ```typescript
+	 * const plan = await portfolio.planCopy({ from: 'office-tools', to: 'invoice-sync', files: ['features/microsoft-graph.ts'] })
+	 * const { written, missing } = await portfolio.copy(plan)
+	 * ```
+	 */
+	async copy(plan: CopyPlan, options: { timeoutMs?: number } = {}): Promise<{ written: string[]; missing: string[] }> {
+		this.emit('copy', {
+			target: plan.target,
+			changes: plan.changes,
+			replaces: plan.files.filter((f) => f.state === 'replaces').map((f) => f.destination),
+		})
+		const deadline = Date.now() + (options.timeoutMs ?? 60_000)
+		let missing = plan.files
+		for (;;) {
+			const same = await Promise.all(missing.map((f) => this.sameText(f.source, f.destination)))
+			missing = missing.filter((_, i) => !same[i])
+			if (!missing.length || Date.now() >= deadline) break
+			await new Promise((resolve) => setTimeout(resolve, 250))
+		}
+		const rel = (f: { destination: string }) => this.container.paths.relative(plan.target, f.destination)
+		return { written: plan.files.filter((f) => !missing.includes(f)).map(rel), missing: missing.map(rel) }
 	}
 }
 

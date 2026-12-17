@@ -253,8 +253,8 @@ describe('a new client from an OpenAPI spec', () => {
   it('previews and writes nothing', async () => {
     const { body } = await post('/clients/openapi/preview', request())
     expect(body.id).toBe('bikeShop')
-    expect(body.change.ok).toBe(true)
-    expect(body.change.files[0].display).toEndWith('/clients/bike-shop.ts')
+    expect(body.blocked).toBeNull()
+    expect(body.file).toEndWith('/clients/bike-shop.ts')
     expect(body.methods.map((m: any) => m.name)).toEqual(['bikes', 'createBike'])
     expect(existsSync(join(dir, 'clients'))).toBe(false)
   })
@@ -266,17 +266,12 @@ describe('a new client from an OpenAPI spec', () => {
     expect((await error({ name: '!!' }))[1]).toContain('Name the client')
     expect((await error({ names: { 'GET /bikes': 'delete' } }))[1]).toContain('already part')
     const taken = await post('/clients/openapi/preview', request({ name: 'rest' }))
-    expect(taken.body.change.blocked).toContain('Luca already has')
-  })
-
-  it('refuses a write without the preview digest', async () => {
-    expect((await post('/clients/openapi/apply', request())).status).toBe(409)
-    expect(existsSync(join(dir, 'clients'))).toBe(false)
+    expect(taken.body.blocked).toContain('Luca already has')
   })
 
   it('writes it, loads it with no restart, and its method works and has docs', async () => {
     const { body: preview } = await post('/clients/openapi/preview', request())
-    const { status, body } = await post('/clients/openapi/apply', request({ digest: preview.change.digest }))
+    const { status, body } = await post('/clients/openapi/apply', request())
     expect([status, body.restart]).toEqual([200, false])
     expect(readFileSync(join(dir, 'clients/bike-shop.ts'), 'utf8')).toBe(preview.code)
 
@@ -300,12 +295,10 @@ describe('a new client from an OpenAPI spec', () => {
   it('asks before it writes over an edited file', async () => {
     const file = join(dir, 'clients/bike-shop.ts')
     writeFileSync(file, readFileSync(file, 'utf8') + '\n// mine\n')
-    const { body } = await post('/clients/openapi/preview', request())
-    expect(body.change.needsOverwrite).toBe(true)
-    expect((await post('/clients/openapi/apply', request({ digest: body.change.digest }))).status).toBe(409)
+    const { body } = await post('/clients/openapi/apply', request())
+    expect(body).toMatchObject({ ok: false, question: expect.stringContaining('Replace clients/bike-shop.ts in ') })
     expect(readFileSync(file, 'utf8')).toContain('// mine')
-    const again = (await post('/clients/openapi/preview', request({ overwrite: true }))).body
-    const done = await post('/clients/openapi/apply', request({ overwrite: true, digest: again.change.digest }))
+    const done = await post('/clients/openapi/apply', request({ overwrite: true }))
     expect(done.body.restart).toBe(true)
     expect(readFileSync(file, 'utf8')).not.toContain('// mine')
   })

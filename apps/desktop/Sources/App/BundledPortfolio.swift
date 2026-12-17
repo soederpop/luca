@@ -143,25 +143,31 @@ enum PortfolioProject {
     }
 }
 
-/// lucaPortfolio's copies to review: the `review` event of the portfolio
-/// feature on the portfolio host. Each change is a hard copy of one helper
-/// into `target`, shown in a `luca-change` tile there. Nothing is written
-/// until the human writes it in that tile.
-struct PortfolioReview: Equatable {
+/// Copies the person approved in the lucaPortfolio chat: the `copy` event of
+/// the portfolio feature on the portfolio host. Each is a hard copy of one
+/// helper into `target`, made by that project's own host. `replaces` are the
+/// files the question named: any other file in the way is asked about.
+struct PortfolioCopy: Equatable {
     let target: String
     let changes: [ChangeRequest]
 
     init?(event: WorkbenchEvent) {
-        guard event.type == "event", event.registry == "features", event.id == "portfolio", event.name == "review",
+        guard event.type == "event", event.registry == "features", event.id == "portfolio", event.name == "copy",
               case .array(let args)? = event.args, case .object(let body)? = args.first,
               case .string(let target)? = body["target"], target.hasPrefix("/"),
               case .array(let list)? = body["changes"] else { return nil }
+        var replaces: [String] = []
+        if case .array(let paths)? = body["replaces"] {
+            replaces = paths.compactMap { if case .string(let path) = $0 { return path } else { return nil } }
+        }
         let changes: [ChangeRequest] = list.compactMap { item in
             guard case .object(let c) = item,
                   case .string(let registry)? = c["registry"], case .string(let id)? = c["id"],
                   case .string(let file)? = c["file"], case .string(let root)? = c["root"],
                   file.hasPrefix("/"), root.hasPrefix("/") else { return nil }
-            return ChangeRequest(route: "borrow", op: "copy", registry: registry, id: id, file: file, root: root)
+            var request = ChangeRequest(route: "borrow", op: "copy", registry: registry, id: id, file: file, root: root)
+            request.overwrite = replaces.isEmpty ? .no : .files(replaces)
+            return request
         }
         guard !changes.isEmpty else { return nil }
         self.target = target

@@ -5,16 +5,6 @@ final class BorrowHelpersTests: XCTestCase {
     private let ownOrigin = WorkbenchOrigin(kind: "own", tag: "own", label: "this project",
                                             file: "/x/a b/features/greeter.ts", dir: "/x/a b/features", root: "/x/a b", plugin: nil)
 
-    func testAChangeRequestRidesInTheTileAddressAndBack() throws {
-        let request = try XCTUnwrap(ChangeRequest.copy(registry: "features", id: "greeter", origin: ownOrigin))
-        let uri = TileURI.luca(project: "b", tool: "change", options: request.options)
-        XCTAssertEqual(uri.kindKey, "luca-change")
-        let again = try XCTUnwrap(TileURI(uri.description))
-        XCTAssertEqual(ChangeRequest(uri: again), request)
-        XCTAssertEqual(again.option("file"), "/x/a b/features/greeter.ts")
-        XCTAssertNil(ChangeRequest(uri: TileURI("luca://b/change")!), "no route or op: no request")
-    }
-
     func testCopyAndBorrowComeFromTheOrigin() {
         let copy = ChangeRequest.copy(registry: "features", id: "greeter", origin: ownOrigin)
         XCTAssertEqual(copy?.op, "copy")
@@ -35,8 +25,6 @@ final class BorrowHelpersTests: XCTestCase {
         XCTAssertEqual(request.route, "borrow")
         XCTAssertEqual(request.op, "remove")
         XCTAssertNil(request.file, "the host finds the file: a request names only the helper")
-        let uri = TileURI.luca(project: "b", tool: "change", options: request.options)
-        XCTAssertEqual(ChangeRequest(uri: try XCTUnwrap(TileURI(uri.description))), request)
 
         let origin = { (kind: String, file: String?) in
             WorkbenchOrigin(kind: kind, tag: kind, label: kind, file: file, dir: nil, root: nil, plugin: nil)
@@ -54,14 +42,17 @@ final class BorrowHelpersTests: XCTestCase {
 
     func testTheBodySkipsTheRouteAndEmptyFields() throws {
         var request = ChangeRequest(route: "plugins", op: "on", name: "example-plugin")
-        request.digest = "abc"
-        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+        let body = { try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any]) }
+        let json = try body()
         XCTAssertEqual(json["op"] as? String, "on")
         XCTAssertEqual(json["name"] as? String, "example-plugin")
-        XCTAssertEqual(json["digest"] as? String, "abc")
         XCTAssertEqual(json["overwrite"] as? Bool, false)
         XCTAssertNil(json["route"])
         XCTAssertNil(json["file"])
+        request.overwrite = .all
+        XCTAssertEqual(try body()["overwrite"] as? Bool, true)
+        request.overwrite = .files(["/b/features/x.ts"])
+        XCTAssertEqual(try body()["overwrite"] as? [String], ["/b/features/x.ts"])
     }
 
     func testRegistryCardsWearTheOriginTagAndKnowTheirHelper() throws {
@@ -95,35 +86,26 @@ final class BorrowHelpersTests: XCTestCase {
         XCTAssertNil(card.badgeTone)
     }
 
-    func testAChangeDecodesAsTheHostSendsIt() throws {
-        let json = """
-        {"op":"copy","title":"Copy features.greeter into b","summary":"From ~/a.","ok":false,"blocked":null,
-         "clashes":["~/b/features/greeter.ts exists in this project and is different"],"needsOverwrite":true,
-         "notes":["1 relative import not copied."],
-         "files":[{"path":"/b/features/greeter.ts","display":"~/b/features/greeter.ts","action":"overwrite",
-                   "lines":[{"kind":"gap","text":"3 unchanged lines"},{"kind":"del","text":"old"},{"kind":"add","text":"new"}],"added":1,"removed":1}],
-         "imports":[{"spec":"./lib/shout","from":"~/a/features/greeter.ts","path":"/b/features/lib/shout.ts","display":"~/b/features/lib/shout.ts","action":"create"}],
-         "helpers":[],"digest":"0123456789abcdef"}
-        """
-        let change = try JSONDecoder().decode(WorkbenchChange.self, from: Data(json.utf8))
-        XCTAssertTrue(change.needsOverwrite)
-        XCTAssertEqual(change.files[0].lines.map(\.kind), ["gap", "del", "add"])
-        XCTAssertNil(change.files[0].target)
-        XCTAssertEqual(change.imports[0].action, "create")
-        XCTAssertEqual(ChangePreview.importWord("create", withImports: false), "skip")
-        XCTAssertEqual(ChangePreview.importWord("create", withImports: true), "copy")
+    func testTheHostsAnswerIsALineOrAQuestion() throws {
+        let decode = { (json: String) in try JSONDecoder().decode(WorkbenchChangeAnswer.self, from: Data(json.utf8)) }
+        let made = try decode(#"{"ok":true,"op":"on","written":["~/b/luca.yml"],"restart":true,"text":"x is on, saved to luca.yml"}"#)
+        XCTAssertTrue(made.ok)
+        XCTAssertNil(made.question)
+        let asked = try decode(#"{"ok":false,"op":"copy","question":"Replace features/x.ts?"}"#)
+        XCTAssertFalse(asked.ok)
+        XCTAssertEqual(asked.question, "Replace features/x.ts?")
     }
 
     func testPluginRowsAndWhatTTurnsThemInto() throws {
         let json = """
-        {"envFile":"~/b/.env","envExists":true,"line":"LUCA_PLUGINS=example-plugin,gone","pluginsDir":"~/.luca/plugins","pluginsDirIsDefault":true,
+        {"listed":[{"entry":"example-plugin","source":"luca.yml"},{"entry":"gone","source":".env"}],"problem":null,"pluginsDir":"~/.luca/plugins","pluginsDirIsDefault":true,
          "loaded":["example-plugin"],
          "plugins":[{"name":"example-plugin","path":"/h/.luca/plugins/example-plugin","display":"~/.luca/plugins/example-plugin","link":true,
-           "target":"~/@luca/plugins/example-plugin","isThisProject":false,"entry":"luca.plugin.ts","on":true,"loaded":true,
+           "target":"~/@luca/plugins/example-plugin","isThisProject":false,"entry":"luca.plugin.ts","on":true,"source":"luca.yml","loaded":true,
            "entryValue":"example-plugin","adds":[],"addsText":"luca.plugin.ts attach()"},
            {"name":"other","path":"/h/.luca/plugins/other","display":"~/.luca/plugins/other","link":false,"target":"~/.luca/plugins/other",
-           "isThisProject":false,"entry":null,"on":false,"loaded":false,"entryValue":"other","adds":[{"type":"features","names":["x"]}],"addsText":"1 feature"}],
-         "missing":[{"entry":"gone","resolved":null,"note":"not found"}],
+           "isThisProject":false,"entry":null,"on":false,"source":null,"loaded":false,"entryValue":"other","adds":[{"type":"features","names":["x"]}],"addsText":"1 feature"}],
+         "missing":[{"entry":"gone","source":".env","resolved":null,"note":"not found"}],
          "cliFile":"~/b/luca.cli.ts","cliExists":true,
          "borrowed":[{"id":"commands:/a/commands","type":"commands","directory":"/a/commands","display":"~/a/commands","exists":true,"helpers":["wave"]}]}
         """
@@ -133,6 +115,10 @@ final class BorrowHelpersTests: XCTestCase {
         XCTAssertEqual(rows[0].toggle, ChangeRequest(route: "plugins", op: "off", name: "example-plugin"))
         XCTAssertEqual(rows[1].toggle, ChangeRequest(route: "plugins", op: "on", name: "other"))
         XCTAssertEqual(rows[2].toggle, ChangeRequest(route: "plugins", op: "off", name: "gone", entry: "gone"))
+        // `p`: a shared plugin, or one that is off, goes to .env; a private one to luca.yml.
+        XCTAssertEqual(info.plugins.map { PluginsContent.privacy($0).op }, ["private", "private"])
+        let hidden = try JSONDecoder().decode(WorkbenchPlugins.self, from: Data(json.replacingOccurrences(of: #""source":"luca.yml","loaded""#, with: #""source":".env","loaded""#).utf8))
+        XCTAssertEqual(PluginsContent.privacy(hidden.plugins[0]), ChangeRequest(route: "plugins", op: "shared", name: "example-plugin"))
         XCTAssertEqual(rows[3].toggle, ChangeRequest(route: "borrow", op: "unborrow", id: "commands:/a/commands"))
     }
 
@@ -147,12 +133,9 @@ final class BorrowHelpersTests: XCTestCase {
             ("lucaRegistry.origin", "O", "luca-registry"),
             ("lucaRegistry.plugins", "b", "luca-registry"),
             ("lucaHelper.take", "t", "luca-helper"),
-            ("lucaChange.apply", "a", "luca-change"),
-            ("lucaChange.imports", "i", "luca-change"),
-            ("lucaChange.overwrite", "o", "luca-change"),
             ("lucaPlugins.toggle", "t", "luca-plugins"),
             ("lucaPlugins.link", "l", "luca-plugins"),
-            ("lucaPlugins.apply", "a", "luca-plugins"),
+            ("lucaPlugins.private", "p", "luca-plugins"),
             ("lucaPlugins.down", "j", "luca-plugins"),
             ("lucaPlugins.open", "o", "luca-plugins"),
             ("lucaPlugins.filter", "/", "luca-plugins"),

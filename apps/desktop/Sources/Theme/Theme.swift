@@ -39,7 +39,7 @@ enum Theme {
     @MainActor static func kindColor(_ kind: String) -> Color {
         let s = palette.syntax
         switch kind {
-        case "luca-registry", "luca-helper", "luca-change": return WorkbenchStyle.thingColor("features")
+        case "luca-registry", "luca-helper": return WorkbenchStyle.thingColor("features")
         case "luca-plugins": return WorkbenchStyle.thingColor("plugins")
         case "luca-command", "luca-run": return WorkbenchStyle.thingColor("commands")
         case "luca-endpoints", "luca-request", "luca-page": return WorkbenchStyle.thingColor("endpoints")

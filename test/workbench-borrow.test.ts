@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import { realpathSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, statSync, lstatSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { addBorrow, removeBorrow, borrowEntries, findUserMain, parseCliFile, CALL_MARK } from '../src/workbench/cli-file'
-import { diffLines, envPlugins, setEnvPlugins } from '../src/workbench/changes'
+import { envPlugins, setEnvPlugins } from '../src/workbench/changes'
 import { importSpecifiers } from '../src/workbench/borrow'
 
 const LUCA_ROOT = join(import.meta.dir, '..')
@@ -95,17 +95,7 @@ describe('.env LUCA_PLUGINS line', () => {
 	})
 })
 
-describe('diffLines and imports', () => {
-	it('marks added and removed lines with context gaps', () => {
-		const before = Array.from({ length: 20 }, (_, i) => `l${i}`).join('\n') + '\n'
-		const after = before.replace('l10\n', 'l10b\n')
-		const d = diffLines(before, after)
-		expect(d.added).toBe(1)
-		expect(d.removed).toBe(1)
-		expect(d.lines.map((l) => l.kind)).toEqual(['gap', 'same', 'same', 'same', 'del', 'add', 'same', 'same', 'same', 'gap'])
-		expect(diffLines(null, 'a\nb\n').added).toBe(2)
-	})
-
+describe('imports', () => {
 	it('finds import specifiers', () => {
 		const text = `import { z } from 'zod'\nimport x from './x'\nimport './side.js'\nexport * from "../y"\nconst q = await import('./lazy')\nconst r = require('./req')\n`
 		expect(importSpecifiers(text)).toEqual(['zod', './x', './side.js', '../y', './lazy', './req'])
@@ -203,7 +193,7 @@ async function stopHost(h?: Host) {
 	await h.proc.exited.catch(() => {})
 }
 
-let A: string, B: string, plugins: string, aHash: string
+let A: string, B: string, plugins: string, trash: string, aHash: string
 let a: Host | undefined, b: Host | undefined
 let env: Record<string, string>
 
@@ -227,7 +217,8 @@ beforeAll(async () => {
 	writeFileSync(join(pluginSrc, 'features', 'plugged.ts'), feature('plugged'))
 	writeFileSync(join(pluginSrc, 'luca.plugin.ts'), `export async function attach() {}\n`)
 	symlinkSync(pluginSrc, join(plugins, 'plugged'))
-	env = { LUCA_WORKBENCH_PLUGINS_DIR: plugins }
+	trash = scratch('wb-trash-')
+	env = { LUCA_WORKBENCH_PLUGINS_DIR: plugins, LUCA_WORKBENCH_TRASH_DIR: trash }
 	aHash = treeHash(A)
 	;[a, b] = await Promise.all([startHost(A, env), startHost(B, env)])
 }, 120000)
@@ -251,23 +242,18 @@ describe('origins', () => {
 	})
 })
 
+const borrow = (body: any) => call(b!, 'POST', '/borrow', body)
+const plugin = (body: any) => call(b!, 'POST', '/plugins', body)
+const restartB = async () => { await stopHost(b); b = await startHost(B, env) }
+
 describe('hard copy', () => {
-	it('previews files, imports and packages; writes only on a matching apply', async () => {
-		const req = { op: 'copy', registry: 'features', id: 'greeter', file: join(A, 'features', 'greeter.ts'), root: A }
-		const { json: view } = await call(b!, 'POST', '/borrow/preview', req)
-		expect(view.ok).toBe(true)
-		expect(view.files.map((f: any) => [f.path, f.action])).toEqual([[join(B, 'features', 'greeter.ts'), 'create']])
-		expect(view.imports).toEqual([expect.objectContaining({ spec: './lib/shout', path: join(B, 'features', 'lib', 'shout.ts'), action: 'create' })])
-		expect(view.notes.join('\n')).toContain('left-pad-not-installed')
-		expect(existsSync(join(B, 'features', 'greeter.ts'))).toBe(false)
-
-		const stale = await call(b!, 'POST', '/borrow/apply', { ...req, digest: 'nope' })
-		expect(stale.status).toBe(409)
-
-		const withImports = await call(b!, 'POST', '/borrow/preview', { ...req, withImports: true })
-		expect(withImports.json.files.length).toBe(2)
-		const applied = await call(b!, 'POST', '/borrow/apply', { ...req, withImports: true, digest: withImports.json.digest })
-		expect(applied.json.ok).toBe(true)
+	it('copies the file and its relative imports at once, and says what is missing', async () => {
+		const { status, json } = await borrow({ op: 'copy', registry: 'features', id: 'greeter', file: join(A, 'features', 'greeter.ts'), root: A })
+		expect(status).toBe(200)
+		expect(json).toMatchObject({ ok: true, op: 'copy', restart: true })
+		expect(json.written.length).toBe(2)
+		expect(json.text).toContain('Copied features.greeter')
+		expect(json.text).toContain('left-pad-not-installed')
 		expect(readFileSync(join(B, 'features', 'greeter.ts'), 'utf8')).toBe(readFileSync(join(A, 'features', 'greeter.ts'), 'utf8'))
 		expect(existsSync(join(B, 'features', 'lib', 'shout.ts'))).toBe(true)
 		expect(treeHash(A)).toBe(aHash)
@@ -277,25 +263,30 @@ describe('hard copy', () => {
 		expect(described.out).toContain('greeter')
 	}, 60000)
 
-	it('reports a name clash before any write', async () => {
+	it('asks one question before it replaces a different file, and replaces it on a yes', async () => {
 		writeFileSync(join(A, 'features', 'local.ts'), feature('local', '// A\'s version'))
 		const req = { op: 'copy', registry: 'features', id: 'local', file: join(A, 'features', 'local.ts'), root: A }
 		const before = readFileSync(join(B, 'features', 'local.ts'), 'utf8')
-		const { json: view } = await call(b!, 'POST', '/borrow/preview', req)
-		expect(view.ok).toBe(false)
-		expect(view.needsOverwrite).toBe(true)
-		expect(view.clashes.join('\n')).toContain('local.ts exists in this project')
-		expect(view.files[0].action).toBe('overwrite')
-		const refused = await call(b!, 'POST', '/borrow/apply', { ...req, digest: view.digest })
-		expect(refused.status).toBe(409)
+		const { status, json } = await borrow(req)
+		expect(status).toBe(200)
+		expect(json).toEqual({ ok: false, op: 'copy', question: `Replace features/local.ts in ${basename(B)}? The version there is different.` })
+		// A yes to some other file is not a yes to this one.
+		expect((await borrow({ ...req, overwrite: [join(B, 'features', 'other.ts')] })).json.ok).toBe(false)
 		expect(readFileSync(join(B, 'features', 'local.ts'), 'utf8')).toBe(before)
+
+		expect((await borrow({ ...req, overwrite: [join(B, 'features', 'local.ts')] })).json.ok).toBe(true)
+		expect(readFileSync(join(B, 'features', 'local.ts'), 'utf8')).toContain('// A\'s version')
+		writeFileSync(join(B, 'features', 'local.ts'), before)
+		expect((await borrow({ ...req, overwrite: true })).json.ok).toBe(true)
+		writeFileSync(join(B, 'features', 'local.ts'), before)
 		rmSync(join(A, 'features', 'local.ts'))
 		aHash = treeHash(A)
 	})
 
-	it('a built-in name is blocked', async () => {
-		const { json: view } = await call(b!, 'POST', '/borrow/preview', { op: 'copy', registry: 'features', id: 'fs', file: join(A, 'features', 'greeter.ts'), root: A })
-		expect(view.blocked).toContain('built into Luca')
+	it('a built-in name is refused', async () => {
+		const { status, json } = await borrow({ op: 'copy', registry: 'features', id: 'fs', file: join(A, 'features', 'greeter.ts'), root: A, overwrite: true })
+		expect(status).toBe(409)
+		expect(json.error).toContain('built into Luca')
 	})
 })
 
@@ -303,144 +294,136 @@ describe('borrow through luca.cli.ts', () => {
 	it('adds a marked block; the command runs in B; removing takes only the block out', async () => {
 		const userCli = readFileSync(join(B, 'luca.cli.ts'), 'utf8')
 		const req = { op: 'borrow', registry: 'commands', dir: join(A, 'commands') }
-		const { json: view } = await call(b!, 'POST', '/borrow/preview', req)
-		expect(view.ok).toBe(true)
-		expect(view.helpers).toEqual(['commands.wave'])
-		expect(view.notes.join(' ')).toContain('every command in it')
-		expect(view.files[0].action).toBe('edit')
-		expect(view.files[0].removed).toBe(0)
-		const applied = await call(b!, 'POST', '/borrow/apply', { ...req, digest: view.digest })
-		expect(applied.json.ok).toBe(true)
+		const { json } = await borrow(req)
+		expect(json.ok).toBe(true)
+		expect(json.text).toContain('Borrowed every command')
+		expect(json.text).toContain('(wave)')
 
 		const ran = runLuca(B, ['wave'])
 		expect(ran.out).toContain('wave from A')
 		expect(treeHash(A)).toBe(aHash)
 
 		// A fresh host shows it as borrowed, and lists the block.
-		await stopHost(b)
-		b = await startHost(B, env)
-		const { json: stacks } = await call(b, 'GET', '/registries')
+		await restartB()
+		const { json: stacks } = await call(b!, 'GET', '/registries')
 		const wave = stacks.stacks.find((s: any) => s.id === 'commands').cards.find((c: any) => c.title === 'wave')
 		expect(wave.origin.kind).toBe('borrowed')
 		expect(wave.origin.tag).toContain('borrowed · ')
-		const { json: pv } = await call(b, 'GET', '/plugins')
+		const { json: pv } = await call(b!, 'GET', '/plugins')
 		expect(pv.borrowed).toEqual([expect.objectContaining({ type: 'commands', directory: join(A, 'commands'), helpers: ['wave'] })])
 
-		const again = await call(b, 'POST', '/borrow/preview', req)
-		expect(again.json.blocked).toContain('borrowed already')
-
-		const un = await call(b, 'POST', '/borrow/preview', { op: 'unborrow', id: pv.borrowed[0].id })
-		expect(un.json.files[0].added).toBe(0)
-		const done = await call(b, 'POST', '/borrow/apply', { op: 'unborrow', id: pv.borrowed[0].id, digest: un.json.digest })
-		expect(done.json.ok).toBe(true)
+		expect((await borrow({ ...req, overwrite: true })).json.error).toContain('borrowed already')
+		expect((await borrow({ op: 'unborrow', id: pv.borrowed[0].id })).json.ok).toBe(true)
 		expect(readFileSync(join(B, 'luca.cli.ts'), 'utf8')).toBe(userCli)
 	}, 90000)
 
 	it('refuses endpoints and a folder inside the project', async () => {
-		const e = await call(b!, 'POST', '/borrow/preview', { op: 'borrow', registry: 'endpoints', dir: join(A, 'commands') })
-		expect(e.json.blocked).toContain('Hard copy')
-		const own = await call(b!, 'POST', '/borrow/preview', { op: 'borrow', registry: 'features', dir: join(B, 'features') })
-		expect(own.json.blocked).toContain('inside this project')
+		expect((await borrow({ op: 'borrow', registry: 'endpoints', dir: join(A, 'commands') })).json.error).toContain('Hard copy')
+		expect((await borrow({ op: 'borrow', registry: 'features', dir: join(B, 'features') })).json.error).toContain('inside this project')
 	})
 })
 
 describe('plugins', () => {
+	const row = async () => (await call(b!, 'GET', '/plugins')).json.plugins.find((x: any) => x.name === 'plugged')
+	const envText = () => readFileSync(join(B, '.env'), 'utf8')
+	const ymlText = () => readFileSync(join(B, 'luca.yml'), 'utf8')
+
 	it('lists installed plugins and what they add', async () => {
 		const { json } = await call(b!, 'GET', '/plugins')
 		expect(json.pluginsDirIsDefault).toBe(false)
 		const p = json.plugins.find((x: any) => x.name === 'plugged')
-		expect(p).toMatchObject({ link: true, on: false, entry: 'luca.plugin.ts', entryValue: join(plugins, 'plugged') })
+		expect(p).toMatchObject({ link: true, on: false, source: null, entry: 'luca.plugin.ts', entryValue: join(plugins, 'plugged') })
 		expect(p.adds).toEqual([{ type: 'features', names: ['plugged'] }])
 	})
 
-	it('on and off change one line of .env', async () => {
-		const envBefore = readFileSync(join(B, '.env'), 'utf8')
-		const on = await call(b!, 'POST', '/plugins/preview', { op: 'on', name: 'plugged' })
-		expect(on.json.files[0]).toMatchObject({ added: 1, removed: 0 })
-		expect((await call(b!, 'POST', '/plugins/apply', { op: 'on', name: 'plugged', digest: on.json.digest })).json.ok).toBe(true)
-		const envOn = readFileSync(join(B, '.env'), 'utf8')
-		expect(envOn).toBe(envBefore + `LUCA_PLUGINS=${join(plugins, 'plugged')}\n`)
+	it('on writes luca.yml and leaves .env alone; the project loads it', async () => {
+		const envBefore = envText()
+		writeFileSync(join(B, 'luca.yml'), '# ours\nname: borrow-b\n')
+		const { json } = await plugin({ op: 'on', name: 'plugged' })
+		expect(json).toMatchObject({ ok: true, text: 'plugged is on, saved to luca.yml' })
+		expect(ymlText()).toBe(`# ours\nname: borrow-b\nplugins:\n  - ${join(plugins, 'plugged')}\n`)
+		expect(envText()).toBe(envBefore)
+		expect((await plugin({ op: 'on', name: 'plugged' })).json.error).toContain('on already')
+		expect(runLuca(B, ['describe', 'plugged']).code).toBe(0)
 
-		// The CLI loads it from that line.
-		const described = runLuca(B, ['describe', 'plugged'])
-		expect(described.code).toBe(0)
-
-		await stopHost(b)
-		b = await startHost(B, env)
-		const { json: stacks } = await call(b, 'GET', '/registries')
+		await restartB()
+		const { json: stacks } = await call(b!, 'GET', '/registries')
 		const plugged = stacks.stacks.find((s: any) => s.id === 'features').cards.find((c: any) => c.title === 'plugged')
 		expect(plugged.origin).toMatchObject({ kind: 'plugin', plugin: 'plugged' })
-		const pv = await call(b, 'GET', '/plugins')
-		expect(pv.json.plugins.find((x: any) => x.name === 'plugged')).toMatchObject({ on: true, loaded: true })
-
-		const off = await call(b, 'POST', '/plugins/preview', { op: 'off', name: 'plugged' })
-		expect(off.json.files[0]).toMatchObject({ added: 0, removed: 1 })
-		expect((await call(b, 'POST', '/plugins/apply', { op: 'off', name: 'plugged', digest: off.json.digest })).json.ok).toBe(true)
-		expect(readFileSync(join(B, '.env'), 'utf8')).toBe(envBefore)
+		expect(await row()).toMatchObject({ on: true, loaded: true, source: 'luca.yml' })
 	}, 90000)
 
+	it('private moves it to .env and out of the committed file, shared moves it back', async () => {
+		const envBefore = envText()
+		expect((await plugin({ op: 'private', name: 'plugged' })).json.text).toBe('plugged is on, saved to .env, which is not committed')
+		expect(ymlText()).toBe('# ours\nname: borrow-b\nplugins: []\n')
+		expect(envText()).toBe(envBefore + `LUCA_PLUGINS=${join(plugins, 'plugged')}\n`)
+		expect(await row()).toMatchObject({ on: true, source: '.env' })
+		expect((await plugin({ op: 'private', name: 'plugged' })).json.error).toContain('in .env already')
+		await plugin({ op: 'shared', name: 'plugged' })
+		expect(envText()).toBe(envBefore)
+		expect(await row()).toMatchObject({ on: true, source: 'luca.yml' })
+	})
+
+	it('off takes it out of every file that lists it', async () => {
+		const envBefore = envText()
+		writeFileSync(join(B, '.env'), envBefore + `LUCA_PLUGINS=${join(plugins, 'plugged')}\n`)
+		expect((await plugin({ op: 'off', name: 'plugged' })).json.text).toBe('plugged is off, saved to luca.yml and .env')
+		expect(envText()).toBe(envBefore)
+		expect(ymlText()).toBe('# ours\nname: borrow-b\nplugins: []\n')
+		expect((await plugin({ op: 'off', name: 'plugged' })).json.error).toContain('is not on')
+	})
+
+	it('does not touch a luca.yml that does not parse, and says so', async () => {
+		writeFileSync(join(B, 'luca.yml'), 'name: [x\n')
+		const { status, json } = await plugin({ op: 'on', name: 'plugged' })
+		expect([status, ymlText()]).toEqual([409, 'name: [x\n'])
+		expect(json.error).toContain('does not parse')
+		expect((await call(b!, 'GET', '/plugins')).json.problem).toContain('does not parse')
+		rmSync(join(B, 'luca.yml'))
+	})
+
 	it('links a folder with luca.plugin.ts, and refuses one without', async () => {
-		const bad = await call(b!, 'POST', '/plugins/preview', { op: 'link', folder: B })
-		expect(bad.json.blocked).toContain('no luca.plugin.ts')
-		const view = await call(b!, 'POST', '/plugins/preview', { op: 'link', folder: A, name: 'borrow-a' })
-		expect(view.json.ok).toBe(true)
-		expect(view.json.files[0]).toMatchObject({ action: 'link', path: join(plugins, 'borrow-a') })
-		const done = await call(b!, 'POST', '/plugins/apply', { op: 'link', folder: A, name: 'borrow-a', digest: view.json.digest })
-		expect(done.json.ok).toBe(true)
+		expect((await plugin({ op: 'link', folder: B })).json.error).toContain('no luca.plugin.ts')
+		expect((await plugin({ op: 'link', folder: A, name: 'borrow-a' })).json.ok).toBe(true)
 		expect(lstatSync(join(plugins, 'borrow-a')).isSymbolicLink()).toBe(true)
-		const twice = await call(b!, 'POST', '/plugins/preview', { op: 'link', folder: A, name: 'borrow-a' })
-		expect(twice.json.blocked).toContain('Linked already')
+		expect((await plugin({ op: 'link', folder: A, name: 'borrow-a' })).json.error).toContain('Linked already')
 		expect(treeHash(A)).toBe(aHash)
 	})
 })
 
 describe('removing one of the project\'s own helpers', () => {
-	it('plans the delete, refuses a stale digest, then deletes only that file', async () => {
+	it('puts only that file in the Trash, and names what still imports it', async () => {
 		const file = join(B, 'features', 'local.ts')
-		const user = join(B, 'commands', 'uses-local.ts')
+		const text = readFileSync(file, 'utf8')
 		mkdirSync(join(B, 'commands'), { recursive: true })
+		const user = join(B, 'commands', 'uses-local.ts')
 		writeFileSync(user, `import '../features/local'\nexport default async function usesLocal() {}\n`)
-		const req = { op: 'remove', registry: 'features', id: 'local' }
-		const { json: view } = await call(b!, 'POST', '/borrow/preview', req)
-		expect(view.ok).toBe(true)
-		expect(view.op).toBe('remove')
-		expect(view.files.map((f: any) => [f.path, f.action, f.added])).toEqual([[file, 'delete', 0]])
-		expect(view.files[0].removed).toBeGreaterThan(0)
-		expect(view.notes.join('\n')).toContain('commands/uses-local.ts imports it')
-		expect(existsSync(file)).toBe(true)
-
-		// An edit since the preview: the old digest no longer fits.
-		writeFileSync(file, readFileSync(file, 'utf8') + '// edited\n')
-		const stale = await call(b!, 'POST', '/borrow/apply', { ...req, digest: view.digest })
-		expect(stale.status).toBe(409)
-		expect(existsSync(file)).toBe(true)
-
 		const others = treeHash(join(B, 'commands')) + readFileSync(join(B, 'features', 'greeter.ts'), 'utf8')
-		const fresh = await call(b!, 'POST', '/borrow/preview', req)
-		const done = await call(b!, 'POST', '/borrow/apply', { ...req, digest: fresh.json.digest })
-		expect(done.json).toMatchObject({ ok: true, op: 'remove', restart: true })
-		expect(done.json.text).toContain('1 file deleted')
+
+		const { json } = await borrow({ op: 'remove', registry: 'features', id: 'local' })
+		expect(json).toMatchObject({ ok: true, op: 'remove', restart: true })
+		expect(json.text).toContain('features/local.ts is in the Trash')
+		expect(json.text).toContain('commands/uses-local.ts imports it')
 		expect(existsSync(file)).toBe(false)
+		const trashed = readdirSync(trash)
+		expect(trashed.length).toBe(1)
+		expect(readFileSync(join(trash, trashed[0]!), 'utf8')).toBe(text)
 		expect(treeHash(join(B, 'commands')) + readFileSync(join(B, 'features', 'greeter.ts'), 'utf8')).toBe(others)
 		expect(treeHash(A)).toBe(aHash)
 		rmSync(user)
 
-		const gone = await call(b!, 'POST', '/borrow/preview', req)
-		expect(gone.json.blocked).toContain('gone already')
+		expect((await borrow({ op: 'remove', registry: 'features', id: 'local' })).json.error).toContain('gone already')
 	})
 
 	it('refuses a helper that is not this project\'s own file', async () => {
-		const blocked = async (registry: string, id: string) => (await call(b!, 'POST', '/borrow/preview', { op: 'remove', registry, id })).json
-		expect((await blocked('features', 'fs')).blocked).toContain('built into Luca')
-		expect((await blocked('features', 'noSuchThing')).blocked).toContain('has no features.noSuchThing')
+		const refused = async (registry: string, id: string, more = {}) => (await borrow({ op: 'remove', registry, id, ...more })).json.error
+		expect(await refused('features', 'fs')).toContain('built into Luca')
+		expect(await refused('features', 'noSuchThing')).toContain('has no features.noSuchThing')
 		// This host started while the plugin was on.
-		const plugged = await blocked('features', 'plugged')
-		expect(plugged.blocked).toContain('Turn the plugin off')
-		expect(plugged.ok).toBe(false)
-		expect(plugged.files).toEqual([])
+		expect(await refused('features', 'plugged')).toContain('Turn the plugin off')
 		// A request cannot name a path: only the host's own index picks the file.
-		const sneaky = await call(b!, 'POST', '/borrow/preview', { op: 'remove', registry: 'features', id: 'fs', file: join(A, 'features', 'greeter.ts'), root: A })
-		expect(sneaky.json.files).toEqual([])
+		expect(await refused('features', 'fs', { file: join(A, 'features', 'greeter.ts'), root: A })).toContain('built into Luca')
 		expect(treeHash(A)).toBe(aHash)
 	})
 })

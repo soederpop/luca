@@ -30,12 +30,12 @@ export const schemas = {
 		'Search every project for a capability: helpers whose id, path or docs match, then files whose contents match. Results come strongest first, grouped by project. Use it for "do we have X anywhere". A helper match is strong evidence; a match only in docs/ usually means the project talks about X, not that it implements it. Say which it is.'
 	),
 
-	reviewCopy: z.object({
+	copyHelpers: z.object({
 		from: projectRef,
 		to: projectRef,
 		files: z.array(z.string().min(1)).min(1).describe('Helper paths relative to the source project, e.g. ["features/microsoft-graph.ts", "commands/microsoft365.ts"]. A path inside an assistant folder means the whole assistant'),
 	}).describe(
-		'Send helpers from one project to another for the human to review in Luca Desktop. It writes nothing: the app opens one change tile per helper in the receiving project, beside this chat. Each tile shows its plan (files, clashes, relative imports, packages the target lacks) and the human writes it there with a key. Call it when the human asks for a copy. Include the commands, endpoints or assistants that go with a helper when the human wants the whole capability. The result lists helpers the code needs that the target lacks, env vars it reads, and files that are not helpers and were not sent: tell the human those.'
+		'Copy helpers from one project to another. The human gets one yes or no in the chat that names every file, and which ones it would replace; on a yes Luca Desktop writes them and this returns when they are there. Do not ask for the go-ahead yourself first. Relative imports come along. Include the commands, endpoints or assistants that go with a helper when the human wants the whole capability. The result lists the files written, helpers the code needs that the target lacks, env vars it reads, and files that are not helpers and were not copied: tell the human those.'
 	),
 
 	checkCopy: z.object({
@@ -79,7 +79,7 @@ function inside(root: string, target: string): boolean {
 	return rel === '' || (!rel.startsWith('..') && !rel.startsWith('/'))
 }
 
-// Enabled, so the workbench host forwards its `review` event to Luca Desktop.
+// Enabled, so the workbench host forwards its `copy` event to Luca Desktop.
 const portfolio = () => container.feature('portfolio', { enable: true })
 
 function writable(): string[] {
@@ -108,7 +108,7 @@ const MUTATING = /(^|[;&|]\s*)(rm|mv|cp|git\s+(commit|push|reset|checkout|clean|
 
 async function run(command: string, cwd: string) {
 	// The host's LUCA_PLUGINS would load into another project's luca and can
-	// rewrite its files. Each project reads its own .env instead.
+	// rewrite its files. Each project reads its own luca.yml and .env instead.
 	const { stdout, stderr, exitCode } = await container.feature('proc').spawnAndCapture('bash', ['-c', `unset LUCA_PLUGINS; ${command}`], { cwd })
 	const cap = (s: string) => (s.length > 20_000 ? s.slice(0, 20_000) + `\n… ${s.length - 20_000} more characters` : s)
 	return { exitCode, stdout: cap(stdout?.trim() || ''), stderr: cap(stderr?.trim() || '') }
@@ -135,7 +135,7 @@ export async function listProjects(options: z.infer<typeof schemas.listProjects>
 	}
 }
 
-// `file` stays relative for reviewCopy; `fullPath` is what file tools need,
+// `file` stays relative for copyHelpers; `fullPath` is what file tools need,
 // since a relative path would resolve against this portfolio folder.
 const full = (root: string, file: string) => container.paths.resolve(root, file)
 
@@ -158,8 +158,37 @@ export async function searchPortfolio(options: z.infer<typeof schemas.searchPort
 	return { matches: results.length, results: withPaths, more: Math.max(0, results.length - 15) }
 }
 
-export async function reviewCopy(options: z.infer<typeof schemas.reviewCopy>) {
-	return portfolio().reviewCopy(options)
+export async function copyHelpers(options: z.infer<typeof schemas.copyHelpers>) {
+	const plan = await portfolio().planCopy(options)
+	const { from, to, notHelpers, helperDeps, envVars, notes } = plan
+	const about = { from, to, notHelpers, helperDeps, envVars, notes }
+	if (!plan.changes.length) return { copied: false, reason: 'None of those files is a helper.', ...about }
+	const pending = plan.files.filter((f) => f.state !== 'same')
+	if (!pending.length) return { copied: false, reason: `${to} has the same files already.`, ...about }
+
+	// Only the workbench host has cards, and only Luca Desktop writes. Without
+	// them there is nobody to say yes, so nothing is copied.
+	const chat = (assistant.state as any).get('chatId') as string | undefined
+	if (!chat || !container.features.has('chatCards')) return { copied: false, reason: 'Copies need a chat in Luca Desktop, where the human can say yes.', ...about }
+	const answer = await (container as any).feature('chatCards', { chat }).ask({
+		title: `Copy ${plan.changes.length === 1 ? plan.changes[0]!.id : `${plan.changes.length} helpers`} from ${from} to ${to}?`,
+		blocks: [
+			{ type: 'fields', rows: pending.map((f) => ({
+				label: container.paths.relative(plan.target, f.destination),
+				value: f.state === 'replaces' ? 'replaces a different file' : 'new',
+			})) },
+			{ type: 'buttons', buttons: [{ value: 'copy', label: 'Copy', tone: 'good' }, { value: 'no', label: 'No' }] },
+		],
+	}, { inline: true })
+	if (answer?.action !== 'copy') return { copied: false, reason: 'The human said no. Do not ask again unless they do.', ...about }
+
+	const { written, missing } = await portfolio().copy(plan)
+	return {
+		copied: !missing.length,
+		written,
+		...(missing.length ? { missing, reason: 'These files are not in the target. Luca Desktop may be waiting for an answer about a file it would replace, or it showed an error. Ask the human what it says.' } : {}),
+		...about,
+	}
 }
 
 export async function checkCopy(options: z.infer<typeof schemas.checkCopy>) {

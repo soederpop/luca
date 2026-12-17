@@ -19,9 +19,9 @@ import { WELCOME_SCENE, welcomeScene } from './welcome-scene.js'
 import { CommandRuns, buildArgs } from './runs.js'
 import { runTools, mergeTools } from './run-tools.js'
 import { OriginIndex } from './origins.js'
-import { planCopy, planBorrow, planUnborrow, planRemove, applyPlan } from './borrow.js'
-import { pluginsView, planPlugin } from './plugins.js'
-import type { Plan } from './changes.js'
+import { planCopy, planBorrow, planUnborrow, planRemove } from './borrow.js'
+import { pluginsView, planPlugin, PLUGIN_OPS } from './plugins.js'
+import { makeChange, type Plan } from './changes.js'
 import { EndpointIndex, ServeControl, endpointsView } from './endpoints.js'
 import { DocsIndex, docsView, modelsView, docView, saveDoc, createDoc } from './docs.js'
 import { ModelsEditor, runQuery } from './models.js'
@@ -997,10 +997,10 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 			return sendJson(res, answer.status, answer.body)
 		}
 
-		// --- Borrowing and plugins: a plan to show, then the same plan applied ---
+		// --- Borrowing and plugins: the edit is made at once, or comes back as one question ---
 		const planFor = (kind: 'borrow' | 'plugins', body: any): Plan | { error: string } => {
 			if (kind === 'plugins') {
-				if (!['on', 'off', 'link'].includes(body?.op)) return { error: 'op must be on, off or link' }
+				if (!PLUGIN_OPS.includes(body?.op)) return { error: `op must be one of ${PLUGIN_OPS.join(', ')}` }
 				return planPlugin(container, body)
 			}
 			switch (body?.op) {
@@ -1016,21 +1016,16 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 			return sendJson(res, 200, pluginsView(container))
 		}
 
-		if (method === 'POST' && (seg[0] === 'borrow' || seg[0] === 'plugins') && seg.length === 2 && (seg[1] === 'preview' || seg[1] === 'apply')) {
+		if (method === 'POST' && (path === '/borrow' || path === '/plugins')) {
 			let body: any
 			try { body = JSON.parse(await readBody(req) || '{}') } catch { return sendJson(res, 400, { error: 'invalid JSON body' }) }
 			const plan = planFor(seg[0] as 'borrow' | 'plugins', body)
 			if ('error' in plan) return sendJson(res, 400, { error: plan.error })
-			if (seg[1] === 'preview') return sendJson(res, 200, plan.view)
-			if (body.digest !== plan.view.digest) return sendJson(res, 409, { error: 'The files changed since the preview. Look at it again.', view: plan.view })
-			if (!plan.view.ok) return sendJson(res, 409, { error: plan.view.blocked || 'Clashes need a confirm (overwrite) first', view: plan.view })
-			const written = applyPlan(container, plan)
-			const home = String(container.feature('os').homedir)
-			const shown = written.map((p) => (p.startsWith(home + '/') ? '~' + p.slice(home.length) : p))
-			const text = plan.view.op === 'remove'
-				? `${plan.view.title}: ${shown.length} file${shown.length === 1 ? '' : 's'} deleted. It is gone on the project's next start.`
-				: `${plan.view.title}: ${shown.length} change${shown.length === 1 ? '' : 's'} written. The project loads it on its next start.`
-			return sendJson(res, 200, { ok: true, op: plan.view.op, written: shown, restart: true, text })
+			try {
+				return sendJson(res, 200, await makeChange(container, plan, body.overwrite))
+			} catch (err: any) {
+				return sendJson(res, 409, { error: String(err?.message ?? err) })
+			}
 		}
 
 		return sendJson(res, 404, { error: 'not found' })

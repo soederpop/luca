@@ -1,145 +1,87 @@
 /**
- * The shape every write the workbench makes goes through: a plan the app
- * shows first (files with their diffs, clashes, notes), then the same plan
- * applied when the user confirms. The plan's `digest` covers what would be
- * written, so an apply after the files changed is refused.
+ * Every edit the workbench makes to a project goes through a plan: what it
+ * would write, worked out in full before the first write. The app makes the
+ * edit at once and says what it did. It asks one question first only when
+ * the edit would lose something: a different file of the same name.
+ *
+ * A deleted file goes to the Trash, since git cannot bring back one that was
+ * never committed.
  */
-import { createHash } from 'node:crypto'
-import { displayPath } from './origins.js'
 
-export type DiffLine = { kind: 'add' | 'del' | 'same' | 'gap'; text: string }
-
-export type PlannedFile = {
-	path: string
-	/** `~/x/b/features/counter.ts`. */
-	display: string
-	action: 'create' | 'overwrite' | 'edit' | 'delete' | 'link' | 'same'
-	/** For a link: what it points at. */
-	target?: string
-	lines: DiffLine[]
-	added: number
-	removed: number
-	note?: string
-}
-
-export type PlannedImport = {
-	/** As written in the source: `./util`. */
-	spec: string
-	/** The file that imports it. */
-	from: string
-	path: string
-	display: string
-	/** `create`: copied on a yes; `same`: already there; `clash`: there and different; `outside`: not copied. */
-	action: 'create' | 'same' | 'clash' | 'outside'
-	note?: string
-}
-
-export type ChangeView = {
-	op: string
-	title: string
-	summary: string
-	/** True when apply would write. */
-	ok: boolean
-	/** Why it cannot be applied, even with overwrite. */
-	blocked: string | null
-	/** Clashes: a write over something that exists. `overwrite: true` accepts them. */
-	clashes: string[]
-	/** True when clashes block until `overwrite: true`. */
-	needsOverwrite: boolean
-	notes: string[]
-	files: PlannedFile[]
-	imports: PlannedImport[]
-	/** What a borrow brings: every helper of that type in the folder. */
-	helpers: string[]
-	digest: string
-}
-
-/** What apply does: write content (null deletes), or make a link. */
+/** What apply does: write content (null: to the Trash), or make a link. */
 export type Write =
 	| { path: string; content: string | null }
 	| { path: string; link: string }
 
-export type Plan = { view: ChangeView; writes: Write[]; allowedRoots: string[] }
+/**
+ * Something in the way that only a person can decide on. With a `path`, the
+ * plan replaces that file, whose contents are different.
+ */
+export type Clash = { text: string; path?: string }
 
-const MAX_DIFF_LINES = 400
-const CONTEXT = 3
+export type Plan = {
+	op: string
+	/** `Turn media-studio on for bike-shop`. */
+	title: string
+	/** What was done, in one line, for after the write. */
+	done: string
+	/** Why it cannot be made at all. */
+	blocked: string | null
+	clashes: Clash[]
+	/** What the person should know afterwards. */
+	notes: string[]
+	writes: Write[]
+	/** Nothing outside these folders can be written. */
+	allowedRoots: string[]
+}
 
-/** A line diff (LCS), trimmed to changed lines with a little context. */
-export function diffLines(before: string | null, after: string | null): { lines: DiffLine[]; added: number; removed: number } {
-	const a = before === null ? [] : splitLines(before)
-	const b = after === null ? [] : splitLines(after)
-	const n = a.length, m = b.length
-	// LCS table, sized for config files and helper sources.
-	const dp: Uint32Array[] = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1))
-	for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
-		dp[i]![j] = a[i] === b[j] ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!)
+/** `true` accepts every clash; a list accepts replacing just those files. */
+export type Overwrite = boolean | string[] | undefined
+
+export type ChangeAnswer =
+	| { ok: true; op: string; written: string[]; restart: boolean; text: string }
+	/** Not made: ask the person, then send the request again with `overwrite: true`. */
+	| { ok: false; op: string; question: string }
+
+export function newPlan(op: string, title: string, allowedRoots: string[]): Plan {
+	return { op, title, done: title, blocked: null, clashes: [], notes: [], writes: [], allowedRoots }
+}
+
+/** The clashes a request has not accepted. */
+export function openClashes(plan: Plan, overwrite: Overwrite): Clash[] {
+	if (overwrite === true) return []
+	const accepted = Array.isArray(overwrite) ? overwrite : []
+	return plan.clashes.filter((c) => !c.path || !accepted.includes(c.path))
+}
+
+/** One plain question for the clashes: `Replace features/counter.ts in shop?` */
+export function questionFor(clashes: Clash[], project: string, display: (path: string) => string): string {
+	const files = clashes.filter((c) => c.path).map((c) => display(c.path!))
+	const others = clashes.filter((c) => !c.path).map((c) => c.text)
+	const replace = files.length ? `Replace ${files.length > 1 ? `these ${files.length} files: ` : ''}${files.join(', ')} in ${project}? The version there is different.` : ''
+	return [...others, replace || 'Do it anyway?'].join(' ')
+}
+
+/**
+ * Make a plan's edit, or return the question it needs answered first. Throws
+ * when the plan is blocked or a path is outside its allowed roots, before
+ * anything is written.
+ */
+export async function makeChange(container: any, plan: Plan, overwrite?: Overwrite): Promise<ChangeAnswer> {
+	if (plan.blocked) throw new Error(plan.blocked)
+	const home = String(container.feature('os').homedir)
+	const cwd = String(container.cwd)
+	const open = openClashes(plan, overwrite)
+	if (open.length) return { ok: false, op: plan.op, question: questionFor(open, container.paths.basename(cwd), (p) => (p.startsWith(`${cwd}/`) ? p.slice(cwd.length + 1) : p)) }
+	if (!plan.writes.length) throw new Error('Nothing to write: it is there already')
+	const written = await applyPlan(container, plan)
+	return {
+		ok: true,
+		op: plan.op,
+		written: written.map((p) => (p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p)),
+		restart: true,
+		text: [plan.done, ...plan.notes].join('. '),
 	}
-	const all: DiffLine[] = []
-	let i = 0, j = 0
-	while (i < n && j < m) {
-		if (a[i] === b[j]) { all.push({ kind: 'same', text: a[i]! }); i++; j++ }
-		else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) { all.push({ kind: 'del', text: a[i]! }); i++ }
-		else { all.push({ kind: 'add', text: b[j]! }); j++ }
-	}
-	while (i < n) all.push({ kind: 'del', text: a[i++]! })
-	while (j < m) all.push({ kind: 'add', text: b[j++]! })
-	const added = all.filter((l) => l.kind === 'add').length
-	const removed = all.filter((l) => l.kind === 'del').length
-
-	// Keep changed lines and CONTEXT lines around them; a run of kept-out lines becomes one gap.
-	const keep = all.map((l) => l.kind !== 'same')
-	const near = keep.map((_, k) => {
-		for (let d = -CONTEXT; d <= CONTEXT; d++) if (keep[k + d]) return true
-		return false
-	})
-	const lines: DiffLine[] = []
-	let skipped = 0
-	all.forEach((l, k) => {
-		if (near[k]) {
-			if (skipped) { lines.push({ kind: 'gap', text: `${skipped} unchanged line${skipped === 1 ? '' : 's'}` }); skipped = 0 }
-			lines.push(l)
-		} else skipped++
-	})
-	if (skipped) lines.push({ kind: 'gap', text: `${skipped} unchanged line${skipped === 1 ? '' : 's'}` })
-	if (lines.length > MAX_DIFF_LINES) {
-		const more = lines.length - MAX_DIFF_LINES
-		lines.length = MAX_DIFF_LINES
-		lines.push({ kind: 'gap', text: `${more} more lines` })
-	}
-	return { lines, added, removed }
-}
-
-function splitLines(text: string): string[] {
-	if (text === '') return []
-	const lines = text.split('\n')
-	if (lines[lines.length - 1] === '') lines.pop()
-	return lines
-}
-
-export function plannedFile(path: string, home: string, before: string | null, after: string | null, note?: string, root?: string): PlannedFile {
-	const { lines, added, removed } = diffLines(before, after)
-	const action: PlannedFile['action'] = after === null ? 'delete' : before === null ? 'create' : before === after ? 'same' : 'edit'
-	return { path, display: displayPath(path, home, root), action, lines, added, removed, ...(note ? { note } : {}) }
-}
-
-export function digestOf(writes: Write[], extra: unknown = null): string {
-	const h = createHash('sha256')
-	for (const w of writes) h.update(JSON.stringify(w)).update('\0')
-	h.update(JSON.stringify(extra))
-	return h.digest('hex').slice(0, 16)
-}
-
-export function emptyView(op: string, title: string): ChangeView {
-	return { op, title, summary: '', ok: false, blocked: null, clashes: [], needsOverwrite: false, notes: [], files: [], imports: [], helpers: [], digest: '' }
-}
-
-/** Fill `ok`, `needsOverwrite` and `digest` once a plan's parts are known. */
-export function finish(view: ChangeView, writes: Write[], overwrite: boolean): ChangeView {
-	view.needsOverwrite = view.clashes.length > 0 && !overwrite
-	view.ok = !view.blocked && !view.needsOverwrite && writes.length > 0
-	if (!view.blocked && writes.length === 0 && view.clashes.length === 0) view.blocked = 'Nothing to write: it is there already'
-	view.digest = digestOf(writes, { overwrite })
-	return view
 }
 
 /**
@@ -147,7 +89,7 @@ export function finish(view: ChangeView, writes: Write[], overwrite: boolean): C
  * (the receiving project, or the plugins folder for a link), so nothing
  * else on disk, and never the source project, can change.
  */
-export function applyPlan(container: any, plan: Plan): string[] {
+export async function applyPlan(container: any, plan: Plan): Promise<string[]> {
 	const fs = container.feature('fs')
 	const inside = (path: string) => plan.allowedRoots.some((root) => path === root || path.startsWith(root.replace(/\/+$/, '') + '/'))
 	for (const w of plan.writes) {
@@ -158,7 +100,7 @@ export function applyPlan(container: any, plan: Plan): string[] {
 		if ('link' in w) {
 			fs.symlink(w.link, w.path)
 		} else if (w.content === null) {
-			if (fs.exists(w.path)) fs.rmSync(w.path)
+			if (fs.exists(w.path)) await moveToTrash(container, w.path)
 		} else {
 			fs.ensureFolder(container.paths.dirname(w.path))
 			fs.writeFile(w.path, w.content)
@@ -166,6 +108,39 @@ export function applyPlan(container: any, plan: Plan): string[] {
 		done.push(w.path)
 	}
 	return done
+}
+
+/**
+ * Put a file in the Trash of the machine this host runs on. Throws, and
+ * leaves the file where it is, when that does not work: it never deletes.
+ * `LUCA_WORKBENCH_TRASH_DIR` moves the Trash for tests and check runs.
+ */
+export async function moveToTrash(container: any, path: string): Promise<void> {
+	const fs = container.feature('fs')
+	const os = container.feature('os')
+	const paths = container.paths
+	const override = String(process.env.LUCA_WORKBENCH_TRASH_DIR || '').trim()
+	// macOS's own command gives the file "Put Back" and a free name.
+	if (!override && os.platform === 'darwin' && fs.exists('/usr/bin/trash')) {
+		const { exitCode, stderr } = await container.feature('proc').spawnAndCapture('/usr/bin/trash', [path])
+		if (exitCode !== 0 || fs.exists(path)) throw new Error(`Could not move ${path} to the Trash: ${String(stderr || '').trim() || `exit ${exitCode}`}`)
+		return
+	}
+	const home = String(os.homedir)
+	const linux = !override && os.platform !== 'darwin'
+	const root = override || (linux ? paths.resolve(home, '.local/share/Trash') : paths.resolve(home, '.Trash'))
+	const dir = linux ? paths.resolve(root, 'files') : root
+	// Always a name of its own: the Trash may not be readable, so a check for a free one can lie.
+	const { name, ext } = paths.parse(path)
+	const trashed = `${name} ${new Date().toISOString().replace(/[:.]/g, '-')}${ext}`
+	fs.ensureFolder(dir)
+	if (linux) {
+		// What a Linux file manager needs to restore it.
+		const deleted = new Date().toISOString().slice(0, 19)
+		fs.ensureFolder(paths.resolve(root, 'info'))
+		fs.writeFile(paths.resolve(root, 'info', `${trashed}.trashinfo`), `[Trash Info]\nPath=${encodeURI(path)}\nDeletionDate=${deleted}\n`)
+	}
+	fs.move(path, paths.resolve(dir, trashed))
 }
 
 // --- .env ---

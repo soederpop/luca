@@ -120,7 +120,7 @@ enum CommandCatalog {
             CommandVerb(name: "filter", args: "[text]", summary: "show only calls with this text"),
             CommandVerb(name: "name", args: "<name>", summary: "name the client"),
             CommandVerb(name: "base", args: "<url>", summary: "the API's base URL"),
-            CommandVerb(name: "write", summary: "write the client to the project (asks first)"),
+            CommandVerb(name: "write", summary: "write the client to the project"),
         ],
         "luca-client": [
             CommandVerb(name: "send", args: "[METHOD] <path> [json]", summary: "send a request through this client; with nothing the palette asks"),

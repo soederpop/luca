@@ -17,7 +17,7 @@ import { methodsOf, parseArgs, displayText, type WorkbenchMethod } from './views
 import { parseServerOptions } from './servers.js'
 import type { Origins } from './views.js'
 import { refreshHelperDocs } from './helper-docs.js'
-import { applyPlan } from './changes.js'
+import { makeChange } from './changes.js'
 import { planNewClient, specView, type NewClientRequest } from './openapi-clients.js'
 
 export type ClientOption = { name: string; type: string; description: string }
@@ -300,28 +300,29 @@ export class ClientWorkbench extends Feature<ClientWorkbenchState, ClientWorkben
 		try { return { status: 200, body: await specView(this.container, url, again) } } catch (err: any) { return { status: 400, body: { error: String(err?.message ?? err) } } }
 	}
 
-	/** The file a new client would be, and its plan. Writes nothing. */
+	/** The code a new client would be, for the code view. Writes nothing. */
 	async previewNew(req: NewClientRequest): Promise<{ status: number; body: any }> {
 		try { return { status: 200, body: (await planNewClient(this.container, this.origins!(), req)).view } } catch (err: any) { return { status: 400, body: { error: String(err?.message ?? err) } } }
 	}
 
 	/**
-	 * Write a new client's file, load it, and list an instance of it. Takes
-	 * the preview's digest. One written over another needs a host restart:
-	 * a class that is registered stays until then.
+	 * Write a new client's file, load it, and list an instance of it. A
+	 * different file of that name comes back as a question first. One written
+	 * over another needs a host restart: a class that is registered stays
+	 * until then.
 	 */
 	async applyNew(req: NewClientRequest): Promise<{ status: number; body: any }> {
 		let planned
 		try { planned = await planNewClient(this.container, this.origins!(), req) } catch (err: any) { return { status: 400, body: { error: String(err?.message ?? err) } } }
 		const { plan, view, file } = planned
-		if (req.digest !== view.change.digest) return { status: 409, body: { error: 'The file changed since the preview. Look at it again.', view } }
-		if (!view.change.ok) return { status: 409, body: { error: view.change.blocked || 'The file exists. Confirm to write over it', view } }
 		const replaces = (this.container as any).clients.has(view.id)
 		const fs = this.container.feature('fs')
 		const fresh = !fs.exists(file)
-		applyPlan(this.container, plan)
-		const written = view.change.files.map((f) => f.display)
-		if (replaces) return { status: 200, body: { ok: true, id: view.id, key: null, written, restart: true, text: `Wrote ${written[0]}. The host restarts to load it.` } }
+		let change
+		try { change = await makeChange(this.container, plan, req.overwrite === true) } catch (err: any) { return { status: 409, body: { error: String(err?.message ?? err) } } }
+		if (!change.ok) return { status: 200, body: change }
+		const written = change.written
+		if (replaces) return { status: 200, body: { ok: true, id: view.id, key: null, written, restart: true, text: change.text } }
 		try {
 			await this.container.feature('helpers').loadFile('clients', file)
 		} catch (err: any) {
@@ -331,7 +332,7 @@ export class ClientWorkbench extends Feature<ClientWorkbenchState, ClientWorkben
 		}
 		this.originsChanged?.()
 		const made = this.create(view.id, '')
-		return { status: 200, body: { ok: true, id: view.id, key: made.body.instance?.key ?? null, written, restart: false, text: `Wrote ${written[0]}` } }
+		return { status: 200, body: { ok: true, id: view.id, key: made.body.instance?.key ?? null, written, restart: false, text: change.text } }
 	}
 
 	private introspection(id: string): any {

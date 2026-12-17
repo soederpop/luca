@@ -464,19 +464,32 @@ final class PaletteController {
     /// Set by an item that keeps the palette open instead of closing it.
     var keepOpen = false
 
+    /// Runs once when the list on screen goes away, after a picked row ran.
+    private var onClose: (() -> Void)?
+
+    private func closed() {
+        guard let run = onClose else { return }
+        onClose = nil
+        // `accept` hides the palette before it runs the row.
+        Task { @MainActor in run() }
+    }
+
     func show(_ mode: PaletteModel.Mode) {
+        closed()
         Shell.shared.palette.begin(mode)
         present()
     }
 
     /// A tile's own list: moves, a confirm. Enter runs the row; Esc does nothing.
     func choose(_ title: String, _ items: [PaletteChoice]) {
+        closed()
         Shell.shared.palette.beginChoose(title, items)
         present()
     }
 
     /// One line of text: a path, a method's arguments. Empty or Esc does nothing.
     func ask(_ title: String, initial: String = "", secret: Bool = false, onAnswer: @escaping (String) -> Void) {
+        closed()
         Shell.shared.palette.beginAsk(title, initial: initial, secret: secret, onAnswer: onAnswer)
         present()
     }
@@ -484,6 +497,15 @@ final class PaletteController {
     /// Yes or no. The safe answer is first, so a stray Enter does nothing.
     func confirm(_ question: String, yes: String, run: @escaping @MainActor () -> Void) {
         choose(question, [PaletteChoice(title: "Cancel", detail: "do nothing") {}, PaletteChoice(title: yes, detail: "") { run() }])
+    }
+
+    /// Yes or no, awaited. Esc, or another palette over this one, is a no.
+    func answer(_ question: String, yes: String) async -> Bool {
+        await withCheckedContinuation { continuation in
+            var said = false
+            confirm(question, yes: yes) { said = true }
+            onClose = { continuation.resume(returning: said) }
+        }
     }
 
     private func present() {
@@ -503,6 +525,7 @@ final class PaletteController {
     func hide() {
         guard isActive else { return }
         isActive = false
+        closed()
         Shell.shared.palette.end()
         panel.orderOut(nil)
         Shell.shared.setMode(.normal)

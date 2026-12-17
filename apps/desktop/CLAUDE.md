@@ -52,8 +52,8 @@ never replaces the app's copy.
 ## The portfolio project
 
 `portfolio/` here is a small Luca project: `lucaPortfolio` (the projects
-tile's assistant), the `portfolio` feature it uses (scan and search every Luca project on the Mac, and send helpers
-between them for review), and `portfolio.yml` (which folders
+tile's assistant), the `portfolio` feature it uses (scan and search every Luca project on the Mac, and copy helpers
+between them), and `portfolio.yml` (which folders
 are scanned). `build-app.sh` copies it to `Contents/Resources/portfolio`;
 on launch `BundledPortfolio` installs it **file by file** at
 `~/.luca/portfolio`. Its manifest (`.luca-desktop-build.json`) holds each
@@ -69,18 +69,21 @@ bundle: copy `portfolio/` there by hand).
 - `c` in the projects tile (`appProjects.ask`), the card's Chat button, or
   `:portfolio` opens `luca://luca-portfolio/chat/new?assistant=lucaPortfolio`
   beside the tile in focus.
-- **Copies go through change tiles.** lucaPortfolio never writes a copy.
-  Its `reviewCopy` tool calls the feature's `reviewCopy`, which emits
-  `review` (`{ target, changes: [{registry, id, file, root}] }`). The host
-  forwards it as an `event` frame; `ProjectHub` reads it only from the
-  portfolio host (`PortfolioReview`), and `Shell.showReview` remembers the
-  receiving project (matched by real path, else added to `projects.json`)
-  and opens one `luca-change` tile per helper (`route=borrow&op=copy`)
-  beside the lucaPortfolio chat (`Shell.openBeside`: one column right or
-  left of it, or the chat's right half when the screen has no room). The human writes each there with `a`. The tool's result
-  names what the tiles cannot see: helpers the code needs that the target
-  lacks, env vars, files that are not helpers. `checkCopy` runs
-  `luca describe` in the target afterwards.
+- **Copies need one yes in the chat.** The `copyHelpers` tool works out the
+  copy (`portfolio.planCopy`, writes nothing), then asks in a `chatCards`
+  card on its own tool call that names every file and the ones it replaces.
+  Only a yes calls `portfolio.copy`, which emits `copy` (`{ target, changes:
+  [{registry, id, file, root}], replaces: [paths] }`). The host forwards it
+  as an `event` frame; `ProjectHub` reads it only from the portfolio host
+  (`PortfolioCopy`), and `Shell.makePortfolioCopy` remembers the receiving
+  project (matched by real path, else added to `projects.json`) and has its
+  host make the copies. `replaces` goes along as `overwrite`, so the yes
+  covers those files only: the app asks about any other. The tool waits up
+  to a minute for the files, then says which are there. With no card feature
+  (a plain CLI chat) it refuses. Test: `test/workbench-portfolio-copy.test.ts`.
+- A tool of any assistant can ask in its own chat the same way:
+  `container.feature('chatCards', { chat: assistant.state.get('chatId') })`,
+  then `ask(spec, { inline: true })`.
 - Test the feature with `luca eval` in `portfolio/`; pass
   `{configFile}` to scan scratch roots. Swift: `BundledPortfolioTests`.
 
@@ -335,7 +338,7 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `POST /clients/<key>/send` | `{line, confirmed?}` (`POST /bikes {"color":"red"}`, `/bikes` is a GET; `parseRequestLine`: the JSON is the query for GET/HEAD/DELETE/OPTIONS, else the body) or `{method, url, params?, body?, headers?, confirmed?}`. Goes through `instance.request()`, so `beforeRequest()` and the cache apply. A method other than GET/HEAD/OPTIONS to a host off this Mac answers 409 `{needsConfirm}` until `confirmed: true` (`needsConfirm`). Answers `{ok, line, entry}`; the entry also comes as a frame |
 | `POST /clients/<key>/call` | `{method, args}` with the inspector's argument rules; `{ok, call, result (a payload), ms}` or `{ok: false, error}`. 30 s timeout |
 | `POST /clients/openapi/inspect` | `{url, again?}`: what an OpenAPI 3 or Swagger 2 spec offers (`src/workbench/openapi-clients.ts`). `url` is a URL, a host with no scheme, or a file of the project (`specAddress`). `{url, title, version, description, baseURL, suggestedName, count, calls, text}`; a call is `{id: "GET /pets/{petId}", method, path, name, summary, group, deprecated}`, in group order, `name` the method it becomes. The spec stays in its `openapi` feature instance; `again` fetches it anew. 400 with one line |
-| `POST /clients/openapi/preview`, `/apply` | `{url, name, baseURL?, calls, names?, overwrite?}` (`names` = method names by call id). Preview writes nothing: `{change, id, code, methods, env}`, `change` a `ChangeView` for `clients/<kebab name>.ts`, `code` cut at 800 lines. Apply takes the preview's `digest` (409 when the file changed, is blocked, or exists without `overwrite`), writes the file, loads it with `helpers.loadFile` and lists an instance: `{id, key, written, restart, text}`. A new file that does not load is removed (422). `restart: true` with no `key` when the client was loaded before: a registered class stays until the host restarts |
+| `POST /clients/openapi/preview`, `/apply` | `{url, name, baseURL?, calls, names?, overwrite?}` (`names` = method names by call id). Preview is only for the code view and writes nothing: `{file, blocked, notes, id, code, methods, env}`, `code` cut at 800 lines. Apply writes `clients/<kebab name>.ts`, loads it with `helpers.loadFile` and lists an instance: `{ok, id, key, written, restart, text}`. When the file exists and differs it writes nothing and answers `{ok: false, question}`; send it again with `overwrite: true` after a yes. 409 when blocked. A new file that does not load is removed (422). `restart: true` with no `key` when the client was loaded before: a registered class stays until the host restarts |
 | `POST /clients/<key>/clear`, `/remove` | Empty the log; take the instance off the list (one made here is also disconnected; a removed project instance stays off) |
 | `GET /chat-services` | `{instances, isolations, defaultIsolation, notice, text}` (`src/workbench/chat-services.ts`): the chat servers (`container.server('chatService')`) the workbench started. An instance: `{key, title, status, port, host, url, wsUrl, healthUrl, assistants, defaultAssistant, isolation, hasToken, sessions, connections, runningTurns, error, startedAt}`; `url` is `http://127.0.0.1:<port>` (a chatServiceClient's `baseURL`), `wsUrl` `ws://127.0.0.1:<port>/api/chat/ws`, `exampleUrl` `http://127.0.0.1:<port>/` (the example chat page, see The chat example page); `status` as for servers. A token's value is never in an answer. `notice` is one line when this luca's chat server lacks the `assistants` or `isolation` option |
 | `POST /chat-services/start` | `{assistants, defaultAssistant?, port?, token?, isolation?}` (`readChatServiceStart`). `assistants` are names the project has (an array, or text split by commas or spaces), at least one; the default is one of them (the first); `isolation` is `process` (default) or `inline`. Makes a fresh instance on `127.0.0.1` with an express server of its own (the chat server's own one is cached by port, so a second instance on a port would get the first one's routes and token check) and passes `assistants` and `isolation` to it. Answers `{instance}` while it starts; a `chat-services` frame follows each change. With no port it takes the first free one from 4410 (`networking.findOpenPort`, which sees a listener on any address, 127.0.0.1 only included); starts run one after another. 400 for a bad body, 409 for a port another instance has; a port something else holds is a `failed` row |
@@ -346,9 +349,9 @@ sent: the host does the display work (signatures, pretty JSON, notes).
 | `GET /runs` | `{runs}`: every run kept, newest first, without `chunks` |
 | `GET /runs/<runId>` | `{runId, command, display, status, code, signal, stopped, statusText, ms, chunks [{seq, stream, text}], dropped, meta?}`. 1 MB of text per run, oldest chunks dropped; the last 20 finished runs are kept. A shell run a chat started has `meta` `{conversationId, show, longRunning}` and `display` = its command line |
 | `POST /runs/<runId>/stop` | SIGTERM to the child's process group, SIGKILL 3 s later |
-| `GET /plugins` | `envFile`, `line` (the `LUCA_PLUGINS` line), `pluginsDir`, `loaded` (what this host loaded), `plugins` (`name`, `link`, `target`, `entry`, `on`, `loaded`, `adds`, `addsText`), `missing` (entries that resolve to no installed plugin), `borrowed` (the app's block in `luca.cli.ts`: `id`, `type`, `directory`, `helpers`) |
-| `POST /borrow/preview`, `/borrow/apply` | `{op: copy, registry, id, file, root, withImports?, overwrite?}`, `{op: borrow, registry, dir, overwrite?}`, `{op: unborrow, id}`, `{op: remove, registry, id}` (delete one of the project's own helper files; the host finds the file from its origin index, never from the request). Preview answers a `ChangeView`: `title`, `summary`, `ok`, `blocked`, `clashes`, `needsOverwrite`, `notes`, `files` (`display`, `action` create/overwrite/edit/delete/link/same, `lines` add/del/same/gap, `added`, `removed`), `imports`, `helpers`, `digest`. Apply takes the same body plus the preview's `digest`: 409 when the files changed since, or the plan is blocked or has clashes without `overwrite`. Answers `{ok, op, written, restart, text}` |
-| `POST /plugins/preview`, `/plugins/apply` | `{op: on\|off, name, entry?}` edits only the `LUCA_PLUGINS` line of `.env`; `{op: link, folder, name?}` makes one link in the plugins folder (the folder needs `luca.plugin.ts`). Same plan, digest and 409 rules |
+| `GET /plugins` | `listed` (`entry`, `source` `luca.yml` or `.env`, in load order), `problem` (`luca.yml` does not parse), `pluginsDir`, `loaded` (what this host loaded), `plugins` (`name`, `link`, `target`, `entry`, `on`, `source`, `loaded`, `adds`, `addsText`), `missing` (entries that resolve to no installed plugin), `borrowed` (the app's block in `luca.cli.ts`: `id`, `type`, `directory`, `helpers`) |
+| `POST /borrow` | Makes the edit at once. `{op: copy, registry, id, file, root, overwrite?}`, `{op: borrow, registry, dir, overwrite?}`, `{op: unborrow, id}`, `{op: remove, registry, id}` (the helper's file goes to the Trash; the host finds it from its origin index, never from the request). Answers `{ok: true, op, written, restart, text}`, `text` one line that says what was done and what still needs a person. When it would lose something it writes nothing and answers `{ok: false, op, question}`: ask, then send it again with `overwrite: true`, or a list of the paths agreed to. 409 with `error` when it cannot be made |
+| `POST /plugins` | Same answers. `{op: on\|off\|private\|shared, name, entry?}`: `on` lists it in `luca.yml` (made when missing), `off` takes it out of every file that lists it, `private` moves it to the `LUCA_PLUGINS` line of `.env`, `shared` back to `luca.yml`. `{op: link, folder, name?}` makes one link in the plugins folder (the folder needs `luca.plugin.ts`) |
 | `GET /endpoints` | `dir`, `dirDisplay`, `notice` (one line when there is no `endpoints/` or no route), `count`, `groups` (`tag`, `routes`), `errors` (`file`, `error`: files that did not load), `server` (below). A route: `id` (`GET /users/:id`), `method`, `path`, `openapiPath`, `summary`, `tags`, `file`, `address` (`request/GET/users/:id`), `fields` (`name`, `in` path/query/body, `type` string/number/integer/boolean/enum/array/object, `required`, `description`, `default` as text, `options`), `body`, `upload`, `rateLimit`. Read in-process, no server needed |
 | `GET /endpoints/route?method=&path=` | `{route, server}` for one route; 404 if none |
 | `POST /endpoints/request` | `{method, path, values: {name: text}, body?}`. The host builds the URL and JSON body from the route's fields (`buildRequest`, text coerced by type; a non-empty `body` is sent as is) and sends it to its serve child. Answers `{ok, method, url, status, statusText, statusClass, ms, headers [{name, value}], contentType, bodyKind json/text/empty, text, tree, size, sizeText, sent}`, or `{ok: false, error, notRunning?, missing?}` (200, so the app can offer to start) |
@@ -420,34 +423,36 @@ running (nothing can catch that).
 
 Seeing a helper in one project and getting it into another. The host of
 the **receiving** project does all file work (`src/workbench/borrow.ts`,
-`plugins.ts`, `cli-file.ts`, `changes.ts`); Swift only draws plans and
-sends confirms. The source project is only read. `applyPlan` refuses any
-path outside the receiving project (or the plugins folder, for a link).
+`plugins.ts`, `cli-file.ts`, `changes.ts`). The source project is only read.
+
+**There is no diff to review.** A click or key makes the edit, and the
+status line says what was done; git is where a person looks at a diff. The
+host still works the whole edit out before the first write (`Plan`), and
+`applyPlan` refuses any path outside the receiving project (or the plugins
+folder, for a link). It asks one plain question only when the edit would
+lose something: a different file of the same name, or a name that already
+loads from elsewhere. `Shell.makeChanges` sends the requests, asks in the
+palette (Esc is a no), and restarts the host once at the end.
 
 - **take into…**: `t` on a registry card (`lucaRegistry.take`) or in the
   helper tile (`lucaHelper.take`), or `:take <project> [copy|borrow]`. The
   palette asks for the project (known ones, or `another folder…`), then the
-  way. A built-in helper cannot be taken. It opens a `luca-change` tile in
-  the receiving project, `luca://<target>/change?route=borrow&op=…`; the
-  address holds the whole `ChangeRequest`. Keys there: `a` write (palette
-  confirm), `i` include the relative imports (copy), `o` write over clashes
-  (confirm, then a new preview), `r` plan again, `u` its registry. After a
-  write the tile restarts the host and focuses the registry.
-- **remove**: `x` on a registry card (`lucaRegistry.remove`, `:remove`)
-  opens a change tile in the same project, `…/change?route=borrow&op=remove`.
+  way. A built-in helper cannot be taken.
+- **remove**: `x` on a registry card (`lucaRegistry.remove`, `:remove`).
   Only a helper whose origin is `own` with a file can go
   (`TakeSource.removeRefusal`, pure; the host's `planRemove` checks again
   and says where a borrowed, plugin, `~/.luca` or built-in one is changed).
-  The plan is one `delete` file with its whole text as removed lines, plus
-  a note for each project file that imports it. `a` asks, then the host
-  deletes the file (not to the Trash) and restarts. The digest covers the
-  file's text, so an edit since the preview is a 409.
+  The file goes to the Trash (`moveToTrash`: `/usr/bin/trash` on macOS, the
+  freedesktop Trash on Linux), since git cannot bring back one that was
+  never committed. When that fails the file stays. The line after it names
+  each project file that still imports it. `LUCA_WORKBENCH_TRASH_DIR` moves
+  the Trash for tests and check runs.
 - **Hard copy**: the file goes to the same place under the receiving
   project's `<registry>/` (an assistant folder is copied whole). A file
   that exists and differs, or a name another origin already loads, is a
   clash; a built-in name is blocked (a project helper of that name never
-  loads). Relative imports are followed and listed, copied only with `i`.
-  Packages the target lacks are named in a note.
+  loads). Relative imports come along, since it would not load without them.
+  Packages the target lacks are named in the line after it.
 - **Borrow**: `luca.cli.ts` gets one marked block
   (`// luca-desktop:borrowed:begin` … `:end`) with
   `async function lucaDesktopBorrowed(container)` holding one
@@ -460,15 +465,16 @@ path outside the receiving project (or the plugins folder, for a link).
   first statement of it. Removing the last borrow takes out the block and
   that line and gives back the user's file byte for byte (a file only the
   app made is deleted). discover takes a folder, so a borrow brings every
-  helper of that type in it; the preview lists them. Luca cannot discover
+  helper of that type in it; the line after it names them. Luca cannot discover
   one file. Endpoints and assistants cannot be borrowed (discover does not
   register them): hard copy them.
 - **Plugins tile** `luca://<project>/plugins` (`Space b`, `b` in the
-  registry, the palette's `<project> plugins`): the `LUCA_PLUGINS` line,
-  installed plugins with on/off and what they add, entries that resolve to
-  nothing, and the borrowed folders. `j`/`k` move, `t` plans on/off (or stop
-  a borrow), `l` links a known project folder (`:link-plugin <path> [name]`),
-  `:plugin on|off <name>`. The plan shows at the top; `a` writes, `c` drops.
+  registry, the palette's `<project> plugins`): the plugins listed in
+  `luca.yml` (committed) and in `.env` (private), installed plugins with on/off and what they add, entries that resolve to
+  nothing, and the borrowed folders. `j`/`k` move, `t` turns on/off (or stops
+  a borrow), `p` or the pill on a row keeps a plugin private or shares it
+  (`PluginsContent.privacy`), `l` links a known project folder (`:link-plugin <path> [name]`),
+  `:plugin on|off <name>`. The result shows at the top.
   What a plugin adds is one count pill per helper type (in the type's
   color); `o` (or a pill) opens the names, one block per type, 40 at a time
   with "more", each a link to its tile when the plugin is loaded
@@ -477,7 +483,7 @@ path outside the receiving project (or the plugins folder, for a link).
   none). `/` asks for a filter (`:filter <text>`): only names with that
   text show, in every plugin (`PluginsContent.adds(_:matching:)`).
 - **Plugins folder**: `~/.luca/plugins`. `LUCA_WORKBENCH_PLUGINS_DIR` moves
-  it (tests, check runs); then `.env` names a plugin by its full path,
+  it (tests, check runs); then a project names a plugin by its full path,
   which the CLI also reads. Bun reads `.env` only for variables not already
   set, so a host started with `LUCA_PLUGINS` in its environment ignores the
   project's line: check runs must `unset LUCA_PLUGINS`.
@@ -997,13 +1003,12 @@ Registered in `TileKinds.registerBuiltIns()`. `*` marks a card-stack index
 | `luca-voice` | `luca://<project>/voice` (`Space v`) | `Tiles/Workbench/Voice/VoiceSetupContent.swift`, shapes in `Projects/WorkbenchVoiceSetup.swift`: see Voice |
 | `luca-servers` | `luca://<project>/servers` (`Space s`, `s` in the registry) | `Tiles/Workbench/ServersContent.swift`: running instances, then the registry's servers. `s` starts with defaults or stops, `S` asks for options, `Enter` opens an HTTP server as a page tile, `l` opens the child's output as a run tile. `:start <id> [options]`, `:stop`, `:stop all` |
 | `luca-clients` | `luca://<project>/clients` (`Space u`) | `Tiles/Workbench/ClientsContent.swift`, shapes in `Projects/WorkbenchClients.swift`: clients in use, then the registry's. `n` uses one (makes an instance: the palette asks the options; a URL is enough for a rest client) and opens it, `N` creates a new class (from an OpenAPI spec, or blank through scaffold), `Enter` opens an instance (or makes one of a registry row), `o` the inspector, `x` takes one off the list. `:new <client> [options]`, `:remove`. Tests: `test/workbench-clients.test.ts`, `ClientsTests.swift` |
-| `luca-new-client` | `luca://<project>/new-client?url=<spec>` (`N` in the clients tile, `:new-client [url]`) | `Tiles/Workbench/NewClientContent.swift`: a new client class from an OpenAPI spec. `Enter` picks a call, `a` all that show, `A` the group, `/` filters, `f` only the picked, `e` renames a method, `n` the client's name, `b` its base URL, `l` another spec, `v` the code, `w` writes (asks; a file that exists asks to write over it). Then the new client's `luca-client` tile takes its place. `:spec`, `:pick <text>`, `:filter`, `:name`, `:base`, `:write`. The picks live in the tile, not in its address. The code comes from `openapi.toClient()` (`src/agi/features/openapi-client.ts`): the spec is untrusted text that becomes code, so every string from it goes through that file's `comment` / `JSON.stringify` / `templateText` / `identifier`. Tests: `test/openapi-client.test.ts`, `test/workbench-clients.test.ts`, `NewClientTests.swift` |
+| `luca-new-client` | `luca://<project>/new-client?url=<spec>` (`N` in the clients tile, `:new-client [url]`) | `Tiles/Workbench/NewClientContent.swift`: a new client class from an OpenAPI spec. `Enter` picks a call, `a` all that show, `A` the group, `/` filters, `f` only the picked, `e` renames a method, `n` the client's name, `b` its base URL, `l` another spec, `v` the code, `w` writes (asks only when a different file exists asks to write over it). Then the new client's `luca-client` tile takes its place. `:spec`, `:pick <text>`, `:filter`, `:name`, `:base`, `:write`. The picks live in the tile, not in its address. The code comes from `openapi.toClient()` (`src/agi/features/openapi-client.ts`): the spec is untrusted text that becomes code, so every string from it goes through that file's `comment` / `JSON.stringify` / `templateText` / `identifier`. Tests: `test/openapi-client.test.ts`, `test/workbench-clients.test.ts`, `NewClientTests.swift` |
 | `luca-client` | `luca://<project>/client/<key>` | `Tiles/Workbench/ClientContent.swift`: one instance's workbench. The call log live from `clientLog` frames (`ClientContent.merge`), the last method call, the methods with their docs. `s` sends a typed request (rest clients), `a` puts the call in focus in that prompt to send again (redacted values stay redacted: retype them), `m` calls a method, `e` a console beside it where `api` is the client (`?run=api`), `o` the inspector, `Enter` opens a call (query, body, response as trees; `h` headers, `v` text), `x` clears, `u` the clients tile. A 409 asks in the palette first. `:send <line>`, `:call <method> [args]` |
 | `luca-chat-services` | `luca://<project>/chat-services` (`Space C`) | `Tiles/Workbench/ChatServicesContent.swift`, shapes in `Projects/WorkbenchChatServices.swift`: the chat servers the host runs for the project, each with its URL, WebSocket URL, assistants, isolation, token mark and live counts. `s` starts one (the palette asks the assistants as a pick list that stays up, the default, then a review list where a row changes the port, token or isolation), `x` stops, `c` copies the URL, `w` the WebSocket URL, `e` opens its example chat page as a page tile beside the tile (`:example [port \| key]`), `Enter` shows its sessions (read again on each `chat-services` frame and every 3 s). `:start [assistants…] [default=] [port=] [token=] [isolation=]`, `:stop [port \| key \| all]`, `:copy [ws]`, `:sessions [port \| key]`. Tests: `test/workbench-chat-services.test.ts`, `ChatServicesTests.swift` |
 | `luca-console` | `luca://<project>/console[/<session>]?run=<code>` (`Space e`) | `Tiles/Workbench/ConsoleContent.swift` (model, transcript, docs pane), `ConsoleAssist.swift` (what the list shows, when `Enter` runs; pure), `ConsoleInput.swift` (the `NSTextView` input), `ConsoleDocViews.swift` (`DocCardView`, the list, the signature strip) |
 | `luca-command` | `luca://<project>/command/<id>?<field>=<value>` (`Space x`) | `Tiles/Workbench/CommandContent.swift` |
 | `luca-run` | `luca://<project>/run/<runId>` (a chat's `startRun` with `show` or `longRunning`) | `Tiles/Workbench/RunContent.swift` |
-| `luca-change` | `luca://<project>/change?route=borrow&op=copy\|borrow\|unborrow&…` | `Tiles/Workbench/ChangeContent.swift`, `ChangePreview.swift` |
 | `luca-plugins` | `luca://<project>/plugins` (`Space b`) | `Tiles/Workbench/PluginsContent.swift` |
 | `luca-endpoints` | `luca://<project>/endpoints` (`Space h`) | `Tiles/Workbench/EndpointsContent.swift` |
 | `luca-request` | `luca://<project>/request/<METHOD>/<path>?<field>=<value>` | `Tiles/Workbench/RequestContent.swift`, `ServeAndHTTP.swift` |

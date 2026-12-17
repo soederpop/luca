@@ -293,30 +293,11 @@ final class NewClientContent: WorkbenchContent {
         }
     }
 
-    /// `w`: plan it, ask, write. A file that exists gets its own question.
-    func write() {
-        guard let request = request() else { return }
-        plan(request) { [weak self] plan in
-            guard let self else { return }
-            let file = plan.change.files.first?.display ?? "the file"
-            if let blocked = plan.change.blocked { return Shell.shared.flash(blocked) }
-            if plan.change.needsOverwrite {
-                return PaletteController.shared.confirm(plan.change.clashes.first ?? "\(file) exists", yes: "Write over it") { [weak self] in
-                    guard let self, let request = self.request(overwrite: true) else { return }
-                    self.plan(request) { [weak self] in self?.apply(request, $0) }
-                }
-            }
-            let count = plan.methods.count
-            PaletteController.shared.confirm("Write \(file) with \(count) method\(count == 1 ? "" : "s")?", yes: "Yes, write it") { [weak self] in
-                self?.apply(request, plan)
-            }
-        }
-    }
-
-    private func apply(_ request: WorkbenchNewClientRequest, _ plan: WorkbenchNewClient) {
+    /// `w`: write it. The host asks first only when the file is there and different.
+    func write(overwrite: Bool = false) {
+        guard let request = request(overwrite: overwrite) else { return }
         guard let host else { return Shell.shared.flash("The workbench host is not running") }
-        var request = request
-        request.digest = plan.change.digest
+        guard !working else { return }
         working = true
         stateLabel = "writing"
         Task { [weak self] in
@@ -324,8 +305,12 @@ final class NewClientContent: WorkbenchContent {
                 let done = try await host.writeNewClient(request)
                 guard let self else { return }
                 self.working = false
-                Shell.shared.flash(([done.text] + plan.change.notes.prefix(1)).joined(separator: " · "))
-                if done.restart { self.restartHost() }
+                if let question = done.question, !done.ok {
+                    self.refreshLabel()
+                    return PaletteController.shared.confirm(question, yes: "Yes, replace it") { [weak self] in self?.write(overwrite: true) }
+                }
+                Shell.shared.flash(done.text ?? "Wrote the client")
+                if done.restart == true { self.restartHost() }
                 let next = done.key.map { ClientContent.address(project: self.projectId, key: $0) }
                     ?? TileURI.luca(project: self.projectId, tool: "clients")
                 _ = Shell.shared.replace(self.tileId, with: next)
@@ -508,12 +493,9 @@ struct NewClientView: View {
     private func code(_ preview: WorkbenchNewClient) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: KitTokens.Space.s6) {
-                if let blocked = preview.change.blocked { line(blocked, "nosign", p.bad.color) }
-                ForEach(preview.change.clashes, id: \.self) { line($0, "exclamationmark.triangle.fill", WorkbenchStyle.clashColor) }
-                ForEach(preview.change.notes, id: \.self) { line($0, "info.circle", p.info.color) }
-                if let file = preview.change.files.first {
-                    Text(file.display).font(WorkbenchStyle.code(KitTokens.TypeScale.sm, weight: .semibold)).foregroundStyle(p.text.color).textSelection(.enabled)
-                }
+                if let blocked = preview.blocked { line(blocked, "nosign", p.bad.color) }
+                ForEach(preview.notes, id: \.self) { line($0, "info.circle", p.info.color) }
+                Text(preview.file).font(WorkbenchStyle.code(KitTokens.TypeScale.sm, weight: .semibold)).foregroundStyle(p.text.color).textSelection(.enabled)
                 Markdown("````ts\n\(preview.code)\n````").tilesMarkdown().textSelection(.enabled)
             }
             .padding(.horizontal, WorkbenchStyle.Gap.page)

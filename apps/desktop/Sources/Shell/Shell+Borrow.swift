@@ -24,10 +24,59 @@ struct TakeSource: Equatable {
     }
 }
 
+enum ChangeFailure: LocalizedError {
+    case noHost(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .noHost(let name): "\(name) did not start, so nothing was changed"
+        }
+    }
+}
+
 /// `take into…`: the palette asks for the receiving project, then the way
-/// (hard copy, or borrow through `luca.cli.ts`), and a change tile in the
-/// receiving project shows the plan. Only that project is written.
+/// (hard copy, or borrow through `luca.cli.ts`), and that project's host makes
+/// the edit. Only that project is written.
 extension Shell {
+    /// Make edits in a project, one after the other, on its own host. The host
+    /// asks before it replaces a different file; a no skips that edit. The host
+    /// starts again at the end, since it loads helpers and plugins once.
+    /// `done` always runs: with one line per edit made, nil when the person
+    /// said no to all of them, or the error.
+    func makeChanges(_ requests: [ChangeRequest], in project: String, done: (@MainActor (Result<String?, Error>) -> Void)? = nil) {
+        let finish = done ?? { [weak self] result in
+            switch result {
+            case .success(let text): if let text { self?.flash(text) }
+            case .failure(let error): self?.flash(ErrorText.message(error))
+            }
+        }
+        let hub = ProjectHub.shared
+        // Held until the end: the host must not idle out while a question waits.
+        hub.acquire(project)
+        hub.withClient(project) { client in
+            Task { @MainActor in
+                var lines: [String] = []
+                var failure: Error?
+                do {
+                    guard let client else { throw ChangeFailure.noHost(hub.displayName(project)) }
+                    for var request in requests {
+                        var answer = try await client.make(request)
+                        if !answer.ok, let question = answer.question {
+                            guard await PaletteController.shared.answer(question, yes: "Yes") else { continue }
+                            request.overwrite = .all
+                            answer = try await client.make(request)
+                        }
+                        if let text = answer.text { lines.append(text) }
+                    }
+                } catch { failure = error }
+                hub.release(project)
+                if !lines.isEmpty { hub.restart(project) }
+                let made = lines.isEmpty ? nil : lines.joined(separator: " · ")
+                finish(failure.map { .failure($0) } ?? .success(made))
+            }
+        }
+    }
+
     func takeInto(_ source: TakeSource, target: String? = nil, way: String? = nil) {
         guard let origin = source.origin else { return flash("The host sent no origin for \(source.title). Restart it (R).") }
         guard origin.kind != "builtin" else { return flash("\(source.title) is built into Luca: every project has it") }
@@ -44,7 +93,7 @@ extension Shell {
         guard let way else {
             let name = ProjectHub.shared.displayName(target)
             return PaletteController.shared.choose("\(source.title) into \(name): which way", [
-                PaletteChoice(title: "hard copy", detail: "copy its file into \(name)'s own \(source.registry)/ (a preview first)") { [weak self] in
+                PaletteChoice(title: "hard copy", detail: "copy its file into \(name)'s own \(source.registry)/, with the files it imports") { [weak self] in
                     self?.takeInto(source, target: target, way: "copy")
                 },
                 PaletteChoice(title: "borrow through luca.cli.ts", detail: "read \(origin.dir.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "its folder") live: every \(source.registry) in it") { [weak self] in
@@ -56,16 +105,15 @@ extension Shell {
             ? ChangeRequest.borrow(registry: source.registry, origin: origin)
             : ChangeRequest.copy(registry: source.registry, id: source.id, origin: origin)
         guard let request else { return flash("\(source.title) has no source file to take") }
-        openOrFocus(TileURI.luca(project: target, tool: "change", options: request.options))
+        makeChanges([request], in: target)
     }
 
-    /// Remove one of a project's own helpers: a change tile in that project
-    /// shows the file that goes, and deletes it only on a confirm there.
+    /// Remove one of a project's own helpers: its file goes to the Trash.
     func removeHelper(_ source: TakeSource?) {
         guard let source else { return flash("No helper in focus") }
         if let refusal = source.removeRefusal { return flash(refusal) }
         guard let origin = source.origin, let request = ChangeRequest.remove(registry: source.registry, id: source.id, origin: origin) else { return }
-        openOrFocus(TileURI.luca(project: source.project, tool: "change", options: request.options))
+        makeChanges([request], in: source.project)
     }
 
     /// `:take <project> [copy|borrow]` in a registry or helper tile.
