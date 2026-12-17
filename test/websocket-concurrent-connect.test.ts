@@ -36,7 +36,9 @@ describe('WebSocket client overlapping connect()', () => {
     expect(opened).toBe(1)
 
     await a.disconnect()
-    await new Promise((r) => setTimeout(r, 50))
+    // The server hears the close a moment later, and a busy CI machine needs more than a fixed pause.
+    const deadline = Date.now() + 5000
+    while (closed < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10))
     expect(closed).toBe(1)
   })
 
