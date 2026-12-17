@@ -18,6 +18,7 @@
  * `chat-card` (`card`) and goes with `chat-card-removed` (`cardId`).
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { stripCanvasNote } from './canvas.js'
 import { attachmentContent, readAttachmentInputs, saveAttachments, splitAttachments, type ChatAttachment } from './chat-attachments.js'
 import { ChatExtensions, parseExtensions, summary, PROMPT_KEY, type ChatExtension, type ChatTarget, type ToolBundle } from './extensions.js'
@@ -506,6 +507,27 @@ export class ChatSessions {
 		const path = this.container.paths.resolve(os.cacheDir, `disk-cache-${this.container.utils.hashObject(this.container.cwd)}`)
 		const home = String(os.homedir)
 		return path.startsWith(home + '/') ? '~' + path.slice(home.length) : path
+	}
+
+	/** The chat whose turn the running code belongs to. It follows awaits, so turns that overlap stay apart. */
+	private turnChat = new AsyncLocalStorage<string>()
+
+	/**
+	 * The chat whose turn is calling, for code that was given no chat id: a
+	 * plugin's tool that opens a canvas. Undefined outside a turn.
+	 */
+	get callingChat(): string | undefined {
+		return this.turnChat.getStore()
+	}
+
+	/**
+	 * The one chat with a reply running. Undefined with none or several. A
+	 * call from another process (a coding agent's shell) has no turn to read,
+	 * so this is the best guess for it.
+	 */
+	get onlyBusyChat(): string | undefined {
+		const busy = new Set([...this.sessions.values()].filter((s) => s.turn).map((s) => s.conversationId))
+		return busy.size === 1 ? [...busy][0] : undefined
 	}
 
 	private key(assistant: string, conversationId: string) {
@@ -1020,7 +1042,8 @@ export class ChatSessions {
 		const signature = Object.keys(s.served.schemas).sort().join(',')
 		if (s.mcp?.signature === signature) return s.mcp.handle
 		const handle = (async () => {
-			const mcp = this.container.server('mcp', { serverName: 'luca-chat', serverVersion: lucaVersion })
+			// Not cached: every chat passes the same options, and a shared server would keep only the newest chat's handlers.
+			const mcp = this.container.server('mcp', { serverName: 'luca-chat', serverVersion: lucaVersion, cached: false } as any)
 			for (const [name, schema] of Object.entries(s.served.schemas)) {
 				mcp.tool(name, {
 					description: (schema as any).description || name,
@@ -1028,7 +1051,7 @@ export class ChatSessions {
 					handler: async (args: any) => {
 						s.instance.emit('toolCall', name, args)
 						try {
-							const result = await s.served.handlers[name]!(args)
+							const result = await this.turnChat.run(s.conversationId, () => s.served.handlers[name]!(args))
 							s.instance.emit('toolResult', name, result)
 							return typeof result === 'string' ? result : JSON.stringify(result)
 						} catch (err) {
@@ -1184,7 +1207,7 @@ export class ChatSessions {
 		this.frame(s, 'chat-start', { text: user, ...(attachments.length ? { attachments } : {}) })
 		const turn = s.turn
 		// Settles when the turn ends, however it ends. It never rejects.
-		const done = (async () => {
+		const done = this.turnChat.run(s.conversationId, async () => {
 			try {
 				// The list may have changed on disk since the last turn (another host, a hand edit).
 				await this.mount(s)
@@ -1207,7 +1230,7 @@ export class ChatSessions {
 				s.cards.forgetSettled()
 				if (s.turn === turn) s.turn = null
 			}
-		})()
+		})
 		return { status: 200, body: { ok: true, turnId, conversationId: s.conversationId, assistant: s.assistant }, done }
 	}
 

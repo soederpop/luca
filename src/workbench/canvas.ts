@@ -760,6 +760,8 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 	private broadcast: Broadcast = () => {}
 	private lucaVersion = 'latest'
 	private port: () => number = () => 0
+	private callingChat: () => string | undefined = () => undefined
+	private onlyBusyChat: () => string | undefined = () => undefined
 	private _mcpToken?: string
 	/**
 	 * More host tools the `/mcp/canvas` server gives a coding agent, next to
@@ -767,11 +769,18 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 	 */
 	moreTools?: (chat?: string) => { schemas: Record<string, any>; handlers: Record<string, any> }
 
-	/** Give the host what it can't take as options: the frame broadcaster, the luca version, the bound port. */
-	configure(opts: { broadcast?: Broadcast; lucaVersion?: string; port?: () => number }): this {
+	/**
+	 * Give the host what it can't take as options: the frame broadcaster, the
+	 * luca version, the bound port, and which chat is at work (`callingChat`:
+	 * the chat whose turn runs this code; `onlyBusyChat`: the one chat with a
+	 * reply running, a guess used for placement only).
+	 */
+	configure(opts: { broadcast?: Broadcast; lucaVersion?: string; port?: () => number; callingChat?: () => string | undefined; onlyBusyChat?: () => string | undefined }): this {
 		if (opts.broadcast) this.broadcast = opts.broadcast
 		if (opts.lucaVersion) this.lucaVersion = opts.lucaVersion
 		if (opts.port) this.port = opts.port
+		if (opts.callingChat) this.callingChat = opts.callingChat
+		if (opts.onlyBusyChat) this.onlyBusyChat = opts.onlyBusyChat
 		this._tiles = undefined
 		return this
 	}
@@ -836,7 +845,8 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 		let handle = this.mcpHandles.get(chat)
 		if (handle) return handle
 		handle = (async () => {
-			const mcp = this.container.server('mcp', { serverName: 'luca-canvas', serverVersion: this.lucaVersion })
+			// Not cached: every chat passes the same options, and a shared server would keep only the newest chat's handlers.
+			const mcp = this.container.server('mcp', { serverName: 'luca-canvas', serverVersion: this.lucaVersion, cached: false } as any)
 			const own = this.toTools({ chat: chat || undefined })
 			const more = this.moreTools?.(chat || undefined)
 			const schemas = { ...own.schemas, ...more?.schemas }
@@ -958,10 +968,13 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 	/**
 	 * Make a canvas, or give back the one with that id. `open` asks Luca
 	 * Desktop to show it (a `canvas-open` frame). `chat` is the conversation
-	 * that asked: Desktop groups the canvas with that chat's tile.
+	 * that asked: Desktop groups the canvas with that chat's tile. Without
+	 * it, the chat whose turn is calling is used, so a plugin's tool needs
+	 * no chat id.
 	 */
 	create(input: { id?: string; title?: string; open?: boolean; chat?: string } = {}): { status: number; body: any } {
 		this.load()
+		const chat = input.chat || this.callingChat()
 		const title = String(input.title || '').trim() || 'Canvas'
 		let id = String(input.id || '').trim() || canvasSlug(title) || 'canvas'
 		if (!ID_PATTERN.test(id)) return { status: 400, body: { error: 'a canvas id is lowercase letters, digits and dashes' } }
@@ -974,7 +987,7 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 		let c = this.record(id)
 		const created = !c
 		if (!c) {
-			c = this.fresh(id, title, undefined, undefined, [], input.chat ? { domains: this.chatDomains.get(input.chat), openedBy: input.chat } : {})
+			c = this.fresh(id, title, undefined, undefined, [], chat ? { domains: this.chatDomains.get(chat), openedBy: chat } : {})
 			this.adopt(c)
 			this.save(c)
 		}
@@ -984,11 +997,12 @@ export class CanvasHost extends Feature<CanvasHostState, CanvasHostOptions> {
 			this.save(c)
 			this.touch(c)
 		}
-		if (input.open !== false) this.broadcastOpen(c, input.chat)
+		if (input.open !== false) this.broadcastOpen(c, chat)
 		return { status: 200, body: { ok: true, created, canvas: this.view(c) } }
 	}
 
-	private broadcastOpen(c: { id: string; title: string }, chat?: string) {
+	private broadcastOpen(c: { id: string; title: string }, asked?: string) {
+		const chat = asked || this.callingChat() || this.onlyBusyChat()
 		this.broadcast({ type: 'canvas-open', id: c.id, text: c.title, ...(chat ? { conversationId: chat } : {}), at: Date.now() })
 	}
 

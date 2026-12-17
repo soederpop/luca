@@ -217,7 +217,13 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 	clientTile.on('entry', (key: string, entry: any) => { try { broadcast({ type: 'clientLog', key, entry, at: Date.now() }) } catch {} })
 	const chatServices = new ChatServiceControl(container, (frame) => broadcast(frame))
 	const tools = new ToolIndex(container)
-	const canvases = (container.feature('canvasHost') as CanvasHost).configure({ broadcast: (frame) => broadcast(frame), lucaVersion, port: () => boundPort })
+	const canvases = (container.feature('canvasHost') as CanvasHost).configure({
+		broadcast: (frame) => broadcast(frame),
+		lucaVersion,
+		port: () => boundPort,
+		callingChat: () => chats.callingChat,
+		onlyBusyChat: () => chats.onlyBusyChat,
+	})
 	// The run tools: a chat starts, reads and stops shell commands as host runs.
 	const fsFeature = container.feature('fs')
 	const runToolsFor = (chat?: string) => runTools(runs, (frame) => broadcast(frame), {
