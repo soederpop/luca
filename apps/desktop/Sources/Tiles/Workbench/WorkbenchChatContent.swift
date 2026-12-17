@@ -168,6 +168,7 @@ final class WorkbenchChatContent: WorkbenchContent {
     @Published var showToolHistory = false
     private var frameWatch: AnyCancellable?
     private var openTask: Task<Void, Never>?
+    private var rechecking = false
     /// Set when the chat lives inside another tile (a doc tile's chat tab):
     /// a delete calls it instead of closing the tile, which is not the chat's.
     var onDeleted: (() -> Void)?
@@ -347,6 +348,7 @@ final class WorkbenchChatContent: WorkbenchContent {
         let files = pendingAttachments
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { return }
         if files.isEmpty, magicCommand(text) { draft = ""; return }
+        if opened?.readOnly != nil { return recheck() }
         if transcript.busy, !files.isEmpty {
             Shell.shared.flash("A reply is still coming. The files wait in the box; Ctrl-c stops the reply")
             return
@@ -361,6 +363,26 @@ final class WorkbenchChatContent: WorkbenchContent {
             return
         }
         if send(text) { draft = "" }
+    }
+
+    /// A read-only chat was asked to send. Ask the host again: the other app
+    /// may be done, and may have added messages. The draft stays in the box
+    /// until the chat takes messages, and then goes out.
+    private func recheck() {
+        guard let host, !rechecking else { return }
+        rechecking = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.rechecking = false }
+            do {
+                let view = try await host.openChat(assistant: self.assistant, conversationId: self.conversationId, target: self.target, about: self.about)
+                guard view.ok != false else { return Shell.shared.flash(view.error ?? "Could not open the chat") }
+                self.adopt(view, transcript: true)
+                if let why = view.readOnly { Shell.shared.flash(why) } else { self.submit() }
+            } catch {
+                Shell.shared.flash(ErrorText.message(error))
+            }
+        }
     }
 
     /// Send queued message `index` ahead of the rest. With a reply still
@@ -675,6 +697,11 @@ struct LucaChatView: View {
                         if let error = model.loadError {
                             Text(error).font(WorkbenchStyle.ui(KitTokens.TypeScale.sm)).foregroundStyle(p.bad.color)
                         }
+                        if let why = model.opened?.readOnly {
+                            Label(why, systemImage: "lock.fill")
+                                .font(WorkbenchStyle.ui(KitTokens.TypeScale.sm))
+                                .foregroundStyle(p.warn.color)
+                        }
                         if model.opened != nil, model.transcript.messages.isEmpty, model.transcript.live == nil {
                             Text(simple
                                  ? "Tell \(model.assistant) what you want to make. It builds it in this project and can draw on a canvas beside this chat."
@@ -959,6 +986,7 @@ struct LucaChatView: View {
     private var placeholder: String {
         if simple { return model.transcript.busy ? "A reply is coming. You can type the next message." : "Type a message, then press Enter" }
         if model.transcript.busy { return "a reply is coming; Enter queues the message" }
+        if model.opened?.readOnly != nil { return "read-only for now; Enter checks again, then sends" }
         if !model.pendingAttachments.isEmpty { return "say something about the files, or Enter sends them as they are" }
         return "message \(model.assistant); Enter sends, Shift-Return adds a line, Cmd-V pastes pictures"
     }

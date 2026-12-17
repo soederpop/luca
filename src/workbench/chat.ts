@@ -8,6 +8,11 @@
  * `luca chat` saved (`…:2026-11-25`) open here too. Sessions save after each
  * reply, as `luca chat` does.
  *
+ * A project can name its saved chats its own way (`projectHost`), when it
+ * has a chat app of its own. Those are listed and opened here too, and a new
+ * chat is saved under that name, so both apps show it. A chat the other app
+ * may write to is `readOnly` here: a save writes the whole conversation.
+ *
  * Frames: `chat-start` (`text` = the user's message), `chat-delta` (`text` =
  * the next piece of the reply), `chat-tool` (`tool` = the call as it starts
  * and as it ends), `chat-done` (`text` = the whole reply, `aborted`, `ms`),
@@ -25,6 +30,10 @@ import { ChatExtensions, parseExtensions, summary, PROMPT_KEY, type ChatExtensio
 import { askUserCardFromHistory, ASK_USER_PROMPT, type Card, type ChatCards } from './cards.js'
 import { COMPUTER_PROMPT_KEY, computerUsePrompt, type ComputerUse, type ComputerLink, type ChatComputerUseView } from './computer-use.js'
 
+/** What a conversation id may hold. It is part of URLs and of file names. */
+export const CONVERSATION_ID = /^[\w.~-]+$/
+/** Starts the id of every chat made here. */
+const FRESH_PREFIX = 'desk-'
 const MAX_TOOL_TEXT = 4000
 const MAX_ARGS_TEXT = 2000
 
@@ -97,6 +106,8 @@ export type ConversationView = {
 	messageCount: number
 	updatedAt: string
 	updatedText: string
+	/** Saved under the project's own name (`projectHost`), so the project's chat app has it too. */
+	shared: boolean
 }
 
 type Broadcast = (frame: Record<string, unknown>) => void
@@ -405,6 +416,12 @@ type Session = {
 	assistant: string
 	conversationId: string
 	thread: string
+	/** The thread is named by the project (`projectHost`): another process may write it too. */
+	shared: boolean
+	/** For a shared thread: `updatedAt` of the record this session holds. */
+	savedAt: string | null
+	/** Why this chat takes no message now, as of the last open. */
+	readOnly: string | null
 	instance: any
 	turn: Turn | null
 	starting: Promise<void>
@@ -560,15 +577,69 @@ export class ChatSessions {
 		}
 	}
 
-	async conversations(name: string, limit = 50): Promise<ConversationView[]> {
+	/** How the project names its saved chats, and whether one may be written. */
+	private get projectHost(): any {
+		return this.container.feature('projectHost')
+	}
+
+	/**
+	 * The history thread of a conversation. One saved under this host's own
+	 * name keeps it. Otherwise it is the project's name, when it has one.
+	 * `local` keeps a new chat out of the project's own app: a chat about a
+	 * helper or another chat needs tools that only this host has.
+	 */
+	private async threadFor(name: string, conversationId: string, local = false): Promise<{ thread: string; shared: boolean }> {
+		const own = { thread: (await this.manager()).threadPrefixFor(name) + conversationId, shared: false }
+		const thread: string | null = this.projectHost.threadIdFor({ assistant: name, conversationId })
+		if (!thread || thread === own.thread) return own
+		const saved = new Set((await this.history.list()).map((m: any) => String(m.thread)))
+		if (saved.has(own.thread) || await this.history.diskCache.has(this.storeKey(own.thread))) return own
+		if (local && !saved.has(thread)) return own
+		return { thread, shared: true }
+	}
+
+	/** When a thread was last saved, by any process. Null when it never was. */
+	private async savedAt(thread: string): Promise<string | null> {
+		const [meta] = await this.history.list({ thread })
+		return meta?.updatedAt ?? null
+	}
+
+	/** After this session saved: its copy is the one on disk. */
+	private async markSaved(s: Session) {
+		if (s.shared) s.savedAt = await this.savedAt(s.thread)
+	}
+
+	/**
+	 * A shared chat as it is now: built again when another process saved it
+	 * after this session read it, and asked whether it may be written.
+	 */
+	private async refreshed(s: Session): Promise<Session> {
+		if (!s.shared || s.turn) return s
+		const at = await this.savedAt(s.thread)
+		// Another open may have built it again, or started a reply, during the read.
+		let current = this.sessions.get(this.key(s.assistant, s.conversationId)) ?? s
+		if (current === s && !s.turn && at !== s.savedAt) current = await this.rebuild(s)
+		current.readOnly = await this.projectHost.readOnly({ assistant: s.assistant, conversationId: s.conversationId, startedHere: s.conversationId.startsWith(FRESH_PREFIX) })
+		return current
+	}
+
+	/** `metas`: the whole history, for a caller that lists more than one assistant. */
+	async conversations(name: string, limit = 50, metas?: any[]): Promise<ConversationView[]> {
 		const manager = await this.manager()
 		const prefix: string = manager.threadPrefixFor(name)
-		const metas: any[] = await this.history.findByThreadPrefix(prefix)
-		return metas
-			.map((m) => ({
-				conversationId: String(m.thread).slice(prefix.length),
+		const all: any[] = metas ?? await this.history.list()
+		const own = all.filter((m) => String(m.thread).startsWith(prefix)).map((m) => ({ m, id: String(m.thread).slice(prefix.length), shared: false }))
+		const ownIds = new Set(own.map((c) => c.id))
+		const shared = all.flatMap((m) => {
+			const t = this.projectHost.parseThread(String(m.thread))
+			return t?.assistant === name && !ownIds.has(t.conversationId) && CONVERSATION_ID.test(t.conversationId) ? [{ m, id: t.conversationId, shared: true }] : []
+		})
+		return [...own, ...shared]
+			.map(({ m, id, shared }) => ({
+				conversationId: id,
 				thread: String(m.thread),
 				assistant: name,
+				shared,
 				title: String(m.title || 'Untitled'),
 				messageCount: Number(m.messageCount || 0),
 				updatedAt: String(m.updatedAt || ''),
@@ -584,6 +655,7 @@ export class ChatSessions {
 		const entries: any[] = manager.list()
 		const assistants = []
 		const recent: ConversationView[] = []
+		const metas = await this.history.list().catch(() => [])
 		for (const [slot, entry] of entries.entries()) {
 			let tools: string[] = []
 			let model: string | null = entry.meta?.model ?? null
@@ -600,7 +672,7 @@ export class ChatSessions {
 			} catch (err: any) {
 				error = String(err?.message ?? err)
 			}
-			const conversations = await this.conversations(entry.name, 1000).catch(() => [] as ConversationView[])
+			const conversations = await this.conversations(entry.name, 1000, metas).catch(() => [] as ConversationView[])
 			recent.push(...conversations.slice(0, 10))
 			const about = typeof entry.about === 'string' ? entry.about.replace(/^#.*$/gm, '').trim().split(/\n\s*\n/)[0]?.trim() : ''
 			assistants.push({
@@ -643,10 +715,25 @@ export class ChatSessions {
 	 */
 	private async session(name: string, conversationId: string, target?: ChatTarget | null, about?: ChatAbout | null): Promise<Session> {
 		const key = this.key(name, conversationId)
+		// Two opens that come together share one build: two sessions on one thread would write over each other.
+		let building = this.building.get(key)
+		if (!building) {
+			building = this.build(name, conversationId, target, about).finally(() => { this.building.delete(key) })
+			this.building.set(key, building)
+		}
+		return building
+	}
+
+	private building = new Map<string, Promise<Session>>()
+
+	private async build(name: string, conversationId: string, target?: ChatTarget | null, about?: ChatAbout | null): Promise<Session> {
+		const key = this.key(name, conversationId)
 		let s = this.sessions.get(key)
 		if (!s) {
 			const manager = await this.manager()
-			const thread = manager.threadPrefixFor(name) + conversationId
+			const { thread, shared } = await this.threadFor(name, conversationId, !!target || !!about)
+			// Read before the history loads: a save in between is then seen as news, not missed.
+			const savedAt = shared ? await this.savedAt(thread) : null
 			let store = await this.stored(thread)
 			if (target && (target.assistant !== store.target?.assistant || target.conversationId !== store.target?.conversationId)) {
 				store = { ...store, target }
@@ -704,7 +791,7 @@ export class ChatSessions {
 			}
 			instance.resumeThread(thread)
 			const session: Session = {
-				assistant: name, conversationId, thread, instance, turn: null, starting: Promise.resolve(),
+				assistant: name, conversationId, thread, shared, savedAt, readOnly: null, instance, turn: null, starting: Promise.resolve(),
 				target: linked, about: building || inspecting ? { ...(building ?? {}), ...(inspecting ? { helper: inspecting } : {}) } : null,
 				support, extensions: [], mounted: [], agent, token, served: { schemas: {}, handlers: {} },
 				settings, title: null,
@@ -802,7 +889,8 @@ export class ChatSessions {
 	}
 
 	private async threadOf(target: ChatTarget): Promise<string> {
-		return (await this.manager()).threadPrefixFor(target.assistant) + target.conversationId
+		const open = this.sessions.get(this.key(target.assistant, target.conversationId))
+		return open?.thread ?? (await this.threadFor(target.assistant, target.conversationId)).thread
 	}
 
 	/** A conversation's extensions, open or not. */
@@ -1136,9 +1224,9 @@ export class ChatSessions {
 		if (about?.helper && !this.hasHelper(about.helper.registry, about.helper.id)) return { status: 404, body: { error: `no helper ${about.helper.registry}.${about.helper.id} to talk about` } }
 		// A new chat about a helper takes that helper's one id, so it is the same thread each time.
 		const id = conversationId && conversationId !== 'new' ? conversationId : about?.helper ? helperChatId(about.helper) : this.freshId()
-		if (!/^[\w.-]+$/.test(id)) return { status: 400, body: { error: 'a conversation id is letters, digits, dot, dash and underscore' } }
+		if (!CONVERSATION_ID.test(id)) return { status: 400, body: { error: 'a conversation id is letters, digits, dot, dash, tilde and underscore' } }
 		let s: Session
-		try { s = await this.session(name, id, target, about) } catch (err: any) {
+		try { s = await this.refreshed(await this.session(name, id, target, about)) } catch (err: any) {
 			return { status: 200, body: { ok: false, error: `could not start ${name}: ${err?.message ?? err}` } }
 		}
 		return { status: 200, body: this.view(s) }
@@ -1152,7 +1240,7 @@ export class ChatSessions {
 	private freshId(): string {
 		const d = new Date()
 		const pad = (n: number) => String(n).padStart(2, '0')
-		return `desk-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${String(this.container.utils.uuid()).slice(0, 6)}`
+		return `${FRESH_PREFIX}${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${String(this.container.utils.uuid()).slice(0, 6)}`
 	}
 
 	private view(s: Session) {
@@ -1178,6 +1266,7 @@ export class ChatSessions {
 			about: s.about,
 			messages,
 			cards: s.cards.cards.filter((c) => !c.inline),
+			readOnly: s.readOnly,
 			busy: !!s.turn,
 			live: s.turn ? { turnId: s.turn.turnId, user: s.turn.user, attachments: s.turn.attachments, text: s.turn.text, reasoning: s.turn.reasoning, tools: s.turn.tools.map((t) => this.publicTool(t)) } : null,
 		}
@@ -1192,6 +1281,7 @@ export class ChatSessions {
 		if (opened.status !== 200 || opened.body.ok === false) return opened
 		const s = this.sessions.get(this.key(name, conversationId))!
 		if (s.turn) return { status: 409, body: { error: 'A reply is still coming. Stop it first.' } }
+		if (s.readOnly) return { status: 409, body: { error: s.readOnly } }
 		const saved = inputs.length ? await saveAttachments(this.container, s.conversationId, inputs) : []
 		const content = attachmentContent(text, saved, inputs)
 		return this.runTurn(s, text, () => s.instance.ask(content), saved)
@@ -1217,8 +1307,10 @@ export class ChatSessions {
 					this.computerFrame(s)
 				}
 				const answer = await ask()
+				await this.markSaved(s).catch(() => {})
 				this.frame(s, 'chat-done', { text: typeof answer === 'string' ? answer : turn.text, aborted: false, ms: Date.now() - turn.startedAt })
 			} catch (err: any) {
+				await this.markSaved(s).catch(() => {})
 				if (err?.name === 'ConversationAbortError') {
 					this.frame(s, 'chat-done', { text: String(err?.partial ?? turn.text), aborted: true, ms: Date.now() - turn.startedAt })
 				} else {
@@ -1266,6 +1358,7 @@ export class ChatSessions {
 		if (opened.status !== 200 || opened.body.ok === false) return { error: opened }
 		const s = this.sessions.get(this.key(name, opened.body.conversationId))!
 		if (s.turn) return { error: { status: 409, body: { error: 'A reply is still coming. Stop it first.' } } }
+		if (s.readOnly) return { error: { status: 409, body: { ok: false, error: s.readOnly } } }
 		return { s }
 	}
 
@@ -1360,6 +1453,7 @@ export class ChatSessions {
 		if (!s) return error!
 		s.instance.clearMessages()
 		try { if (await this.history.findByThread(s.thread)) await s.instance.save({ thread: s.thread }) } catch {}
+		await this.markSaved(s)
 		this.frame(s, 'chat-history', { messages: [] })
 		return { status: 200, body: this.view(s) }
 	}
@@ -1373,6 +1467,7 @@ export class ChatSessions {
 		const record = await this.history.findByThread(s.thread)
 		if (!record) return { status: 200, body: { ok: false, error: 'Send a message first: a new chat has nothing saved to name.' } }
 		await this.history.updateMeta(record.id, { title: clean, metadata: { ...(record.metadata ?? {}), workbenchTitle: clean } })
+		await this.markSaved(s)
 		s.title = clean
 		this.settingsFrame(s)
 		return { status: 200, body: this.view(s) }
@@ -1419,6 +1514,7 @@ export class ChatSessions {
 		if (opened.status !== 200 || opened.body.ok === false) throw new Error(opened.body?.error || `could not open ${name}`)
 		const s = this.sessions.get(this.key(name, conversationId))!
 		if (s.turn) throw new Error('A reply is still coming. Stop it first.')
+		if (s.readOnly) throw new Error(s.readOnly)
 		if (options.signal.aborted) return
 		const onChunk = (chunk: string) => { if (chunk) options.onTextDelta(chunk) }
 		const onAbort = () => { try { s.instance.abort() } catch {} }

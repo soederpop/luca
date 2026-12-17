@@ -57,8 +57,10 @@ export type ServeView = {
 	port: number | null
 	/** `http://localhost:3101` while starting or running. */
 	url: string | null
-	/** The serve child's run: its log is `GET /runs/<runId>`. */
+	/** The serve child's run: its log is `GET /runs/<runId>`. Null for a server the host did not start. */
 	runId: string | null
+	/** True for a server that ran already (`projectHost`). The host uses it and never stops it. */
+	external: boolean
 	/** `stopped`, `starting on :3101`, `running on :3101`, `failed: …`. */
 	text: string
 	/** Why it failed, from the child's last lines. */
@@ -108,6 +110,8 @@ export type RequestAnswer =
 const RESPONSE_TEXT = 200_000
 const REQUEST_TIMEOUT_MS = 30_000
 const START_TIMEOUT_MS = 30_000
+/** How often a server the host did not start is checked. */
+const EXTERNAL_CHECK_MS = 5_000
 const FIRST_PORT = 3100
 
 /** The folder `luca serve` would use: `endpoints/`, then `src/endpoints/`. */
@@ -328,9 +332,14 @@ export function sizeText(n: number): string {
 	return `${(n / 1024 / 1024).toFixed(1)} MB`
 }
 
-/** One `luca serve` child per host. Its state goes out as `serve` frames. */
+/**
+ * The server pages and requests go to: the one the project says runs already
+ * (`projectHost`), else one `luca serve` child per host. Its state goes out
+ * as `serve` frames.
+ */
 export class ServeControl {
-	view: ServeView = { status: 'stopped', port: null, url: null, runId: null, text: 'stopped', error: null }
+	view: ServeView = { status: 'stopped', port: null, url: null, runId: null, external: false, text: 'stopped', error: null }
+	private watch: ReturnType<typeof setInterval> | undefined
 
 	constructor(
 		private container: any,
@@ -342,7 +351,7 @@ export class ServeControl {
 		this.view = { ...this.view, ...next }
 		const { status, port } = this.view
 		this.view.text =
-			status === 'running' ? `running on :${port}` :
+			status === 'running' ? (this.view.external ? `using the project's server on :${port}` : `running on :${port}`) :
 			status === 'starting' ? `starting on :${port}` :
 			status === 'failed' ? `failed${this.view.error ? `: ${this.view.error.split('\n').pop()}` : ''}` :
 			'stopped'
@@ -358,17 +367,61 @@ export class ServeControl {
 	}
 
 	private async begin(): Promise<ServeView> {
-		if (this.view.status === 'starting' || this.view.status === 'running') return this.view
+		if (this.view.status === 'starting' || (this.view.status === 'running' && !this.view.external)) return this.view
+		if (await this.useProjectServer()) return this.view
 		const port = Number(await this.container.feature('networking').findOpenPort(FIRST_PORT))
 		// `--no-open`: serve opens a browser by default. `--host`: opening a tile
 		// starts this, so it must not put the project on the network.
 		const run = this.runs.start('serve', ['--port', String(port), '--host', '127.0.0.1', '--no-open'], (v) => this.exited(v))
-		this.set({ status: 'starting', port, url: `http://localhost:${port}`, runId: run.runId, error: null })
+		this.set({ status: 'starting', port, url: `http://localhost:${port}`, runId: run.runId, external: false, error: null })
 		void this.probe(run.runId, port)
 		return this.view
 	}
 
+	/**
+	 * Point at the server the project says runs now. False when there is
+	 * none. While it is used it is checked, so pages hear when it goes away.
+	 */
+	private async useProjectServer(): Promise<boolean> {
+		const found = await this.container.feature('projectHost').server()
+		if (!found) {
+			this.leaveProjectServer()
+			return false
+		}
+		const url = new URL(found.url)
+		const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80))
+		if (!this.view.external || this.view.status !== 'running' || this.view.url !== found.url) {
+			this.set({ status: 'running', port, url: found.url, runId: null, external: true, error: null })
+		}
+		this.watch ??= setInterval(() => { void this.check() }, EXTERNAL_CHECK_MS)
+		this.watch.unref?.()
+		return true
+	}
+
+	/** Stop using the project's server. The server itself is left alone. */
+	private leaveProjectServer() {
+		clearInterval(this.watch)
+		this.watch = undefined
+		if (this.view.external) this.set({ status: 'stopped', port: null, url: null, external: false, error: null })
+	}
+
+	/** One check of the project's server. A start that runs does its own. */
+	private async check() {
+		if (this.beginning || !this.view.external) return
+		await this.useProjectServer()
+	}
+
+	/** For the host's close. */
+	close() {
+		clearInterval(this.watch)
+		this.watch = undefined
+	}
+
 	stop(): ServeView {
+		if (this.view.external) {
+			this.leaveProjectServer()
+			return this.view
+		}
 		if (this.view.runId && (this.view.status === 'starting' || this.view.status === 'running')) this.runs.stop(this.view.runId)
 		return this.view
 	}
@@ -401,13 +454,15 @@ export class ServeControl {
 
 	/** Send one request to the serve child and shape the answer. */
 	async send(route: RouteView, values: Record<string, any>, rawBody?: string): Promise<RequestAnswer> {
-		if (!this.running || !this.view.port) return { ok: false, notRunning: true, error: 'The server is not running' }
+		if (!this.running || !this.view.url) return { ok: false, notRunning: true, error: 'The server is not running' }
 		const built = buildRequest(route, values, rawBody)
 		if (built.missing.length) return { ok: false, missing: built.missing, error: `required: ${built.missing.join(', ')}` }
 		const started = Date.now()
 		let res: Response
 		try {
-			res = await fetch(`http://127.0.0.1:${this.view.port}${built.url}`, {
+			// Its own child binds 127.0.0.1 only, and `localhost` may mean ::1.
+			const base = this.view.external ? this.view.url : `http://127.0.0.1:${this.view.port}`
+			res = await fetch(`${base}${built.url}`, {
 				method: route.method,
 				headers: built.body !== null ? { 'content-type': 'application/json', accept: 'application/json' } : { accept: 'application/json' },
 				body: built.body ?? undefined,

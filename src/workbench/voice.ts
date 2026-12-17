@@ -1,5 +1,5 @@
 import type { WebSocket } from 'ws'
-import type { ChatSessions } from './chat.js'
+import { CONVERSATION_ID, type ChatSessions } from './chat.js'
 import './voice-commands.js'
 import type { VoiceCommands } from './voice-commands.js'
 
@@ -86,7 +86,7 @@ export class WorkbenchVoice {
 		const assistant = url.searchParams.get('assistant') || ''
 		const conversationId = url.searchParams.get('conversationId') || ''
 		if (!assistant || !conversationId || conversationId === 'new') return { error: 'assistant and conversationId are required' }
-		if (!/^[\w.-]+$/.test(conversationId)) return { error: 'bad conversationId' }
+		if (!CONVERSATION_ID.test(conversationId)) return { error: 'bad conversationId' }
 		return { assistant, conversationId }
 	}
 

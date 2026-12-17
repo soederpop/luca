@@ -1143,6 +1143,7 @@ export async function createWorkbenchHost(container: any, opts: WorkbenchHostOpt
 		tools.closeAll()
 		canvases.closeAll()
 		void servers.stopAll()
+		serve.close()
 		clearTimeout(clientsTimer)
 		void clientTile.closeAll()
 		void chatServices.stopAll()

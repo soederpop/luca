@@ -392,6 +392,9 @@ struct WorkbenchChatView: Decodable, Equatable {
     var routing: WorkbenchChatRouting? = nil
     /// This conversation's computer use. Nil from a host that has none.
     var computerUse: WorkbenchChatComputerUse? = nil
+    /// Why this chat takes no message now: the project's own app may be
+    /// writing it. Nil when it takes one.
+    var readOnly: String? = nil
 }
 
 /// One conversation's computer use (its own cua-driver), drawn as sent.
