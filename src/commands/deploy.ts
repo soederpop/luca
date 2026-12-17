@@ -10,7 +10,7 @@ declare module '../command.js' {
 }
 
 export const argsSchema = CommandOptionsSchema.extend({
-	workerName: z.string().optional().describe('Worker name, and the first label of its workers.dev URL. Default: the name in luca.deploy.yml, then package.json, then the folder name'),
+	workerName: z.string().optional().describe('Worker name, and the first label of its workers.dev URL. Default: the name in luca.deploy.yml, then luca.yml or package.json, then the folder name'),
 	staticDir: z.string().optional().describe('Folder of static files to serve. Default: public/'),
 	endpointsDir: z.string().optional().describe('Folder of endpoint files. Default: endpoints/ or src/endpoints/'),
 	dryRun: z.boolean().default(false).describe('Build the Worker and print what would be deployed. Sends nothing to Cloudflare'),

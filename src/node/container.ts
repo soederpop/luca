@@ -22,6 +22,7 @@ import { Selector, type SelectorsInterface } from "../selector";
 
 import minimist from "minimist";
 import { omit, kebabCase, camelCase, mapKeys, castArray } from "lodash-es";
+import { PROJECT_FILE, fallbackManifest, readManifestIn } from "./project-manifest";
 import { basename, dirname as nodeDirname, parse, relative, resolve, join } from "path";
 
 // All feature side-effect imports, type re-exports, and the
@@ -255,26 +256,37 @@ export class NodeContainer<
     return (this.feature('store') as Store).open<T>(name, options)
   }
 
-  /** Returns the parsed package.json manifest for the current working directory. */
+  /**
+   * What this project is and how it is set up: `luca.yml` over `package.json`,
+   * from the nearest folder, at or above the cwd, that has either file.
+   * Settings are also under `luca` (`manifest.luca.codingAssistant`), whichever
+   * file they came from. With no file, the folder name and version 0.0.0.
+   */
   get manifest(): Record<string, any> {
-    try {
-      const packageJson = this.fs.findUp("package.json");
+    const found = [PROJECT_FILE, 'package.json']
+      .map((file) => this.fs.findUp(file))
+      .filter((path): path is string => !!path)
+      .map((path) => nodeDirname(path))
+      // Both are the cwd or above it, so the longer path is the nearer folder.
+      .sort((a, b) => b.length - a.length)[0]
+    const manifest = found ? readManifestIn(this, found) : null
+    return manifest ?? { ...fallbackManifest(this, this.cwd), _loadingError: 'No luca.yml or package.json found' }
+  }
 
-      if (!packageJson) {
-        throw new Error("No package.json found");
-      }
-
-      const manifest = this.fs.readJson(packageJson);
-
-      return manifest;
-    } catch (error: any) {
-      return {
-        name: basename(this.cwd),
-        version: "0.0.0",
-        type: "module",
-        _loadingError: error?.message,
-      };
-    }
+  /**
+   * The manifest of one folder, without looking in the folders above it.
+   *
+   * @param dir - The folder to read (defaults to the cwd)
+   * @returns `luca.yml` over `package.json`, or null when the folder has neither
+   *
+   * @example
+   * ```ts
+   * container.readManifest()?.name // 'bike-shop', or undefined with no manifest here
+   * container.readManifest('/path/with/no/manifest') // => null
+   * ```
+   */
+  readManifest(dir: string = this.cwd): Record<string, any> | null {
+    return readManifestIn(this, resolve(this.cwd, dir));
   }
 
   /** Returns the parsed command-line arguments (from minimist). */

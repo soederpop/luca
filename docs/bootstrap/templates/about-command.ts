@@ -20,7 +20,7 @@ export default async function about(options: z.infer<typeof argsSchema>, context
   // Discover all project-level helpers (commands, features, endpoints, etc.)
   const discovered = await container.helpers.discoverAll()
 
-  const projectName = container.paths.resolve('.').split('/').pop() || 'project'
+  const projectName = container.manifest.name || 'project'
 
   ui.print.cyan(`\n  ${projectName}\n`)
   ui.print('  Powered by luca — Lightweight Universal Conversational Architecture\n')

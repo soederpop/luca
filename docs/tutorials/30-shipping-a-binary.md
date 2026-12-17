@@ -47,6 +47,6 @@ You need a paid Apple Developer account, a "Developer ID Application" certificat
 - Luca signs with the JIT entitlements a compiled binary needs. Without them the binary still runs, but about 15x slower. Pass `--entitlements` only if you need more than the default.
 - A bare executable cannot carry a stapled notarization ticket. Gatekeeper fetches it online on first run. Wrap the binary in a `.pkg` or `.dmg` if it must pass on a machine with no network.
 
-Signing never happens on its own. `"luca": { "bundle": { "sign": { "identity", "notaryProfile" } } }` in package.json can record how to sign, but only the `--sign` or `--notarize` flag turns it on. Your name goes on every binary you sign, and Apple can revoke the certificate for all of them.
+Signing never happens on its own. `bundle.sign.identity` and `bundle.sign.notaryProfile` in `luca.yml` can record how to sign, but only the `--sign` or `--notarize` flag turns it on. Your name goes on every binary you sign, and Apple can revoke the certificate for all of them.
 
 Bundled assistants are materialized under `~/.luca/bundles/<name>/assistants`. Editing source assistant files does not update an already compiled binary; rebuild and verify the new artifact.

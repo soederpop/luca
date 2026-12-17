@@ -45,7 +45,7 @@ my-app/
 └── public/             # Static files served by `luca serve`
 ```
 
-There's no `package.json` required and nothing to install. The binary discovers these folders by convention and runs them through its own runtime.
+There's no `package.json` and nothing to install. The project's name and settings are in `luca.yml`. The binary discovers these folders by convention and runs them through its own runtime.
 
 ## 3. Add Your Own Pieces
 

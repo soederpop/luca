@@ -1,5 +1,6 @@
 import minimist from 'minimist'
 import { minimistOptionsFor } from '../command.js'
+import { projectPlugins } from '../node/project-manifest.js'
 
 // The runner dispatches to `help` for missing/empty commands, so consumer
 // binaries that don't bake the full luca command index still need it.
@@ -88,22 +89,22 @@ export function applySchemaAwareArgv(container: any, CommandClass: any) {
 }
 
 /**
- * Load plugins named in the LUCA_PLUGINS env var (comma-separated names or paths).
- * Each entry resolves via helpers.resolvePluginDir — bare names against
- * ~/.luca/plugins/<name>, paths as-is. A failing plugin warns but never
- * blocks the CLI.
+ * Load the plugins this project names: the `plugins` list of its luca.yml,
+ * then the LUCA_PLUGINS env var (comma-separated), which is the place for
+ * private and per-machine ones. Each entry resolves via
+ * helpers.resolvePluginDir: bare names against ~/.luca/plugins/<name>, paths
+ * as-is. A failing plugin warns but never blocks the CLI.
  */
-export async function loadEnvPlugins(container: any) {
-  const names = (process.env.LUCA_PLUGINS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
+export async function loadProjectPlugins(container: any) {
+  const plugins = projectPlugins(container)
+  // What this process loaded. The files can change while a long-lived host runs.
+  container._projectPlugins = plugins
 
-  for (const name of names) {
+  for (const { entry, source } of plugins) {
     try {
-      await container.feature('helpers').usePlugin(name)
+      await container.feature('helpers').usePlugin(entry)
     } catch (err: any) {
-      console.warn(`luca: failed to load plugin '${name}' from LUCA_PLUGINS: ${err.message}`)
+      console.warn(`luca: failed to load plugin '${entry}' from ${source === '.env' ? 'LUCA_PLUGINS' : source}: ${err.message}`)
     }
   }
 }
@@ -159,7 +160,7 @@ export async function runCli(container: any, options: RunCliOptions = {}) {
   // Bun already loaded .env from cwd at process start, so LUCA_PLUGINS may come
   // from the project's .env. Plugins load before the project's luca.cli.ts so
   // the project can build on the helpers they register.
-  await loadEnvPlugins(container)
+  await loadProjectPlugins(container)
 
   await loadCliModule(container, container.paths.resolve('luca.cli.ts'))
 

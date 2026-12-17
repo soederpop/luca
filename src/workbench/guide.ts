@@ -554,8 +554,7 @@ export class Guides {
 	}
 
 	private vars(s: Session, guide: Guide): Record<string, unknown> {
-		let project = this.container.paths.basename(String(this.container.cwd))
-		try { project = String(this.container.feature('fs').readJson(this.container.paths.resolve(String(this.container.cwd), 'package.json'))?.name || project) } catch {}
+		const project = String(this.container.readManifest()?.name || this.container.paths.basename(String(this.container.cwd)))
 		return { ...s.state.vars, project, cwd: String(this.container.cwd), guide: guide.title }
 	}
 

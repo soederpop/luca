@@ -83,7 +83,8 @@ Anything that isn't standard folder-discovery. Typical jobs:
 
 The consumer opts in via one of:
 
-- `.env`: `LUCA_PLUGINS=your-project` (comma-separated for multiple plugins)
+- `luca.yml`: list `your-project` under `plugins`. This file is committed.
+- `.env`: `LUCA_PLUGINS=your-project` (comma-separated), for private or per-machine plugins
 - `luca.cli.ts`: `await container.use('your-project')`
 
 Plugin resolution reads `~/.luca/plugins/<name>` — a symlink or JSON manifest pointing at the plugin's root. Create it once per developer machine:

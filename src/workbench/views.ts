@@ -47,14 +47,8 @@ function projectHelperKeys(container: any): Set<string> {
 }
 
 function projectName(container: any): string {
-	const fs = container.feature('fs')
-	const pkgPath = container.paths.resolve('package.json')
-	try {
-		if (fs.exists(pkgPath)) {
-			const name = fs.readJson(pkgPath)?.name
-			if (typeof name === 'string' && name) return name
-		}
-	} catch {}
+	const name = container.readManifest()?.name
+	if (typeof name === 'string' && name) return name
 	const parts = String(container.cwd).split('/').filter(Boolean)
 	return parts[parts.length - 1] || String(container.cwd)
 }

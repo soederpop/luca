@@ -13,7 +13,7 @@ The most common Luca project -- a JSON API with automatic OpenAPI docs.
 
 ```
 my-api/
-├── package.json
+├── luca.yml
 ├── endpoints/
 │   ├── health.ts
 │   ├── users.ts
@@ -24,22 +24,13 @@ my-api/
     └── index.html
 ```
 
-```json
-// package.json
-{
-  "name": "my-api",
-  "scripts": {
-    "dev": "luca serve",
-    "seed": "luca seed"
-  },
-  "dependencies": {
-    "luca": "latest",
-    "zod": "^3.24.0"
-  }
-}
+```yaml
+# luca.yml
+name: my-api
+version: 0.1.0
 ```
 
-Start with `bun run dev`. OpenAPI spec auto-generated at `/openapi.json`.
+Start with `luca serve`. OpenAPI spec auto-generated at `/openapi.json`.
 
 ## Pattern: CLI Tool
 
@@ -47,7 +38,7 @@ A project that's primarily a set of CLI commands.
 
 ```
 my-tool/
-├── package.json
+├── luca.yml
 ├── commands/
 │   ├── init.ts
 │   ├── build.ts
@@ -70,7 +61,7 @@ An API with an AI assistant behind it.
 
 ```
 ai-app/
-├── package.json
+├── luca.yml
 ├── endpoints/
 │   ├── health.ts
 │   ├── ask.ts           # Proxies to the assistant
@@ -118,7 +109,7 @@ Using contentbase to power a documentation site or blog.
 
 ```
 docs-site/
-├── package.json
+├── luca.yml
 ├── content/
 │   ├── guides/
 │   │   ├── getting-started.md
@@ -157,7 +148,7 @@ A collection of scripts for DevOps or data tasks.
 
 ```
 automation/
-├── package.json
+├── luca.yml
 ├── scripts/
 │   ├── backup-db.ts
 │   ├── sync-data.ts

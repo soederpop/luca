@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'bun:test'
 import { NodeContainer } from '../src/node/container'
-import { loadEnvPlugins } from '../src/cli/runner'
+import { loadProjectPlugins } from '../src/cli/runner'
 import os from 'os'
 import { join } from 'path'
 import { mkdirSync, writeFileSync } from 'fs'
@@ -73,7 +73,7 @@ describe('LUCA_PLUGINS env var', () => {
     const prev = process.env.LUCA_PLUGINS
     process.env.LUCA_PLUGINS = `${dir}, definitely-missing-${Date.now()}`
     try {
-      await loadEnvPlugins(container)
+      await loadProjectPlugins(container)
     } finally {
       if (prev === undefined) delete process.env.LUCA_PLUGINS
       else process.env.LUCA_PLUGINS = prev

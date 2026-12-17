@@ -24,9 +24,15 @@ await container.helpers.discover('commands', { directory: dir })    // from a cu
 
 Any folder with the standard project layout (`features/`, `commands/`, `endpoints/`, ...) can be loaded as a plugin. Drop (or symlink) it into `~/.luca/plugins/<name>`, then either:
 
+```yaml
+# luca.yml — the CLI loads these before your luca.cli.ts runs
+plugins:
+  - my-plugin
+```
+
 ```sh
-# .env — the CLI loads these automatically before your luca.cli.ts runs
-LUCA_PLUGINS=my-plugin,other-plugin
+# .env — loaded after the ones in luca.yml. luca.yml is committed, so private plugins go here
+LUCA_PLUGINS=private-plugin,other-plugin
 ```
 
 ```js

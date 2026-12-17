@@ -40,9 +40,14 @@ export const examples = [
 ]
 
 /**
- * Per-project bundle defaults, read from the source package.json:
+ * Per-project bundle defaults, read from the source project's luca.yml:
  *
- *   "luca": { "bundle": { "assets": [...], "builtins": [...], "include": [...] } }
+ *   bundle:
+ *     assets: [skills]
+ *     builtins: [serve]
+ *     include: [lib]
+ *
+ * or from the same keys under "luca": { "bundle": {} } in its package.json.
  *
  * CLI flags add to these rather than replace them, so a project can declare
  * what its binary needs once and `luca bundle <name>` just works.
@@ -181,7 +186,7 @@ export async function bundleCommand(
 
 	const sourcePkgPath = container.paths.resolve(source, 'package.json')
 	const sourcePkg: any = fs.existsSync(sourcePkgPath) ? JSON.parse(String(fs.readFile(sourcePkgPath))) : {}
-	const projectConfig: ProjectBundleConfig = sourcePkg?.luca?.bundle ?? {}
+	const projectConfig: ProjectBundleConfig = container.readManifest(source)?.luca?.bundle ?? {}
 
 	const helperFiles: string[] = []
 	for (const dir of SELF_REGISTERING_DIRS) {

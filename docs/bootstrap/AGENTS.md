@@ -24,7 +24,7 @@ Features, clients and servers are the categories every app has, and their names 
 
 ## Rules
 
-- Use Bun: `bun run` for scripts and `bun test` for tests.
+- Run scripts with `luca run` and tests with `bun test`. The project needs no `package.json`: its name, version and settings are in `luca.yml`. Add a `package.json` only for an npm package the user agreed to.
 - `paths.join()` prepends the project cwd, even to an absolute path. Use `paths.resolve()` for absolute bases.
 - Each `luca <command>` is a separate process. Keep shared state in `container.store(name)` and change it with `update()`.
 - Verify the requested behavior with Bun tests or a focused runtime check before you report the work as done.
@@ -64,14 +64,14 @@ Read [.claude/skills/luca-framework/SKILL.md](.claude/skills/luca-framework/SKIL
 
 Write helpers so they depend only on the container. A file from `features/` or `commands/` then works when you copy it into another Luca project.
 
-A folder with this layout is also a plugin. Put or symlink it at `~/.luca/plugins/<name>` and list the name in `LUCA_PLUGINS` in `.env`. An optional `luca.plugin.ts` exports `attach(container, { pluginDir })` for assets outside the standard folders.
+A folder with this layout is also a plugin. Put or symlink it at `~/.luca/plugins/<name>` and list the name under `plugins` in `luca.yml`. That file is committed, so a private plugin goes in `LUCA_PLUGINS` in `.env`. An optional `luca.plugin.ts` exports `attach(container, { pluginDir })` for assets outside the standard folders.
 
 ## Startup and command lookup
 
 Every `luca <command>` run does these steps in order:
 
 1. Runs `main(container)` from `~/.luca/luca.cli.ts`, if that file exists.
-2. Loads the plugins named in `LUCA_PLUGINS`.
+2. Loads the plugins named in `luca.yml`, then the ones in `LUCA_PLUGINS`.
 3. Runs `main(container)` from this project's `luca.cli.ts`.
 4. Discovers this project's `commands/`, `features/`, `clients/`, `servers/`, `endpoints/`, and `selectors/`.
 5. Discovers `~/.luca/commands`, `features`, `clients`, `servers`, and `selectors`.

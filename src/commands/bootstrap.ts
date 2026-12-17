@@ -6,6 +6,7 @@ import type { NodeContainer } from '../node/container.js'
 import { bootstrapFiles, bootstrapTemplates, bootstrapExamples, bootstrapTutorials, bootstrapReferences } from '../bootstrap/generated.js'
 import { generateScaffold } from '../scaffolds/template.js'
 import { installBundledAssistants, describeInstall } from '../bootstrap/install-assistants.js'
+import { PROJECT_FILE, projectFilePlugins, setProjectPlugins, splitPluginList } from '../node/project-manifest.js'
 import { writeProjectTypes, TYPES_DIR } from '../setup/write-types.js'
 import { setup as runSetup } from './setup.js'
 import { localEmbeddingReadiness, hasDescribeEmbeddings } from '../describe-search.js'
@@ -19,7 +20,7 @@ declare module '../command.js' {
 export const argsSchema = CommandOptionsSchema.extend({
 	output: z.string().default('.').describe('Output folder path (defaults to cwd)'),
 	'update-skill': z.boolean().default(false).describe('Only update .claude/skills/luca-framework in the current project'),
-	'use-plugins': z.string().optional().describe('Comma-separated plugins to auto-load; writes LUCA_PLUGINS=<value> to .env'),
+	'use-plugins': z.string().optional().describe('Comma-separated plugins to auto-load; written to luca.yml, which is committed. List private plugins as LUCA_PLUGINS in .env instead'),
 	setup: z.boolean().optional().describe('Run `luca setup` afterward to install local semantic search (native addon + embedding model). Use --no-setup to skip the prompt; omitted = ask in an interactive terminal.'),
 })
 
@@ -64,9 +65,9 @@ async function bootstrap(options: z.infer<typeof argsSchema>, context: Container
 	} else {
 		ui.print.dim('  .env already exists, skipping')
 	}
-	if (options['use-plugins']) {
-		await setEnvPlugins(fs, ui, envPath, String(options['use-plugins']))
-	}
+
+	// ── 1a. luca.yml: the manifest and settings, instead of a package.json ──
+	await ensureProjectFile(container, outputDir, splitPluginList(options['use-plugins'] && String(options['use-plugins'])))
 
 	// ── 1b. .gitignore (create, or append missing entries) ─────────
 	await ensureGitignore(fs, ui, mkPath('.gitignore'))
@@ -167,7 +168,6 @@ async function bootstrap(options: z.infer<typeof argsSchema>, context: Container
 		permissions: {
 			allow: [
 				'Bash(luca *)',
-				'Bash(bun run *)',
 				'Bash(bun test *)',
 			],
 		},
@@ -398,7 +398,8 @@ export const DEFAULT_ENV = [
 	'# LUCA_EMBEDDING_MODEL=text-embedding-3-small',
 	'',
 	'# ── Plugins & command discovery ─────────────────────────────────────',
-	'# Comma-separated plugins to auto-load (names under ~/.luca/plugins, or paths).',
+	'# Private or per-machine plugins, comma-separated (names under ~/.luca/plugins,',
+	'# or paths). They load after the ones in luca.yml, which is committed.',
 	'# LUCA_PLUGINS=my-plugin,../another-plugin',
 	'# Limit helper discovery: disable | no-local | no-home | commands-only.',
 	'# LUCA_COMMAND_DISCOVERY=no-home',
@@ -430,15 +431,47 @@ export const DEFAULT_ENV = [
 	'',
 ].join('\n')
 
-/** Set LUCA_PLUGINS in .env, replacing an existing uncommented line or appending one. */
-export async function setEnvPlugins(fs: any, ui: any, path: string, plugins: string) {
-	const line = `LUCA_PLUGINS=${plugins}`
-	const existing = fs.exists(path) ? (fs.readFile(path) as string) : ''
-	const pattern = /^LUCA_PLUGINS=.*$/m
-	const content = pattern.test(existing)
-		? existing.replace(pattern, line)
-		: existing.replace(/\n*$/, existing ? '\n' : '') + line + '\n'
-	await writeFile(fs, ui, path, content, `.env (${line})`)
+/** A new project's luca.yml. A folder with a package.json keeps its name and version there. */
+export function projectFileTemplate(name: string, hasPackage = false): string {
+	const identity = [`name: ${JSON.stringify(name)}`, 'version: 0.1.0', '# description: One line on what this project is for.']
+	return [
+		'# What this project is and how Luca runs it. Committed, so no secrets:',
+		'# those go in .env. A package.json is only needed for npm packages.',
+		...(hasPackage ? [] : identity),
+		'',
+		'# Plugins to load: names under ~/.luca/plugins, or folder paths.',
+		'# List a private plugin as LUCA_PLUGINS in .env instead.',
+		'# plugins:',
+		'#   - my-plugin',
+		'',
+		'# Who `luca prompt file.md` sends to by default: claude, codex, hermes or antigravity.',
+		'# codingAssistant: claude',
+		'',
+		'# What `luca bundle <name>` puts in the binary.',
+		'# bundle:',
+		'#   builtins: [serve]',
+		'#   assets: [skills]',
+		'',
+	].join('\n')
+}
+
+/** Write luca.yml if there is none, and set its plugins when some are given. */
+export async function ensureProjectFile(container: any, dir: string, plugins: string[] = []) {
+	const fs = container.feature('fs')
+	const ui = container.feature('ui')
+	const path = container.paths.resolve(dir, PROJECT_FILE)
+	const exists = fs.exists(path)
+	const before = exists
+		? String(fs.readFile(path))
+		: projectFileTemplate(container.paths.basename(dir), fs.exists(container.paths.resolve(dir, 'package.json')))
+	const added = plugins.filter((name) => !projectFilePlugins(container, dir).includes(name))
+	const after = added.length ? setProjectPlugins(container, before, [...projectFilePlugins(container, dir), ...added]) : before
+	if (exists && after === before) {
+		ui.print.dim(`  ${PROJECT_FILE} already exists, skipping`)
+		return
+	}
+	await writeFile(fs, ui, path, after, added.length ? `${PROJECT_FILE} (plugins: ${added.join(', ')})` : PROJECT_FILE)
+	if (added.length) ui.print.dim(`  ${PROJECT_FILE} is committed. Move a private plugin to LUCA_PLUGINS in .env.`)
 }
 
 // .luca/ holds local runtime files (store, generated types, plugin output), so it is
@@ -518,7 +551,7 @@ commands.registerHandler('bootstrap', {
 	positionals: ['output'],
 	examples: [
 		'luca bootstrap my-project',
-		{ command: 'luca bootstrap my-project --use-plugins agentic-loop', description: 'Also set LUCA_PLUGINS=agentic-loop in .env' },
+		{ command: 'luca bootstrap my-project --use-plugins my-plugin', description: 'Also list it under plugins in luca.yml' },
 		{ command: 'luca bootstrap --update-skill', description: 'Refresh .claude/skills/luca-framework in the current project' },
 	],
 	handler: bootstrap,

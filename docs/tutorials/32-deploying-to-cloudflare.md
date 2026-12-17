@@ -64,7 +64,7 @@ A project with only `public/` uploads one tiny module and needs nothing else on 
 Every key is optional.
 
 ```yaml
-name: my-project          # default: package.json name, then the folder name
+name: my-project          # default: the luca.yml or package.json name, then the folder name
 staticDir: public
 spa: true                 # serve index.html for unknown paths
 database: true            # D1 database. Default: true when there are assistants

@@ -7,6 +7,7 @@
  * first folder that has a name is the one that won (a registry keeps the
  * first helper of a name).
  */
+import { projectPlugins, type PluginEntry } from '../node/project-manifest.js'
 import { parseCliFile } from './cli-file.js'
 
 export type OriginKind = 'own' | 'borrowed' | 'plugin' | 'home' | 'builtin'
@@ -92,9 +93,9 @@ export function helpersInFolder(container: any, type: string, dir: string): Map<
 	return out
 }
 
-/** The plugin folders the CLI loaded, from `LUCA_PLUGINS` as this process saw it. */
+/** The plugin folders the CLI loaded when this process started (`luca.yml`, then `LUCA_PLUGINS`). */
 export function loadedPluginDirs(container: any): Array<{ name: string; dir: string }> {
-	const names = String(process.env.LUCA_PLUGINS || '').split(',').map((s) => s.trim()).filter(Boolean)
+	const names = ((container._projectPlugins ?? projectPlugins(container)) as PluginEntry[]).map((p) => p.entry)
 	const out: Array<{ name: string; dir: string }> = []
 	for (const name of names) {
 		let dir: string | null = null

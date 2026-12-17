@@ -185,15 +185,28 @@ container.paths.join('a', 'b', 'c')         // Join path segments
 container.paths.relative('/absolute/path')  // Make relative to cwd
 ```
 
-## Package Manifest
+## Project Manifest
 
-Access the project's package.json:
+`luca.yml` says what a project is and how it is set up:
+
+```yaml
+name: my-app
+description: Inventory and booking
+version: 0.1.0
+plugins:            # names under ~/.luca/plugins, or folder paths
+  - my-plugin
+codingAssistant: claude
+```
+
+The container reads it from the nearest folder that has one. A `package.json` in the same folder fills in whatever `luca.yml` leaves out, so an npm package keeps working as it is:
 
 ```typescript
 container.manifest.name        // "my-app"
 container.manifest.version     // "0.1.0"
-container.manifest.dependencies
+container.manifest.luca        // settings from either file: { plugins: ['my-plugin'], codingAssistant: 'claude' }
 ```
+
+`luca.yml` is committed, so keep secrets and private plugins out of it. Those go in `.env` (`LUCA_PLUGINS=private-plugin`).
 
 ## Introspection
 
