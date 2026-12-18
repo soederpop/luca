@@ -95,7 +95,8 @@ export function helpersInFolder(container: any, type: string, dir: string): Map<
 
 /** The plugin folders the CLI loaded when this process started (`luca.yml`, then `LUCA_PLUGINS`). */
 export function loadedPluginDirs(container: any): Array<{ name: string; dir: string }> {
-	const names = ((container._projectPlugins ?? projectPlugins(container)) as PluginEntry[]).map((p) => p.entry)
+	const failed = new Set(((container._pluginFailures ?? []) as Array<{ entry: string }>).map((f) => f.entry))
+	const names = ((container._projectPlugins ?? projectPlugins(container)) as PluginEntry[]).map((p) => p.entry).filter((e) => !failed.has(e))
 	const out: Array<{ name: string; dir: string }> = []
 	for (const name of names) {
 		let dir: string | null = null

@@ -681,12 +681,16 @@ enum WorkbenchError: LocalizedError {
     case badResponse
     /// The project's host is not up (yet).
     case notRunning
+    /// The host answered in a shape this build does not know. The host runs
+    /// the project's luca, so it can be newer (or older) than the app.
+    case shape(String, String)
 
     var errorDescription: String? {
         switch self {
         case .notRunning: return "The workbench host is not running"
         case let .http(status, message): return message.isEmpty ? "host answered \(status)" : "host answered \(status): \(message)"
         case .badResponse: return "host sent no HTTP response"
+        case let .shape(path, detail): return "This Luca Desktop does not match the project's luca: \(path) \(detail). Quit and reopen Luca Desktop, or update it."
         }
     }
 }
@@ -740,11 +744,32 @@ final class WorkbenchClient: @unchecked Sendable {
     }
 
     func get<T: Decodable>(_ path: String, as type: T.Type = T.self) async throws -> T {
-        try JSONDecoder().decode(T.self, from: try await request("GET", path))
+        try Self.decode(T.self, path, from: try await request("GET", path))
     }
 
     func post<T: Decodable, B: Encodable>(_ path: String, _ body: B, as type: T.Type = T.self) async throws -> T {
-        try JSONDecoder().decode(T.self, from: try await request("POST", path, body: try JSONEncoder().encode(body)))
+        try Self.decode(T.self, path, from: try await request("POST", path, body: try JSONEncoder().encode(body)))
+    }
+
+    /// Decode, and name the field when the shape does not match, in place of
+    /// Foundation's "the data couldn't be read because it is missing".
+    static func decode<T: Decodable>(_ type: T.Type, _ path: String, from data: Data) throws -> T {
+        do { return try JSONDecoder().decode(T.self, from: data) } catch let error as DecodingError {
+            throw WorkbenchError.shape(path, Self.describe(error))
+        }
+    }
+
+    static func describe(_ error: DecodingError) -> String {
+        func at(_ path: [CodingKey]) -> String {
+            path.map { $0.intValue.map { "[\($0)]" } ?? ".\($0.stringValue)" }.joined()
+        }
+        switch error {
+        case let .keyNotFound(key, ctx): return "has no `\(at(ctx.codingPath + [key]).dropFirst())`"
+        case let .valueNotFound(_, ctx): return "has a null `\(at(ctx.codingPath).dropFirst())`"
+        case let .typeMismatch(_, ctx): return "has a different type at `\(at(ctx.codingPath).dropFirst())`"
+        case let .dataCorrupted(ctx): return ctx.codingPath.isEmpty ? "is not JSON" : "is unreadable at `\(at(ctx.codingPath).dropFirst())`"
+        @unknown default: return "has an unknown shape"
+        }
     }
 
     func project() async throws -> WorkbenchProject {

@@ -77,7 +77,8 @@ export function pluginsView(container: any) {
 	const { dir, isDefault } = pluginsDir(container)
 	const { file, entries } = listed(container)
 	// What the CLI loaded when this host started, not what the files say now.
-	const loaded = ((container._projectPlugins ?? projectPlugins(container)) as PluginEntry[]).map((p) => p.entry)
+	const failures = new Map<string, string>(((container._pluginFailures ?? []) as Array<{ entry: string; error: string }>).map((f) => [f.entry, f.error]))
+	const loaded = ((container._projectPlugins ?? projectPlugins(container)) as PluginEntry[]).map((p) => p.entry).filter((e) => !failures.has(e))
 
 	let names: string[] = []
 	try { names = fs.isDirectory(dir) ? fs.readdirSync(dir).filter((n: string) => !n.startsWith('.')).sort() : [] } catch {}
@@ -102,6 +103,8 @@ export function pluginsView(container: any) {
 			// In both files it is public: the committed one counts.
 			source: mine[0]?.source ?? null,
 			loaded: loaded.some((e) => entryMatches(container, e, name, linkPath)),
+			/** Why it did not load at startup, when it threw. */
+			error: mine.map((e) => failures.get(e.entry)).find(Boolean) ?? null,
 			entryValue: entryFor(name, linkPath, isDefault),
 			adds,
 			addsText,

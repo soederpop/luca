@@ -148,6 +148,21 @@ final class BorrowHelpersTests: XCTestCase {
         }
     }
 
+    func testAPluginThatThrewCarriesItsErrorAndAShapeMismatchNamesTheField() throws {
+        let plugin = #"{"name":"bad","path":"/p/bad","display":"~/p/bad","link":false,"target":"~/p/bad","isThisProject":false,"on":true,"source":".env","loaded":false,"error":"boom in attach","entryValue":"bad","adds":[],"addsText":""}"#
+        XCTAssertEqual(try JSONDecoder().decode(WorkbenchPlugins.Plugin.self, from: Data(plugin.utf8)).error, "boom in attach")
+        // An older host sends no `error`: it still decodes.
+        let older = plugin.replacingOccurrences(of: #""error":"boom in attach","#, with: "")
+        XCTAssertNil(try JSONDecoder().decode(WorkbenchPlugins.Plugin.self, from: Data(older.utf8)).error)
+        // A host whose shape this build does not know names the missing field.
+        let noName = plugin.replacingOccurrences(of: #""name":"bad","#, with: "")
+        XCTAssertThrowsError(try WorkbenchClient.decode(WorkbenchPlugins.Plugin.self, "/plugins", from: Data(noName.utf8))) { error in
+            let text = error.localizedDescription
+            XCTAssertTrue(text.contains("/plugins has no `name`"), text)
+            XCTAssertTrue(text.contains("Quit and reopen Luca Desktop"), text)
+        }
+    }
+
     func testAPluginsHelpersFilterByNameAndOpenAsTiles() {
         let adds = [
             WorkbenchPlugins.Adds(type: "features", names: ["gmail", "github", "briefings"]),

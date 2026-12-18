@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'bun:test'
 import { NodeContainer } from '../src/node/container'
 import { loadProjectPlugins } from '../src/cli/runner'
+import { pluginsView } from '../src/workbench/plugins'
 import os from 'os'
 import { join } from 'path'
 import { mkdirSync, writeFileSync } from 'fs'
@@ -80,5 +81,25 @@ describe('LUCA_PLUGINS env var', () => {
     }
 
     expect(container.commands.available).toContain('delta-hello')
+  })
+
+  it('records which plugins failed, so a host does not report them as loaded', async () => {
+    const good = makePluginDir('echo')
+    const bad = makePluginDir('foxtrot')
+    writeFileSync(join(bad, 'luca.plugin.ts'), `export async function attach() { throw new Error('boom in attach') }\n`)
+    const missing = `definitely-missing-${Date.now()}`
+    const container = new NodeContainer() as any
+
+    const prev = process.env.LUCA_PLUGINS
+    process.env.LUCA_PLUGINS = `${good},${bad},${missing}`
+    try {
+      await loadProjectPlugins(container)
+      const failures = container._pluginFailures.map((f: any) => [f.entry, f.error])
+      expect(failures).toEqual([[bad, expect.stringContaining('boom in attach')], [missing, expect.stringContaining('not found')]])
+      expect(pluginsView(container).loaded).toEqual([good])
+    } finally {
+      if (prev === undefined) delete process.env.LUCA_PLUGINS
+      else process.env.LUCA_PLUGINS = prev
+    }
   })
 })

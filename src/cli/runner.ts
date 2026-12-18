@@ -99,11 +99,16 @@ export async function loadProjectPlugins(container: any) {
   const plugins = projectPlugins(container)
   // What this process loaded. The files can change while a long-lived host runs.
   container._projectPlugins = plugins
+  // The ones that threw. A typo'd name or a plugin that crashes in attach()
+  // must not stop the process; hosts read this to show what went wrong.
+  const failures: Array<{ entry: string; source: string; error: string }> = []
+  container._pluginFailures = failures
 
   for (const { entry, source } of plugins) {
     try {
       await container.feature('helpers').usePlugin(entry)
     } catch (err: any) {
+      failures.push({ entry, source, error: String(err?.message ?? err) })
       console.warn(`luca: failed to load plugin '${entry}' from ${source === '.env' ? 'LUCA_PLUGINS' : source}: ${err.message}`)
     }
   }

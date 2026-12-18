@@ -359,10 +359,16 @@ struct PluginsView: View {
                             VStack(alignment: .leading, spacing: KitTokens.Space.s2) {
                                 HStack(alignment: .firstTextBaseline, spacing: KitTokens.Space.s4) {
                                     Text(plugin.name).font(WorkbenchStyle.ui(KitTokens.TypeScale.md, weight: .semibold)).foregroundStyle(p.text.color)
-                                    if plugin.on != plugin.loaded {
+                                    if plugin.error != nil {
+                                        WorkbenchTag(text: "failed to load", color: p.bad.color)
+                                    } else if plugin.on != plugin.loaded {
                                         WorkbenchTag(text: plugin.on ? "on after a restart" : "still loaded until a restart", color: WorkbenchStyle.clashColor)
                                     }
                                     if plugin.isThisProject { WorkbenchTag(text: "this project", color: WorkbenchStyle.originColor("own")) }
+                                }
+                                if let error = plugin.error {
+                                    Text(error).font(WorkbenchStyle.code(KitTokens.TypeScale.xs)).foregroundStyle(p.bad.color)
+                                        .lineLimit(3).textSelection(.enabled)
                                 }
                                 HStack(spacing: KitTokens.Space.s3) {
                                     Image(systemName: plugin.link ? "link" : "folder").font(.system(size: 11)).foregroundStyle(p.textFaint.color)

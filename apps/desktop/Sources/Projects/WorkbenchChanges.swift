@@ -41,6 +41,8 @@ struct WorkbenchPlugins: Decodable, Equatable {
         /// The file that turns it on: `luca.yml` (committed) or `.env` (private). Nil when off.
         let source: String?
         let loaded: Bool
+        /// Why it threw when the host started. Optional so an older host still decodes.
+        let error: String?
         let entryValue: String
         let adds: [Adds]
         let addsText: String
