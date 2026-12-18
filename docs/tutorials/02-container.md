@@ -196,7 +196,12 @@ version: 0.1.0
 plugins:            # names under ~/.luca/plugins, or folder paths
   - my-plugin
 codingAssistant: claude
+assistants:         # the format of assistants/options.yml, which goes over this block
+  defaults:
+    provider: ${LUCA_PROVIDER:-openai}
 ```
+
+Values under `assistants:` can read the environment: `${VAR}`, or `${VAR:-fallback}` for when it is not set. `assistants/options.yml` takes the same syntax.
 
 The container reads it from the nearest folder that has one. A `package.json` in the same folder fills in whatever `luca.yml` leaves out, so an npm package keeps working as it is:
 

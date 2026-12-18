@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { FeatureEventsSchema, FeatureStateSchema, FeatureOptionsSchema } from '../../schemas/base.js'
 import { Feature } from '../feature.js'
+import { PROJECT_FILE } from '../project-manifest.js'
 import { WORKER_RUNTIME_MODULE, buildWorkerRuntime, downloadWorkerBundle, findWorkerBundle, workerSourceDir } from '../../worker/runtime-bundle.js'
 
 // ─── Schemas ────────────────────────────────────────────────────────────────
@@ -625,7 +626,7 @@ export class Cloudflare extends Feature<CloudflareState, CloudflareOptions> {
         return
       }
       const content = String(fs.readFile(file))
-      if (/^\s*(apiKey|api_key|token|secret)\s*:\s*\S+/im.test(content) && /\.ya?ml$/.test(file)) {
+      if (/^\s*(apiKey|api_key|token|secret)\s*:\s*(?!['"]?\$\{)\S+/im.test(content) && /\.ya?ml$/.test(file)) {
         warnings.push(`${relative(file)} looks like it holds a key in plain text, and it is bundled into the Worker. Prefer apiKeyEnv with a secret.`)
       }
       files[relative(file)] = content
@@ -644,6 +645,9 @@ export class Cloudflare extends Feature<CloudflareState, CloudflareOptions> {
     }
     const sharedOptions = paths.resolve(assistantsDir, 'options.yml')
     if (assistantFolders.length && fs.exists(sharedOptions)) bundleText(sharedOptions)
+    // luca.yml can hold the same options under `assistants:`
+    const projectFile = paths.resolve(cwd, PROJECT_FILE)
+    if (assistantFolders.length && fs.exists(projectFile)) bundleText(projectFile)
 
     // Compile project modules, one function each
     this.emit('progress', `Compiling ${moduleFiles.length} project module${moduleFiles.length === 1 ? '' : 's'}`)

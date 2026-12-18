@@ -7,6 +7,8 @@ import type { ConversationHistory, ConversationMeta, ConversationRecord } from '
 import type { InterceptorFn, InterceptorPoint, InterceptorPoints } from '../lib/interceptor-chain.js'
 import hashObject from '../../hash-object.js'
 import { deepMergeOptions } from '../lib/merge-options.js'
+import { expandEnvIn } from '../../node/env-vars.js'
+import { PROJECT_FILE, projectFileAssistants } from '../../node/project-manifest.js'
 import { parseSamplePrompts, type SamplePrompt } from '../lib/sample-prompts.js'
 import type { Helper } from '../../helper.js'
 import { RemoteAssistant, ISOLATION_OPTION_KEYS, type AssistantIsolation, type RemoteAssistantProcessOptions } from '../lib/remote-assistant.js'
@@ -55,8 +57,8 @@ export const AssistantsManagerEventsSchema = FeatureEventsSchema.extend({
 		z.string().describe('The assistant id'),
 	]).describe('Emitted when an assistant factory is registered at runtime'),
 	workspaceOptionsLoaded: z.tuple([
-		z.string().describe('Absolute path to the options.yml file that was loaded'),
-	]).describe('Emitted when assistants/options.yml is parsed into option overrides'),
+		z.string().describe('Absolute path to the file that was loaded'),
+	]).describe('Emitted when assistants/options.yml, or the assistants block of luca.yml when there is no options.yml, is parsed into option overrides'),
 	workspaceHooksLoaded: z.tuple([
 		z.string().describe('Absolute path to the hooks.ts file that was loaded'),
 	]).describe('Emitted when assistants/hooks.ts is imported'),
@@ -596,17 +598,23 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 	private _discoverySignature: string | null = null
 
 	/**
-	 * Parse `assistants/options.yml` (if present) and install its contents as
-	 * workspace option overrides. Keyed by assistant short name with a reserved
-	 * `defaults` key. Silent on missing/empty files; parse errors are logged
-	 * and swallowed so a malformed YAML file can't break discovery.
+	 * Install the workspace option overrides: the `assistants:` block of
+	 * `luca.yml`, with `assistants/options.yml` deep-merged over it. Both are
+	 * keyed by assistant short name with a reserved `defaults` key, and both
+	 * take `${VAR}` and `${VAR:-fallback}` in any value. Silent on missing or
+	 * empty files; parse errors are logged and swallowed so a malformed YAML
+	 * file can't break discovery.
 	 */
 	private _loadWorkspaceOptions(): void {
 		const { fs, paths } = this.container
 		const optionsPath = paths.resolve('assistants/options.yml')
+		const fromProjectFile = projectFileAssistants(this.container, String(this.container.cwd))
+		const projectFilePath = Object.keys(fromProjectFile).length ? paths.resolve(PROJECT_FILE) : null
 
 		if (!fs.exists(optionsPath)) {
+			this.setOptionOverrides(fromProjectFile)
 			this.state.set('workspaceOptionsPath', null)
+			if (projectFilePath) this.emit('workspaceOptionsLoaded', projectFilePath)
 			return
 		}
 
@@ -614,13 +622,15 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 			const yaml = this.container.feature('yaml')
 			const raw = fs.readFileSync(optionsPath, 'utf8') as string
 			const parsed = yaml.parse(raw)
-			if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-				this.setOptionOverrides(parsed as Record<string, any>)
-			}
+			const fromOptionsFile = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+				? (expandEnvIn(parsed, optionsPath) as Record<string, any>)
+				: {}
+			this.setOptionOverrides(deepMergeOptions(fromProjectFile, fromOptionsFile))
 			this.state.set('workspaceOptionsPath', optionsPath)
 			this.emit('workspaceOptionsLoaded', optionsPath)
 		} catch (err: any) {
 			console.error(`[assistantsManager] Failed to parse ${optionsPath}: ${err?.message || err}`)
+			this.setOptionOverrides(fromProjectFile)
 			this.state.set('workspaceOptionsPath', null)
 		}
 	}
@@ -690,7 +700,7 @@ export class AssistantsManager extends Feature<AssistantsManagerState, Assistant
 			const stripped = Object.keys(overrides).filter((k) => !declared.has(k) && !RESERVED_OVERRIDE_KEYS.has(k) && !ISOLATION_KEYS.has(k))
 			if (!stripped.length) continue
 			console.warn(
-				`[assistantsManager] assistants/options.yml → ${section}: unknown option${stripped.length > 1 ? 's' : ''} ` +
+				`[assistantsManager] assistant options (luca.yml or assistants/options.yml) → ${section}: unknown option${stripped.length > 1 ? 's' : ''} ` +
 				`${stripped.map((k) => `"${k}"`).join(', ')} will be ignored. ` +
 				`Nest assistant-specific settings under "config:" to reach them via assistant.config / assistant.setting().`
 			)

@@ -6,6 +6,7 @@ import type { FeatureState, FeatureOptions } from '../../feature'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { subprocessEnv } from '../../node/subprocess-env.js'
+import { expandEnv } from '../../node/env-vars.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js'
@@ -66,8 +67,6 @@ const McpServerConfigSchema = z.object({
 
 export type McpServerConfig = z.infer<typeof McpServerConfigSchema>
 
-const ENV_VAR_PATTERN = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g
-
 /**
  * Expand `${VAR}` and `${VAR:-default}` in every string of a config file's
  * servers, the same syntax Claude Code's .mcp.json uses, so one file can be
@@ -75,26 +74,10 @@ const ENV_VAR_PATTERN = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g
  * throws instead of passing the literal `${VAR}` along as a credential.
  */
 function expandEnvVars<T>(value: T, path: string): T {
-	const missing = new Set<string>()
-	const walk = (v: unknown): unknown => {
-		if (typeof v === 'string') {
-			return v.replace(ENV_VAR_PATTERN, (match, name: string, fallback: string | undefined) => {
-				const env = process.env[name]
-				if (env !== undefined) return env
-				if (fallback !== undefined) return fallback
-				missing.add(name)
-				return match
-			})
-		}
-		if (Array.isArray(v)) return v.map(walk)
-		if (v && typeof v === 'object') {
-			return Object.fromEntries(Object.entries(v).map(([k, inner]) => [k, walk(inner)]))
-		}
-		return v
-	}
-	const expanded = walk(value) as T
-	if (missing.size) {
-		throw new Error(`MCP config file "${path}" references unset environment variables: ${[...missing].join(', ')}`)
+	// Strings stay strings here: the server schema types every value as text.
+	const { value: expanded, missing } = expandEnv(value, { unset: 'keep', coerce: false })
+	if (missing.length) {
+		throw new Error(`MCP config file "${path}" references unset environment variables: ${missing.join(', ')}`)
 	}
 	return expanded
 }

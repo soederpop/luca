@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { FeatureStateSchema } from '../../schemas/base'
 import OpenAI from 'openai'
 import { lucaHome } from '../../setup/paths'
+import { expandEnvIn } from '../../node/env-vars.js'
+import { PROJECT_FILE } from '../../node/project-manifest.js'
 
 declare module 'luca/feature' {
   interface AvailableFeatures {
@@ -1576,13 +1578,16 @@ export class AntigravityTransport implements ModelTransport {
  *
  *   1. Built-in presets (`openai`, `anthropic`, `lmstudio`, `ollama`, `local`, …).
  *   2. YAML config files, loaded once when the feature is first created:
- *      `~/.luca/model-providers.yml` (per machine, honours `LUCA_HOME`) and the
- *      `providers:` section of `assistants/options.yml` (per project).
+ *      `~/.luca/model-providers.yml` (per machine, honours `LUCA_HOME`), then
+ *      `assistants.providers` in `luca.yml`, then the `providers:` section of
+ *      `assistants/options.yml` (both per project).
  *   3. Code — `registerLocal()` / `registerProfile()` from `luca.cli.ts`.
  *
  * A config file is a map of provider id → entry. An entry is either a
  * shorthand string or a full profile object, and `hosts:` names base URLs you
  * reuse. Hosts declared in the machine file are visible to the project file.
+ * Any value can read the environment with `${VAR}` or `${VAR:-fallback}`; a
+ * value that names an unset variable with no fallback is left out.
  *
  * ```yaml
  * # ~/.luca/model-providers.yml
@@ -1600,6 +1605,15 @@ export class AntigravityTransport implements ModelTransport {
  *   kind: tts                          # llm (default) | stt | tts — picks the apiMode
  *   baseURL: http://chief:8002
  *   defaultModel: kokoro
+ * ```
+ *
+ * ```yaml
+ * # luca.yml — same shape, under assistants.providers:
+ * assistants:
+ *   providers:
+ *     box:
+ *       baseURL: http://${BOX_HOST:-localhost}:8000/v1
+ *       apiKey: ${BOX_API_KEY}
  * ```
  *
  * ```yaml
@@ -1699,12 +1713,14 @@ export class ModelProviders extends Feature<ModelProvidersState> {
    * on the same provider id, so project config overrides machine config.
    *
    *   1. `<LUCA_HOME>/model-providers.yml` (default `~/.luca/model-providers.yml`)
-   *   2. `<cwd>/assistants/options.yml`, `providers:` section only
+   *   2. `<cwd>/luca.yml`, `assistants.providers` section only
+   *   3. `<cwd>/assistants/options.yml`, `providers:` section only
    */
   get configSources(): ModelProviderConfigSource[] {
     const { paths } = this.container
     return [
       { path: paths.resolve(lucaHome(), 'model-providers.yml') },
+      { path: paths.resolve(PROJECT_FILE), key: 'assistants.providers' },
       { path: paths.resolve('assistants/options.yml'), key: 'providers' },
     ]
   }
@@ -1852,8 +1868,11 @@ export class ModelProviders extends Feature<ModelProvidersState> {
     }
     if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return undefined
 
-    const section = source.key ? doc[source.key] : (isPlainObject(doc.providers) ? doc.providers : doc)
-    return isPlainObject(section) ? section : undefined
+    const keyed = source.key
+      ? source.key.split('.').reduce((at: any, key) => (isPlainObject(at) ? at[key] : undefined), doc)
+      : undefined
+    const section = source.key ? keyed : (isPlainObject(doc.providers) ? doc.providers : doc)
+    return isPlainObject(section) ? expandEnvIn(section, source.path) : undefined
   }
 
   /**

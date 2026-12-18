@@ -17,6 +17,15 @@
 # options schema). Common ones: model, temperature, maxTokens, provider,
 # providerOptions, historyMode, allowTools, forbidTools, injectTimestamps.
 #
+# The same keys also work under `assistants:` in luca.yml. This file goes over
+# that block, key by key.
+#
+# Any value, here or there, can read the environment:
+#   provider: ${LUCA_PROVIDER}           # the variable's value
+#   model: ${LUCA_MODEL:-gpt-5.4-mini}   # with a fallback
+# A value that names an unset variable with no fallback is left out, with a
+# warning, so the layer below it applies. Write $${VAR} for the literal text.
+#
 # Top-level keys must be REAL assistant options — unknown ones are stripped
 # by the options schema, and the manager warns at startup when it sees one.
 # For your own settings, nest them under `config:` (see below).

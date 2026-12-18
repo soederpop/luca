@@ -7,6 +7,8 @@
  * secrets and per-machine choices; `luca.yml` is committed, so it holds neither.
  */
 
+import { expandEnvIn } from './env-vars.js'
+
 export const PROJECT_FILE = 'luca.yml'
 
 /** Keys that say what the project is. Every other key is a setting. */
@@ -29,6 +31,9 @@ function parseProjectText(container: any, text: string): Record<string, any> {
   if (data === null || data === undefined) return {}
   if (typeof data !== 'object' || Array.isArray(data)) throw new Error('it must be a map of keys and values')
   pluginList(data.plugins)
+  if (data.assistants != null && (typeof data.assistants !== 'object' || Array.isArray(data.assistants))) {
+    throw new Error('assistants must be a map, in the format of assistants/options.yml')
+  }
   return data
 }
 
@@ -101,6 +106,19 @@ export function readManifestIn(container: any, dir: string): Record<string, any>
 
 export function fallbackManifest(container: any, dir: string): Record<string, any> {
   return { name: container.paths.basename(dir), version: '0.0.0', type: 'module' }
+}
+
+/**
+ * The `assistants:` block of a folder's `luca.yml`: assistant options in the
+ * format of `assistants/options.yml`, with `${VAR}` values filled in from the
+ * environment. `assistants/options.yml` goes over it, key by key.
+ */
+export function projectFileAssistants(container: any, dir: string): Record<string, any> {
+  const file = readProjectFile(container, dir)
+  if (file.error) warnProjectFile(file)
+  const block = file.data.assistants ?? file.data.luca?.assistants
+  if (!block || typeof block !== 'object' || Array.isArray(block)) return {}
+  return expandEnvIn(block, file.path) ?? {}
 }
 
 /** The entries of a `LUCA_PLUGINS` value. */
