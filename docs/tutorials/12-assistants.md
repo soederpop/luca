@@ -11,13 +11,13 @@ Assistants are AI-powered conversational agents defined by a file-based conventi
 
 ```
 assistants/my-assistant/
-├── CORE.md           # System prompt (required)
-├── tools.ts          # Tool definitions with Zod schemas
-├── hooks.ts          # Lifecycle event handlers
-└── docs/             # Internal documentation the assistant can search
-    ├── guide.md
-    └── faq.md
+├── CORE.md           # System prompt, with optional YAML frontmatter (required)
+├── tools.ts          # Tool definitions with Zod schemas, and the features it uses
+├── hooks.ts          # Lifecycle hooks
+└── skills/           # Skill folders the assistant brings with it
 ```
+
+`luca scaffold assistant my-assistant` writes a working folder to start from.
 
 ## CORE.md -- The System Prompt
 
@@ -35,43 +35,14 @@ Be polite and concise.
 
 ## tools.ts -- Tool Definitions
 
-Define functions that the assistant can call. Each tool has a Zod schema describing its parameters:
+Each tool is a key in `schemas` plus an exported function of the same name. The function gets one argument: the parsed options. `container` and `assistant` are globals in this file.
 
 ```typescript
-const { z } = require('zod')
+import { z } from 'zod'
+import type { Assistant, AGIContainer } from 'luca/agi'
+declare global { var assistant: Assistant; var container: AGIContainer }
 
-async function lookupOrder({ orderId }) {
-  // In a real app, query your database
-  return {
-    orderId,
-    status: 'shipped',
-    trackingNumber: 'ABC123',
-    estimatedDelivery: '2024-01-20',
-  }
-}
-
-async function createTicket({ subject, priority, description }) {
-  // Create a support ticket
-  const ticketId = `TICKET-${Date.now()}`
-  return {
-    ticketId,
-    subject,
-    priority,
-    message: `Ticket ${ticketId} created successfully`,
-  }
-}
-
-async function searchProducts({ query, category }) {
-  // Search product catalog
-  return {
-    results: [
-      { name: 'Widget Pro', price: 29.99, inStock: true },
-      { name: 'Widget Lite', price: 19.99, inStock: false },
-    ],
-  }
-}
-
-const schemas = {
+export const schemas = {
   lookupOrder: z.object({
     orderId: z.string().describe('The order ID to look up'),
   }).describe('Look up an order by its ID to get status and tracking info'),
@@ -81,74 +52,63 @@ const schemas = {
     priority: z.enum(['low', 'medium', 'high']).describe('Ticket priority'),
     description: z.string().describe('Detailed description of the issue'),
   }).describe('Create a new support ticket'),
-
-  searchProducts: z.object({
-    query: z.string().describe('Search terms'),
-    category: z.string().optional().describe('Product category filter'),
-  }).describe('Search the product catalog'),
 }
 
-module.exports = { lookupOrder, createTicket, searchProducts, schemas }
+export async function lookupOrder({ orderId }: z.infer<typeof schemas.lookupOrder>) {
+  // In a real app, query your database
+  return { orderId, status: 'shipped', trackingNumber: 'ABC123' }
+}
+
+export async function createTicket({ subject, priority }: z.infer<typeof schemas.createTicket>) {
+  const ticketId = `TICKET-${Date.now()}`
+  return { ticketId, subject, priority, message: `Ticket ${ticketId} created` }
+}
+
+// Tools from container features. container.features.availableToolsProviders lists them.
+export const use = [
+  container.feature('fileTools').toTools({ only: ['readFile', 'searchFiles'] }),
+]
 ```
 
-**Important:** The function name must match the key in the `schemas` object. The `.describe()` on the schema object itself becomes the tool description that the AI model sees.
+**Important:** The `.describe()` on the schema object is the tool description the model sees. Every exported function becomes a tool, so do not export helper functions.
 
 ## hooks.ts -- Lifecycle Hooks
 
-React to assistant events:
+Each exported function is named after an assistant event. The first argument is always the assistant.
 
 ```typescript
-function started() {
+import type { Assistant } from 'luca/agi'
+
+export function started(assistant: Assistant) {
   console.log('[assistant] Session started')
 }
 
-function response(text) {
-  // Called when the assistant produces a text response
-  console.log(`[assistant] ${text.slice(0, 100)}...`)
+// Before each tool call. Set ctx.skip and ctx.result to answer the call yourself.
+export function beforeToolCall(assistant: Assistant, ctx: any) {
+  console.log(`[assistant] Calling tool: ${ctx.name}`, ctx.args)
 }
 
-function toolCall(name, args) {
-  // Called before a tool is executed
-  console.log(`[assistant] Calling tool: ${name}`, args)
+export function answered(assistant: Assistant, reply: string) {
+  console.log(`[assistant] ${reply.slice(0, 100)}...`)
 }
-
-function error(err) {
-  console.error('[assistant] Error:', err.message)
-}
-
-module.exports = { started, response, toolCall, error }
 ```
 
-## docs/ -- Internal Documentation
+## Reference Material
 
-The `docs/` folder contains markdown files that the assistant can search using the built-in `researchInternalDocs` tool. This is automatically injected -- you don't need to define it in tools.ts.
-
-```
-docs/
-├── billing-faq.md
-├── product-catalog.md
-├── return-policy.md
-└── troubleshooting.md
-```
-
-In CORE.md, instruct the assistant to use it:
-
-```markdown
-When asked about products, billing, or policies, always use the
-researchInternalDocs tool first to find accurate information before answering.
-```
+To let the assistant read the project's documents, give it a feature that has tools for that, in the `use` export: `container.feature('docsReader', { contentDb: container.paths.resolve('docs') })` for the `docs/` folder, or `container.feature('skillsLibrary', { locations, only })` for skill folders. In CORE.md, tell the assistant to look things up before it answers.
 
 ## Using the Assistant
 
 ### In a Script
 
-```typescript
-import container from 'luca'
+Create the assistant through the `assistantsManager`, so the project's `assistants/options.yml` and model provider settings apply:
 
-const assistant = container.feature('assistant', {
-  folder: 'assistants/my-assistant',
-  model: 'gpt-4o',
-})
+```typescript
+import container from 'luca/agi'
+
+const manager = container.feature('assistantsManager')
+await manager.discover()
+const assistant = manager.create('my-assistant')
 
 // Ask a question
 const answer = await assistant.ask('What is the return policy?')
@@ -157,9 +117,6 @@ console.log(answer)
 // Multi-turn conversation
 const follow = await assistant.ask('And how long does the refund take?')
 console.log(follow)
-
-// Save the conversation
-await assistant.save({ title: 'Return policy inquiry' })
 ```
 
 ### In an Endpoint
@@ -180,10 +137,9 @@ export const postSchema = z.object({
 })
 
 export async function post(params: z.infer<typeof postSchema>, ctx: EndpointContext) {
-  const assistant = ctx.container.feature('assistant', {
-    folder: 'assistants/my-assistant',
-    model: 'gpt-4o',
-  })
+  const manager = ctx.container.feature('assistantsManager')
+  await manager.discover()
+  const assistant = manager.create('my-assistant')
 
   const answer = await assistant.ask(params.question)
   return { answer }
@@ -193,10 +149,7 @@ export async function post(params: z.infer<typeof postSchema>, ctx: EndpointCont
 ### Streaming Responses
 
 ```typescript
-const assistant = container.feature('assistant', {
-  folder: 'assistants/my-assistant',
-  model: 'gpt-4o',
-})
+const assistant = container.feature('assistantsManager').create('my-assistant')
 
 // Listen for chunks as they arrive
 assistant.on('chunk', (text) => {
@@ -210,6 +163,6 @@ await assistant.ask('Explain quantum computing')
 
 1. **Write focused CORE.md prompts** -- tell the assistant exactly what it is and what it should/shouldn't do
 2. **Keep tools simple** -- each tool should do one thing. The AI model is better at composing simple tools than using complex ones
-3. **Use docs/ liberally** -- put all reference material in docs/ so the assistant can look things up rather than relying on the model's training data
+3. **Give it reference material** -- a docs or skills feature in `use` lets the assistant look things up rather than rely on the model's training data
 4. **Use Zod `.describe()`** -- the descriptions on schemas and fields are what the model sees to decide when and how to call tools
 5. **Test with real questions** -- ask the assistant the kinds of things real users will ask

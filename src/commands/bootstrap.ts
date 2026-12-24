@@ -20,7 +20,7 @@ declare module '../command.js' {
 
 export const argsSchema = CommandOptionsSchema.extend({
 	output: z.string().default('.').describe('Output folder path (defaults to cwd)'),
-	'update-skill': z.boolean().default(false).describe('Only update the Luca skills in .claude/skills of the current project (luca-framework, luca-browser, luca-server, luca-models)'),
+	'update-skill': z.boolean().default(false).describe('Only update the Luca skills in .claude/skills of the current project (luca-framework, luca-browser, luca-server, luca-models, luca-assistants)'),
 	'use-plugins': z.string().optional().describe('Comma-separated plugins to auto-load; written to luca.yml, which is committed. List private plugins as LUCA_PLUGINS in .env instead'),
 	setup: z.boolean().optional().describe('Run `luca setup` afterward to install local semantic search (native addon + embedding model). Use --no-setup to skip the prompt; omitted = ask in an interactive terminal.'),
 })

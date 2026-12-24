@@ -54,7 +54,7 @@ These save the most turns:
 
 Read [.claude/skills/luca-framework/SKILL.md](.claude/skills/luca-framework/SKILL.md) for the execution contract, task-to-example routes, and development workflow. Framework detail lives there, not in this file. The tutorials named below are in `.claude/skills/luca-framework/references/tutorials/`.
 
-For a web page or frontend, read [.claude/skills/luca-browser/SKILL.md](.claude/skills/luca-browser/SKILL.md) first. For an API route, a WebSocket or a service that stays up, read [.claude/skills/luca-server/SKILL.md](.claude/skills/luca-server/SKILL.md) first. Both build on one working app that you can copy from. When an assistant has no model, or needs a different one, read [.claude/skills/luca-models/SKILL.md](.claude/skills/luca-models/SKILL.md).
+For a web page or frontend, read [.claude/skills/luca-browser/SKILL.md](.claude/skills/luca-browser/SKILL.md) first. For an API route, a WebSocket or a service that stays up, read [.claude/skills/luca-server/SKILL.md](.claude/skills/luca-server/SKILL.md) first. Both build on one working app that you can copy from. To build or change an assistant, read [.claude/skills/luca-assistants/SKILL.md](.claude/skills/luca-assistants/SKILL.md) first. When an assistant has no model, or needs a different one, read [.claude/skills/luca-models/SKILL.md](.claude/skills/luca-models/SKILL.md).
 
 - Find a capability: `luca describe --query "what I need to do" --limit 4`.
 - Inspect a helper or one member: `luca describe fs`, `luca describe fs.readFile`.
@@ -91,7 +91,7 @@ Use `luca serve --setup <file>` when the server needs more than routes and stati
 
 ## Assistants and model routing
 
-`assistants/<name>/CORE.md` is an assistant's system prompt, with optional `tools.ts` and `hooks.ts`. `luca chat <name>` runs it. See `12-assistants.md`.
+`assistants/<name>/CORE.md` is an assistant's system prompt, with optional `tools.ts` and `hooks.ts`. `luca chat <name>` runs it. See the `luca-assistants` skill.
 
 `assistants/options.yml` changes assistants without editing them. Later layers win: CORE.md frontmatter, then `defaults:` (every assistant), then `<name>:` (one assistant), then options passed in code, then `beforeAssistantCreated()` in `assistants/hooks.ts`. The file can also hide an assistant with `disabled` and carry your own settings under `config:`. Unknown top-level keys are dropped with a warning. The same keys also work under `assistants:` in `luca.yml`; `assistants/options.yml` goes over that block. Any value in either file can read the environment with `${VAR}` or `${VAR:-fallback}`. A value that names an unset variable with no fallback is left out.
 
@@ -120,7 +120,7 @@ Some users work in Luca Desktop, a keyboard-first app for a Luca project. Any pa
 
 ## This file
 
-Project conventions belong here. `CLAUDE.md` only imports this file, so every coding agent reads the same instructions. After a Luca upgrade, `luca bootstrap --update-skill` replaces the `luca-framework`, `luca-browser`, `luca-server` and `luca-models` skill folders and does not change this file. Keep nothing of your own inside those folders.
+Project conventions belong here. `CLAUDE.md` only imports this file, so every coding agent reads the same instructions. After a Luca upgrade, `luca bootstrap --update-skill` replaces the `luca-framework`, `luca-browser`, `luca-server`, `luca-models` and `luca-assistants` skill folders and does not change this file. Keep nothing of your own inside those folders.
 
 ## Git strategy
 

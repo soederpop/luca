@@ -171,4 +171,4 @@ luca eval "const manager = container.feature('assistantsManager'); await manager
 
 Both commands call the model, so each one uses a little of a paid or metered allowance.
 
-To build the assistant itself, its prompt and its tools, read [assistant authoring](../luca-framework/references/tutorials/12-assistants.md).
+To build the assistant itself, its prompt and its tools, read the [luca-assistants skill](../luca-assistants/SKILL.md).
