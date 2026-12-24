@@ -510,26 +510,42 @@ export class FileTools extends Feature {
 
 	/**
 	 * When an assistant uses fileTools, inject system prompt guidance
-	 * about how to use the tools effectively.
+	 * about how to use the tools effectively. The guidance names only the
+	 * tools the assistant was given, so a read-only bundle from
+	 * `toTools({ only })` is not told to edit or write.
 	 */
-	override setupToolsConsumer(consumer: Helper) {
-		if (typeof (consumer as any).addSystemPromptExtension === 'function') {
-			(consumer as any).addSystemPromptExtension('fileTools', [
-				'## File Tools',
-				'',
-				'All paths are relative to the project root unless they start with /.',
-				'',
-				'**Before modifying code:** Always read the file first. Use `searchFiles` to find where something is defined before making changes. Use `listDirectory` to verify paths exist before assuming.',
-				'',
-				'**Editing files:** Prefer `editFile` over `writeFile` for existing files — it makes surgical replacements. The `oldString` must appear exactly once in the file (unless using `replaceAll`). If your match isn\'t unique, include more surrounding context to make it unique. Never guess at file contents — read first, then edit.',
-				'',
-				'**Finding things:** Use `findFiles` to locate files by name or glob pattern (e.g. "**/*.test.ts"). Use `searchFiles` to find specific content inside files (grep). These are different tools for different questions: "where is the file?" vs "where is this code?".',
-				'',
-				'**Large files:** Use `readFile` with `offset` and `limit` to read portions. Don\'t load a 5000-line file when you only need lines 100-150.',
-				'',
-				'**`writeFile` is destructive** — it overwrites the entire file. Only use it for creating new files or when you intend a complete rewrite.',
-			].join('\n'))
+	override setupToolsConsumer(consumer: Helper, tools?: string[]) {
+		if (typeof (consumer as any).addSystemPromptExtension !== 'function') return
+		const has = (name: string) => !tools || tools.includes(name)
+		const both = (a: string, b: string) => has(a) && has(b)
+		const sections: string[] = ['All paths are relative to the project root unless they start with /.']
+
+		if (has('editFile') || has('writeFile')) {
+			const lookFirst = [
+				has('searchFiles') ? 'Use `searchFiles` to find where something is defined before making changes.' : '',
+				has('listDirectory') ? 'Use `listDirectory` to verify paths exist before assuming.' : '',
+			].filter(Boolean).join(' ')
+			const advice = `${has('readFile') ? 'Always read the file first. ' : ''}${lookFirst}`.trim()
+			if (advice) sections.push(`**Before modifying code:** ${advice}`)
 		}
+		if (has('editFile')) {
+			sections.push(`**Editing files:** ${has('writeFile') ? 'Prefer \`editFile\` over \`writeFile\` for existing files — it makes surgical replacements. ' : 'Use \`editFile\` for surgical replacements. '}The \`oldString\` must appear exactly once in the file (unless using \`replaceAll\`). If your match isn't unique, include more surrounding context to make it unique. Never guess at file contents — read first, then edit.`)
+		}
+		if (both('findFiles', 'searchFiles')) {
+			sections.push('**Finding things:** Use `findFiles` to locate files by name or glob pattern (e.g. "**/*.test.ts"). Use `searchFiles` to find specific content inside files (grep). These are different tools for different questions: "where is the file?" vs "where is this code?".')
+		} else if (has('findFiles')) {
+			sections.push('**Finding things:** Use `findFiles` to locate files by name or glob pattern (e.g. "**/*.test.ts").')
+		} else if (has('searchFiles')) {
+			sections.push('**Finding things:** Use `searchFiles` to find specific content inside files (grep).')
+		}
+		if (has('readFile')) {
+			sections.push("**Large files:** Use `readFile` with `offset` and `limit` to read portions. Don't load a 5000-line file when you only need lines 100-150.")
+		}
+		if (has('writeFile')) {
+			sections.push('**`writeFile` is destructive** — it overwrites the entire file. Only use it for creating new files or when you intend a complete rewrite.')
+		}
+
+		;(consumer as any).addSystemPromptExtension('fileTools', ['## File Tools', ...sections].join('\n\n'))
 	}
 }
 

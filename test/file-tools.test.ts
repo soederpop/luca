@@ -28,6 +28,33 @@ describe('FileTools', () => {
 		rmSync(tmpDir, { recursive: true, force: true })
 	})
 
+	describe('prompt guidance', () => {
+		const guidanceFor = (options?: { only?: string[]; except?: string[] }) => {
+			const container = new AGIContainer()
+			let text = ''
+			const consumer = { addSystemPromptExtension: (_key: string, value: string) => { text = value } }
+			container.feature('fileTools').toTools(options).setup!(consumer as any)
+			return text
+		}
+
+		it('names every tool for an unfiltered bundle', () => {
+			const text = guidanceFor()
+			for (const name of ['readFile', 'editFile', 'writeFile', 'searchFiles', 'findFiles', 'listDirectory']) expect(text).toContain(name)
+		})
+
+		it('names only the tools a filtered bundle gives', () => {
+			const text = guidanceFor({ only: ['readFile', 'listDirectory'] })
+			expect(text).toContain('readFile')
+			for (const name of ['editFile', 'writeFile', 'searchFiles', 'findFiles']) expect(text).not.toContain(name)
+		})
+
+		it('follows except as well as only', () => {
+			const text = guidanceFor({ except: ['writeFile', 'deleteFile'] })
+			expect(text).toContain('editFile')
+			expect(text).not.toContain('writeFile')
+		})
+	})
+
 	describe('lockToFolder', () => {
 		it('allows reads inside the locked folder', async () => {
 			const container = new AGIContainer({ cwd: tmpDir })

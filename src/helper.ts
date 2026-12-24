@@ -352,8 +352,9 @@ export abstract class Helper<T extends HelperState = HelperState, K extends Help
    * The default implementation is a no-op.
    *
    * @param consumer - The helper instance that is consuming this helper's tools
+   * @param tools - The tool names the consumer gets, when it took a filtered bundle from `toTools({ only, except })`. Undefined means every tool. Guidance you add should name only these.
    */
-  setupToolsConsumer(consumer: Helper): void {}
+  setupToolsConsumer(consumer: Helper, tools?: string[]): void {}
 
   /**
    * Collect all tools from the inheritance chain and instance, returning
@@ -427,7 +428,8 @@ export abstract class Helper<T extends HelperState = HelperState, K extends Help
     // function so consumers of toTools() can call it without needing the helper ref
     const proto = Object.getPrototypeOf(this)
     if (proto && proto.constructor !== Helper && typeof this.setupToolsConsumer === 'function' && this.setupToolsConsumer !== Helper.prototype.setupToolsConsumer) {
-      result.setup = (consumer: Helper) => this.setupToolsConsumer(consumer)
+      const filtered = options?.only || options?.except ? [...names] : undefined
+      result.setup = (consumer: Helper) => this.setupToolsConsumer(consumer, filtered)
     }
 
     return result

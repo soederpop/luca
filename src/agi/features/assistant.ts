@@ -2397,6 +2397,10 @@ export class Assistant extends Feature<AssistantState, AssistantOptions> {
 
 			if (ctx.skip) {
 				const result = ctx.result ?? JSON.stringify({ skipped: true })
+				// The model did make this call, so listeners see it before its result,
+				// as for a call that ran. Without it a hook-answered call has a result and no call.
+				await this.triggerHook('toolCall', ctx.name, ctx.args, callId)
+				this.emit('toolCall', ctx.name, ctx.args, callId)
 				await this.triggerHook('toolResult', ctx.name, result, callId)
 				this.emit('toolResult', ctx.name, result, callId)
 				return result

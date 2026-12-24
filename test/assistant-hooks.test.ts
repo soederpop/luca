@@ -261,6 +261,23 @@ describe('Assistant tool hooks', () => {
 		expect(result).toBe('skipped-by-hook')
 	})
 
+	it('a call that a hook answers is still reported as a call, before its result', async () => {
+		const assistant = makeAssistant({
+			beforeToolCall: async (_asst: any, ctx: any) => {
+				ctx.skip = true
+				ctx.result = 'refused'
+			},
+		})
+		await assistant.start()
+
+		const seen: any[] = []
+		assistant.on('toolCall', (name: string, args: any) => seen.push(['call', name, args]))
+		assistant.on('toolResult', (name: string, result: any) => seen.push(['result', name, result]))
+		await assistant.conversation.toolExecutor!('echo', { text: 'hi' }, async () => 'never')
+
+		expect(seen).toEqual([['call', 'echo', { text: 'hi' }], ['result', 'echo', 'refused']])
+	})
+
 	it('afterToolCall can modify the result via ctx mutation', async () => {
 		const assistant = makeAssistant({
 			afterToolCall: async (_asst: any, ctx: any) => {

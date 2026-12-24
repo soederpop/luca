@@ -96,7 +96,7 @@ luca eval "const bundle = container.feature('fileTools').toTools(); const tools 
 ```
 
 - **Give the fewest tools that do the job.** `toTools({ only: [...] })` picks them. A whole feature can add ten tools, and each one costs prompt space in every request. `fileTools` includes `writeFile` and `deleteFile`; `processManager` runs any shell command.
-- **A feature can add its own guidance to the system prompt.** `fileTools` does. That text does not shrink with `only`: it can name tools the assistant does not have. Read the prompt in the check below, and say in CORE.md which tools are not there.
+- **A feature can add its own guidance to the system prompt.** `fileTools` does. Read the prompt in the check below, so you know what the model is told.
 - **There is one `use` array.** Put every entry from the examples below in it.
 - **`use` takes anything that has `toTools()`:** a feature, the result of `toTools()`, or an entity (below).
 - **For one chat only:** `luca chat <name> --use processManager`.
@@ -231,7 +231,7 @@ A tool is `{ handler, parameters, description }`, so the call is `tools.<name>.h
 luca eval "const manager = container.feature('assistantsManager'); await manager.discover(); const turn = await manager.testAssistant({ name: 'helper', message: 'How many lines are in package.json?' }); turn"
 ```
 
-It answers `reply`, `toolCalls` (the name and arguments of each call) and `availableTools`. **An empty `toolCalls` with a confident reply means the model guessed.** Make the tool's description or CORE.md say more plainly when to call it. One exception: a call that a `beforeToolCall` hook answered with `ctx.skip` is not in `toolCalls`. Its result is in the reply. A small local model misses tool calls far more often than a hosted one.
+It answers `reply`, `toolCalls` (the name and arguments of each call) and `availableTools`. **An empty `toolCalls` with a confident reply means the model guessed.** Make the tool's description or CORE.md say more plainly when to call it. A call that a `beforeToolCall` hook answered with `ctx.skip` is in `toolCalls` too: the model made it. A small local model misses tool calls far more often than a hosted one.
 
 `luca prompt helper question.md` does the same from a file and prints each tool call as it happens. `luca chat helper` is the full chat, for a person in a terminal: tell them to try it.
 
