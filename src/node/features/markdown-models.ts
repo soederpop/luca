@@ -54,8 +54,15 @@ export type ExtractorKind = 'text' | 'list' | 'code'
  *
  * Blocks run in the luca VM with `z`, `section`, `hasMany`, `belongsTo`,
  * `AstQuery`, `toString`, `extract` (ready-made section extractors:
- * `extract.text`, `extract.list`, `extract.code`), `container`, and every
- * registered model in scope.
+ * `extract.text`, `extract.list`, `extract.code`), `Document`, `container`,
+ * and every registered model in scope.
+ *
+ * All the markdown files share one scope, and load in the order
+ * `sourceFiles()` gives: `models.md`, then `models/` sorted by name. So a
+ * helper that an early file declares (`models/_shared.md`) is in scope in
+ * the later ones, and two files cannot declare the same name. A model in a
+ * file that loads later is not there yet while a block runs, so refer to it
+ * lazily: `belongsTo(() => Project)`.
  *
  * A `docs/models/*.ts` file has every exported model definition registered,
  * the same as in `models.ts`.
@@ -302,11 +309,14 @@ export class MarkdownModels extends Feature<MarkdownModelsState, MarkdownModelsO
 
     const errors: MarkdownModelsState['errors'] = []
     const defined = new Map<string, { def: any; file: string }>()
+    // One VM context for all the markdown files. register() writes each new
+    // model into it, so a lazy reference to a model in a later file resolves.
+    const context = this.createScope(docs)
 
     for (const { file } of sources) {
       try {
-        if (file.endsWith('.md')) await this.loadFile(file, docs, defined, errors)
-        else this.loadModule(file, docs, defined, errors)
+        if (file.endsWith('.md')) await this.loadFile(file, docs, defined, errors, context)
+        else this.loadModule(file, docs, defined, errors, context)
       } catch (error: any) {
         errors.push({ file, model: null, message: error?.message ?? String(error) })
       }
@@ -343,7 +353,7 @@ export class MarkdownModels extends Feature<MarkdownModelsState, MarkdownModelsO
    * Register one model. Returns the definition, or null when the name is
    * taken by models.ts or by an earlier workspace model.
    */
-  private register(def: any, file: string, docs: any, defined: Map<string, { def: any; file: string }>, errors: MarkdownModelsState['errors']): any {
+  private register(def: any, file: string, docs: any, defined: Map<string, { def: any; file: string }>, errors: MarkdownModelsState['errors'], context: any): any {
     const collection = docs.collection
     if (collection.getModelDefinition(def.name) && !this._owned.has(def.name)) {
       errors.push({ file, model: def.name, message: 'A model with this name already exists in models.ts. This model was skipped.' })
@@ -356,6 +366,7 @@ export class MarkdownModels extends Feature<MarkdownModelsState, MarkdownModelsO
     collection.register(def)
     this._owned.add(def.name)
     defined.set(def.name, { def, file })
+    context[def.name] = def
     return def
   }
 
@@ -363,7 +374,7 @@ export class MarkdownModels extends Feature<MarkdownModelsState, MarkdownModelsO
    * Load a `docs/models/*.ts` file and register every model it exports. The
    * VM loader runs the file again on each call, so edits apply on refresh.
    */
-  private loadModule(file: string, docs: any, defined: Map<string, { def: any; file: string }>, errors: MarkdownModelsState['errors']) {
+  private loadModule(file: string, docs: any, defined: Map<string, { def: any; file: string }>, errors: MarkdownModelsState['errors'], context: any) {
     docs._seedContentbaseVirtualModules?.()
     const vm = this.container.feature('vm') as any
     if (!vm.modules.has('contentbase')) vm.defineModule('contentbase', docs.contentbase)
@@ -371,18 +382,15 @@ export class MarkdownModels extends Feature<MarkdownModelsState, MarkdownModelsO
     for (const value of Object.values(exports) as any[]) {
       // Same test contentbase applies to the exports of models.ts.
       const isModel = value && typeof value === 'object' && typeof value.name === 'string' && typeof value.prefix === 'string' && 'meta' in value
-      if (isModel) this.register(value, file, docs, defined, errors)
+      if (isModel) this.register(value, file, docs, defined, errors, context)
     }
   }
 
-  /** Run one file's blocks in order and register a model for each `##`. */
-  private async loadFile(file: string, docs: any, defined: Map<string, { def: any; file: string }>, errors: MarkdownModelsState['errors']) {
+  /** The VM context the blocks of every markdown model file run in. */
+  private createScope(docs: any): any {
     const cb = docs.contentbase
     const collection = docs.collection
     const vm = this.container.feature('vm') as any
-    const transpiler = this.container.feature('transpiler') as any
-    const doc = await docs.parseMarkdownAtPath(file)
-
     const scope: Record<string, any> = {
       console,
       container: this.container,
@@ -392,10 +400,21 @@ export class MarkdownModels extends Feature<MarkdownModelsState, MarkdownModelsO
       belongsTo: cb.belongsTo,
       AstQuery: cb.AstQuery,
       toString: cb.toString,
+      Document: cb.Document,
       extract: this.extractors(docs),
     }
     for (const def of collection.modelDefinitions) scope[def.name] = def
     const context = vm.createContext(scope)
+    return context
+  }
+
+  /** Run one file's blocks in order and register a model for each `##`. */
+  private async loadFile(file: string, docs: any, defined: Map<string, { def: any; file: string }>, errors: MarkdownModelsState['errors'], context: any) {
+    const cb = docs.contentbase
+    const vm = this.container.feature('vm') as any
+    const transpiler = this.container.feature('transpiler') as any
+    const doc = await docs.parseMarkdownAtPath(file)
+
 
     const run = async (node: any) => {
       const loader = node.lang.startsWith('t') ? 'ts' : 'js'
@@ -416,8 +435,7 @@ export class MarkdownModels extends Feature<MarkdownModelsState, MarkdownModelsO
       try {
         const description = model.description.join('\n\n')
         const def = cb.defineModel(model.name, { ...(description ? { description } : {}), ...model.config })
-        // Later models in this file can refer to this one by name.
-        if (this.register(def, file, docs, defined, errors)) context[model.name] = def
+        this.register(def, file, docs, defined, errors, context)
       } catch (error: any) {
         errors.push({ file, model: model.name, message: error?.message ?? String(error) })
       }

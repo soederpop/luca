@@ -96,4 +96,18 @@ describe('contentDb workspace models', () => {
     await docs.reload()
     expect(models.state.get('models')).toEqual(['Account'])
   })
+
+  it('shares one scope across files, so helpers and later models resolve', async () => {
+    const { docs, models } = project({
+      // idea.md sorts first, so Project does not exist while its block runs.
+      'models/_shared.md': "```ts\nconst slugOf = (doc: any) => doc.meta.project\n```\n",
+      'models/idea.md': "## Idea\n\n```ts\n({ prefix: 'ideas', relationships: { project: belongsTo(() => Project, { foreignKey: slugOf }) } })\n```\n",
+      'models/project.md': "## Project\n\n```ts\n({ prefix: 'projects', relationships: { ideas: hasMany(() => Idea, { foreignKey: 'project' }) } })\n```\n",
+    })
+    await docs.load()
+    expect(models.state.get('errors')).toEqual([])
+    const { Idea, Project } = docs.models
+    expect(Idea.relationships.project.target()).toBe(Project)
+    expect(Project.relationships.ideas.target()).toBe(Idea)
+  })
 })
