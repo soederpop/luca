@@ -64,7 +64,7 @@ cp "$ROOT_DIR/Resources/highlight.min.js" "$ROOT_DIR/Resources/highlight.js-LICE
 # Assistants the app installs into ~/.luca/assistants on launch
 # (Sources/App/BundledAssistants.swift), so every Luca project has them.
 # lucaArchitect and its other skills live in assistants/lucaArchitect here. The
-# luca-framework skill and the skills beside it (luca-browser) are the ones
+# luca-framework skill and the skills beside it (luca-browser, luca-server, luca-models) are the ones
 # this checkout's `luca bootstrap --update-skill` writes, so they always
 # match the repo. They link to each other, so they ship together. The stamp is a hash
 # of the files, so the app replaces an installed copy only when the content

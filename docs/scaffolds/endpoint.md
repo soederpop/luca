@@ -115,23 +115,33 @@ You can also export `deleteSchema` and `deleteRateLimit` for validation and rate
 A CRUD endpoint for a resource (no external imports needed):
 
 ```ts
+import { z } from 'zod'
+import type { EndpointContext } from 'luca'
+
 export const path = '/api/{{camelName}}'
 export const description = '{{description}}'
 export const tags = ['{{camelName}}']
 
-export async function get(params: any, ctx: any) {
-  return { items: [], total: 0 }
+// Query values are strings, so coerce numbers.
+export const getSchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50).describe('Max items to return'),
+})
+
+export async function get({ limit }: z.infer<typeof getSchema>, ctx: EndpointContext) {
+  return { items: [], total: 0, limit }
 }
 
-export async function post(params: any, ctx: any) {
-  return { item: { id: '1', ...params }, message: 'Created' }
+export const postSchema = z.object({
+  name: z.string().trim().min(1).describe('Name of the new item'),
+})
+
+export async function post(params: z.infer<typeof postSchema>, ctx: EndpointContext) {
+  ctx.response.status(201)
+  return { item: { id: '1', ...params } }
 }
 
-const del = async (params: any, ctx: any) => {
-  const { id } = ctx.params
-  return { message: `Deleted ${id}` }
-}
-export { del as delete }
+// One item (get, put, delete by id) needs its own file with `:id` in the
+// path. See "Dynamic Route Example" in `luca scaffold endpoint --tutorial`.
 ```
 
 ## Dynamic Route Example

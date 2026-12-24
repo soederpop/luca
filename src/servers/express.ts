@@ -241,6 +241,16 @@ export class ExpressServer<T extends ServerState = ServerState, K extends Expres
       app.use(express.json({ limit: "500mb" }))
       app.use(express.urlencoded({ extended: true, limit: "500mb", parameterLimit: 50000 }))
 
+      // A body the parsers reject answers JSON like every endpoint error does.
+      // Express would answer an HTML page with a stack trace from this process.
+      app.use((err: any, _req: any, res: any, next: any) => {
+        // body-parser marks its errors with a `type` and a status. Anything else is not ours.
+        if (typeof err?.type !== 'string' || typeof err.status !== 'number') return next(err)
+        const status = err.status
+        const error = err.type === 'entity.parse.failed' ? 'The request body is not valid JSON' : String(err.message || 'The request body could not be read')
+        res.status(status).json({ error })
+      })
+
       // The Luca Desktop kit (/_luca/desktop/kit.css, kit.js): a page on any Luca server can be a tile.
       app.use(desktopKitMiddleware())
       
@@ -429,8 +439,8 @@ export class ExpressServer<T extends ServerState = ServerState, K extends Expres
     /**
      * Discover and mount every endpoint module in a directory (recursive
      * `**\/*.ts` scan). This is how `luca serve` wires up a project's
-     * `endpoints/` folder. Each file must export a `path` string (files
-     * without one are silently skipped) plus handler functions named after
+     * `endpoints/` folder. Each file must export a `path` string (a file
+     * without one is skipped, with a warning when it exports handlers) plus handler functions named after
      * HTTP methods. Modules are loaded through the helpers feature's VM-aware
      * loader, so this works from the compiled binary too. A file that fails
      * to load logs an error and is skipped — it does not abort the others.
@@ -470,6 +480,12 @@ export class ExpressServer<T extends ServerState = ServerState, K extends Expres
           const endpointModule: EndpointModule = mod.default || mod
 
           if (!endpointModule.path) {
+            // A support module is fine. A file with handlers and no path is a
+            // mistake, and its routes would be missing with nothing to say why.
+            const handlers = ['get', 'post', 'put', 'patch', 'delete'].filter((method) => typeof (endpointModule as any)[method] === 'function')
+            if (handlers.length) {
+              console.warn(`[endpoints] ${file} exports ${handlers.join(', ')} but no \`path\`, so it is not mounted. Add: export const path = '/api/...'`)
+            }
             continue
           }
 

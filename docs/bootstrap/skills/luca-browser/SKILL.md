@@ -1,6 +1,6 @@
 ---
 name: luca-browser
-description: Build web pages and frontends with Luca's browser container. Covers single HTML files with no build step, React apps with the luca/react hooks, live updates over WebSocket, and browser features such as speech, encryption and in-page models. Use when a project that has Luca needs a page, dashboard, form or web UI, or when code imports luca/web or luca/react. For the server side and the CLI, use luca-framework.
+description: Build web pages and frontends with Luca's browser container. Covers single HTML files with no build step, React apps with the luca/react hooks, live updates over WebSocket, and browser features such as speech, encryption and in-page models. Use when a project that has Luca needs a page, dashboard, form or web UI, or when code imports luca/web or luca/react. For the API and WebSocket behind the page, use luca-server. For the CLI and everything else, use luca-framework.
 ---
 # Build in the browser with Luca
 
@@ -119,7 +119,7 @@ live.connect().catch(() => {})                   // `reconnect` keeps trying
 - **When pages follow different things,** such as one room each, let the page say which: send `{ type: 'join', room }` on every `open` event. That covers reconnects too. The server keeps the room of each socket and sends only to those.
 - **Load first, then connect.** The other way round, a slow load can overwrite a newer push.
 
-On the server, `container.server('websocket', { server, path: '/live' })` shares the port. See [luca.serve.ts](references/live-todo-board/luca.serve.ts).
+On the server, `container.server('websocket', { server, path: '/live' })` shares the port. See [luca.serve.ts](references/live-todo-board/luca.serve.ts), and the [luca-server skill](../luca-server/SKILL.md) for endpoints, guards and what a handler answers.
 
 ## Browser features
 

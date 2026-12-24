@@ -37,7 +37,8 @@ export const tags = ['users']
 // GET /api/users?role=admin&limit=10
 export const getSchema = z.object({
   role: z.string().optional().describe('Filter by role'),
-  limit: z.number().default(50).describe('Max results'),
+  // A query string value is always a string, so coerce numbers. z.number() answers 400 for ?limit=10.
+  limit: z.coerce.number().default(50).describe('Max results'),
 })
 
 export async function get(params: z.infer<typeof getSchema>, ctx: EndpointContext) {

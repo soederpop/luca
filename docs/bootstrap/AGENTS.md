@@ -54,7 +54,7 @@ These save the most turns:
 
 Read [.claude/skills/luca-framework/SKILL.md](.claude/skills/luca-framework/SKILL.md) for the execution contract, task-to-example routes, and development workflow. Framework detail lives there, not in this file. The tutorials named below are in `.claude/skills/luca-framework/references/tutorials/`.
 
-For a web page or frontend, read [.claude/skills/luca-browser/SKILL.md](.claude/skills/luca-browser/SKILL.md) first. It has a working app to copy from.
+For a web page or frontend, read [.claude/skills/luca-browser/SKILL.md](.claude/skills/luca-browser/SKILL.md) first. For an API route, a WebSocket or a service that stays up, read [.claude/skills/luca-server/SKILL.md](.claude/skills/luca-server/SKILL.md) first. Both build on one working app that you can copy from. When an assistant has no model, or needs a different one, read [.claude/skills/luca-models/SKILL.md](.claude/skills/luca-models/SKILL.md).
 
 - Find a capability: `luca describe --query "what I need to do" --limit 4`.
 - Inspect a helper or one member: `luca describe fs`, `luca describe fs.readFile`.
@@ -120,7 +120,7 @@ Some users work in Luca Desktop, a keyboard-first app for a Luca project. Any pa
 
 ## This file
 
-Project conventions belong here. `CLAUDE.md` only imports this file, so every coding agent reads the same instructions. After a Luca upgrade, `luca bootstrap --update-skill` replaces the `luca-framework` and `luca-browser` skill folders and does not change this file. Keep nothing of your own inside those folders.
+Project conventions belong here. `CLAUDE.md` only imports this file, so every coding agent reads the same instructions. After a Luca upgrade, `luca bootstrap --update-skill` replaces the `luca-framework`, `luca-browser`, `luca-server` and `luca-models` skill folders and does not change this file. Keep nothing of your own inside those folders.
 
 ## Git strategy
 

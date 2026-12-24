@@ -68,7 +68,7 @@
 #   # set are changed — everything else falls through to CORE.md + defaults.
 #   #
 #   # model: gpt-5.4-mini         # or any id your provider serves
-#   # provider: claude-code       # 'codex' | 'claude-code' | omit for openai
+#   # provider: claude-code       # 'codex' | 'claude-code' | any provider id; omit for the default
 #   # temperature: 0.3
 #   # maxTokens: 4096
 #   # contextWindow: 128000       # your model's real limit; drives compaction
