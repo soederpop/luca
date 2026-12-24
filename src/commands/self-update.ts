@@ -25,7 +25,7 @@ export const examples = [
 	'luca self-update',
 	{ command: 'luca self-update --check', description: 'See if a newer release exists' },
 	{ command: 'luca self-update --force', description: 'Reinstall the latest release even if versions match' },
-	{ command: 'luca self-update', description: 'Inside a project with .claude/skills/luca-framework, also refreshes that skill' },
+	{ command: 'luca self-update', description: 'Inside a project with .claude/skills/luca-framework, also refreshes the Luca skills' },
 ]
 
 async function latestVersion(): Promise<string | undefined> {
@@ -116,15 +116,15 @@ export default async function selfUpdate(options: z.infer<typeof argsSchema>, co
 	const skillDir = container.paths.resolve('.claude', 'skills', 'luca-framework')
 	if (!fs.exists(skillDir)) return
 
-	ui.print.cyan('Refreshing .claude/skills/luca-framework with the new release')
+	ui.print.cyan('Refreshing the Luca skills in .claude/skills with the new release')
 	const skill = await proc.spawnAndCapture(binary, ['bootstrap', '--update-skill'], { stdio: 'inherit' })
 	if (skill.exitCode !== 0) {
-		ui.print.yellow(`The binary updated, but refreshing the skill failed. Run: luca bootstrap --update-skill`)
+		ui.print.yellow(`The binary updated, but refreshing the skills failed. Run: luca bootstrap --update-skill`)
 	}
 }
 
 commands.registerHandler('self-update', {
-	description: 'Reinstall the luca binary from the latest GitHub release, the same way install.sh does, then refresh the project\'s luca-framework skill',
+	description: 'Reinstall the luca binary from the latest GitHub release, the same way install.sh does, then refresh the project\'s Luca skills',
 	argsSchema,
 	examples,
 	handler: selfUpdate,

@@ -3,7 +3,8 @@ import { commands } from '../command.js'
 import { CommandOptionsSchema } from '../schemas/base.js'
 import type { ContainerContext } from '../container.js'
 import type { NodeContainer } from '../node/container.js'
-import { bootstrapFiles, bootstrapTemplates, bootstrapExamples, bootstrapTutorials, bootstrapReferences } from '../bootstrap/generated.js'
+import { bootstrapFiles, bootstrapTemplates } from '../bootstrap/generated.js'
+import { writeBundledSkills } from '../bootstrap/skills.js'
 import { generateScaffold } from '../scaffolds/template.js'
 import { installBundledAssistants, describeInstall } from '../bootstrap/install-assistants.js'
 import { PROJECT_FILE, projectFilePlugins, setProjectPlugins, splitPluginList } from '../node/project-manifest.js'
@@ -19,7 +20,7 @@ declare module '../command.js' {
 
 export const argsSchema = CommandOptionsSchema.extend({
 	output: z.string().default('.').describe('Output folder path (defaults to cwd)'),
-	'update-skill': z.boolean().default(false).describe('Only update .claude/skills/luca-framework in the current project'),
+	'update-skill': z.boolean().default(false).describe('Only update the Luca skills in .claude/skills of the current project (luca-framework, luca-browser)'),
 	'use-plugins': z.string().optional().describe('Comma-separated plugins to auto-load; written to luca.yml, which is committed. List private plugins as LUCA_PLUGINS in .env instead'),
 	setup: z.boolean().optional().describe('Run `luca setup` afterward to install local semantic search (native addon + embedding model). Use --no-setup to skip the prompt; omitted = ask in an interactive terminal.'),
 })
@@ -33,7 +34,7 @@ async function bootstrap(options: z.infer<typeof argsSchema>, context: Container
 
 	// ── --update-skill: refresh skill files in the current project ──
 	if (options['update-skill']) {
-		return await updateSkill(container, fs, ui)
+		return await updateSkill(container, ui)
 	}
 
 	// Require an explicit target — don't silently bootstrap into cwd
@@ -76,32 +77,8 @@ async function bootstrap(options: z.infer<typeof argsSchema>, context: Container
 	await writeFile(fs, ui, mkPath('AGENTS.md'), bootstrapFiles['AGENTS'] || '', 'AGENTS.md')
 	await ensureClaudeShim(fs, ui, mkPath('CLAUDE.md'))
 
-	// ── 3. .claude/skills/luca-framework/ ──────────────────────────
-	const skillDir = mkPath('.claude', 'skills', 'luca-framework')
-	await fs.ensureFolder(skillDir)
-	await writeFile(fs, ui, container.paths.resolve(skillDir, 'SKILL.md'), bootstrapFiles['SKILL'] || '', '.claude/skills/luca-framework/SKILL.md')
-
-	// ── 3b. examples and tutorials ─────────────────────────────────
-	const examplesDir = container.paths.resolve(skillDir, 'references', 'examples')
-	await fs.ensureFolder(examplesDir)
-	for (const [filename, content] of Object.entries(bootstrapExamples)) {
-		await fs.writeFileAsync(container.paths.resolve(examplesDir, filename), content)
-	}
-	ui.print.cyan(`  Writing ${Object.keys(bootstrapExamples).length} example docs...`)
-
-	const tutorialsDir = container.paths.resolve(skillDir, 'references', 'tutorials')
-	await fs.ensureFolder(tutorialsDir)
-	for (const [filename, content] of Object.entries(bootstrapTutorials)) {
-		await fs.writeFileAsync(container.paths.resolve(tutorialsDir, filename), content)
-	}
-	ui.print.cyan(`  Writing ${Object.keys(bootstrapTutorials).length} tutorial docs...`)
-
-	// ── 3c. generated reference docs (helper-index.md, …) ─────────
-	const referencesDir = container.paths.resolve(skillDir, 'references')
-	for (const [filename, content] of Object.entries(bootstrapReferences)) {
-		await fs.writeFileAsync(container.paths.resolve(referencesDir, filename), content)
-	}
-	ui.print.cyan(`  Writing ${Object.keys(bootstrapReferences).length} reference docs...`)
+	// ── 3. .claude/skills/: luca-framework and the skills beside it ──
+	await writeSkills(container, ui, mkPath('.claude', 'skills'))
 
 	// ── 4. docs/ folder ────────────────────────────────────────────
 	await fs.ensureFolder(mkPath('docs'))
@@ -283,40 +260,19 @@ async function offerSetup(
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
-async function updateSkill(container: any, fs: any, ui: any) {
-	const skillDir = container.paths.resolve('.claude', 'skills', 'luca-framework')
-
-	// Wipe existing skill directory so stale files don't linger
-	if (fs.exists(skillDir)) {
-		await fs.rmdir(skillDir)
-	}
-
-	await fs.ensureFolder(skillDir)
-	await writeFile(fs, ui, container.paths.resolve(skillDir, 'SKILL.md'), bootstrapFiles['SKILL'] || '', '.claude/skills/luca-framework/SKILL.md')
-
-	const examplesDir = container.paths.resolve(skillDir, 'references', 'examples')
-	await fs.ensureFolder(examplesDir)
-	for (const [filename, content] of Object.entries(bootstrapExamples)) {
-		await fs.writeFileAsync(container.paths.resolve(examplesDir, filename), content)
-	}
-	ui.print.cyan(`  Writing ${Object.keys(bootstrapExamples).length} example docs...`)
-
-	const tutorialsDir = container.paths.resolve(skillDir, 'references', 'tutorials')
-	await fs.ensureFolder(tutorialsDir)
-	for (const [filename, content] of Object.entries(bootstrapTutorials)) {
-		await fs.writeFileAsync(container.paths.resolve(tutorialsDir, filename), content)
-	}
-	ui.print.cyan(`  Writing ${Object.keys(bootstrapTutorials).length} tutorial docs...`)
-
-	const referencesDir = container.paths.resolve(skillDir, 'references')
-	for (const [filename, content] of Object.entries(bootstrapReferences)) {
-		await fs.writeFileAsync(container.paths.resolve(referencesDir, filename), content)
-	}
-	ui.print.cyan(`  Writing ${Object.keys(bootstrapReferences).length} reference docs...`)
+async function updateSkill(container: any, ui: any) {
+	// Each bundled skill folder is replaced whole, so stale files don't linger.
+	await writeSkills(container, ui, container.paths.resolve('.claude', 'skills'))
 
 	ui.print('')
-	ui.print.green('  ✓ Skill updated!')
+	ui.print.green('  ✓ Skills updated!')
 	ui.print('')
+}
+
+async function writeSkills(container: any, ui: any, skillsRoot: string) {
+	for (const { name, files } of await writeBundledSkills(container, skillsRoot)) {
+		ui.print.cyan(`  Writing .claude/skills/${name}/ (${files} files)...`)
+	}
 }
 
 async function writeFile(fs: any, ui: any, path: string, content: string, label: string) {
@@ -558,7 +514,7 @@ commands.registerHandler('bootstrap', {
 	examples: [
 		'luca bootstrap my-project',
 		{ command: 'luca bootstrap my-project --use-plugins my-plugin', description: 'Also list it under plugins in luca.yml' },
-		{ command: 'luca bootstrap --update-skill', description: 'Refresh .claude/skills/luca-framework in the current project' },
+		{ command: 'luca bootstrap --update-skill', description: 'Refresh the Luca skills in .claude/skills of the current project' },
 	],
 	handler: bootstrap,
 })

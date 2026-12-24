@@ -10,7 +10,7 @@ Luca components can be explored by people and agents through the same interface.
 
 - **Compiled CLI:** `luca` loads project TypeScript through its VM. `container` is injected and imports such as `luca` and `zod` resolve to bundled modules without npm installation. Read [the VM contract](references/tutorials/26-the-vm.md) when writing scripts, loading modules, or diagnosing globals/imports.
 - **Installed package:** import the appropriate Node, AGI, or web entry point and explicitly discover project helpers when needed. Read [embedding Luca](references/tutorials/21-embedding-luca.md).
-- **Browser:** use the web container; filesystem, databases, and other Node work live behind server endpoints. Start with [reactive browser UIs](references/tutorials/22-reactive-frontend.md), including the shipped React hooks.
+- **Browser:** use the web container; filesystem, databases, and other Node work live behind server endpoints. Read the [luca-browser skill](../luca-browser/SKILL.md) before you build a page or frontend.
 
 In the framework source checkout, `bun run src/cli/cli.ts` invokes the development CLI. An installed binary can be a different version: verify behavior against the runtime you will ship.
 
@@ -80,7 +80,7 @@ All paths below are relative to this skill. Examples are runnable with `luca run
 - **HTTP API:** scaffold `endpoint`; [full-stack slice](references/examples/full-stack-slice.md), [REST roundtrip](references/examples/server-rest-roundtrip.md).
 - **WebSocket messaging:** [ask/reply](references/examples/websocket-ask-and-reply-example.md); [HTTP + WebSocket sidecar](references/tutorials/25-express-websocket-sidecar.md) uses `luca serve --setup`.
 - **Data and workers:** [cross-process state](references/examples/cross-process-state-handoff.md), [SQLite job queue](references/examples/sqlite-job-queue.md), [pipeline](references/examples/data-pipeline-fs-grep-sqlite.md), [daemon](references/examples/daemon-command.md), [event fan-out](references/examples/event-bus-fanout.md).
-- **Browser application:** [reactive UI and React hooks](references/tutorials/22-reactive-frontend.md); [assistant-driven UI](references/tutorials/23-assistant-driven-ui.md) for `containerLink` and tool providers.
+- **Browser application:** the [luca-browser skill](../luca-browser/SKILL.md) and its working app first; then [reactive UI and React hooks](references/tutorials/22-reactive-frontend.md); [assistant-driven UI](references/tutorials/23-assistant-driven-ui.md) for `containerLink` and tool providers.
 - **Assistants:** scaffold `assistant`; [assistant authoring](references/tutorials/12-assistants.md), [feature tools](references/examples/feature-as-tool-provider.md), [structured output](references/examples/structured-output-with-assistants.md). Use `luca assistant --help` for management and `luca chat --help` for interactive use.
 - **Prompt automation or MCP:** `luca prompt --help`, `luca mcp --help`, `luca sandbox-mcp --help`. Read [scripts](references/tutorials/03-scripts.md) for runnable markdown and [VM execution](references/tutorials/26-the-vm.md) for evaluation modes.
 - **Document models/search:** [markdown state](references/tutorials/24-state-in-markdown.md), [semantic search](references/examples/semantic-search-content-db.md).
@@ -103,6 +103,6 @@ Eval prints the final expression and supports top-level await. A script runs top
 
 A scratch cwd helps isolate project files but still loads home hooks/helpers, configured plugins, credentials, and external services. Review those dependencies before treating an experiment as isolated. Discovery environment flags do not disable every startup hook.
 
-After a framework upgrade, `luca bootstrap --update-skill` refreshes this skill and its references from that binary, replacing the skill directory. Keep project-specific guidance in the project's `AGENTS.md`, and local notes outside the generated skill directory.
+After a framework upgrade, `luca bootstrap --update-skill` refreshes this skill, its references and the luca-browser skill from that binary, replacing those skill directories. Keep project-specific guidance in the project's `AGENTS.md`, and local notes outside the generated skill directory.
 
 Bootstrapped projects keep instructions in `AGENTS.md`; `CLAUDE.md` holds only the line `@AGENTS.md`. When upgrading a project with an older, verbose CLAUDE.md template, move its project-specific instructions into `AGENTS.md`, drop the framework recipes in favor of a link to this skill, and reduce `CLAUDE.md` to that import. Refreshing the skill alone cannot remove stale rules copied into project instruction files.

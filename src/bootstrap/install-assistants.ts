@@ -1,9 +1,9 @@
 import * as generated from './generated.js'
+import { bundledSkills } from './skills.js'
 
 // A namespace import, so a checkout whose generated.ts predates this export
 // still loads: the CLI that rebuilds generated.ts imports this file first.
 const bootstrapAssistants: Record<string, Record<string, string>> = (generated as any).bootstrapAssistants ?? {}
-const { bootstrapFiles, bootstrapExamples, bootstrapTutorials, bootstrapReferences } = generated
 
 /**
  * Installs the assistants the binary ships (today, lucaArchitect) into
@@ -31,21 +31,14 @@ export interface InstallResult {
 	folder: string
 }
 
-/** The luca-framework skill as `luca bootstrap` writes it, keyed by path under the skill folder. */
-function lucaFrameworkSkill(): Record<string, string> {
-	const files: Record<string, string> = { 'SKILL.md': bootstrapFiles['SKILL'] || '' }
-	for (const [name, content] of Object.entries(bootstrapExamples)) files[`references/examples/${name}`] = content
-	for (const [name, content] of Object.entries(bootstrapTutorials)) files[`references/tutorials/${name}`] = content
-	for (const [name, content] of Object.entries(bootstrapReferences)) files[`references/${name}`] = content
-	return files
-}
-
-/** Every file of one bundled assistant, the luca-framework skill included, as the desktop's build ships it. */
+/** Every file of one bundled assistant, the skills `luca bootstrap` writes included, as the desktop's build ships it. */
 export function bundledAssistantFiles(name: string): Record<string, string> | undefined {
 	const own = bootstrapAssistants[name]
 	if (!own) return undefined
 	const files: Record<string, string> = { ...own }
-	for (const [path, content] of Object.entries(lucaFrameworkSkill())) files[`skills/luca-framework/${path}`] = content
+	for (const [skill, skillFiles] of Object.entries(bundledSkills())) {
+		for (const [path, content] of Object.entries(skillFiles)) files[`skills/${skill}/${path}`] = content
+	}
 	return files
 }
 

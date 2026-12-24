@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'bun:test'
 import container from '../src/node'
 import { bootstrapFiles, bootstrapReferences, bootstrapTutorials, bootstrapExamples } from '../src/bootstrap/generated'
+import { bundledSkills } from '../src/bootstrap/skills'
 
 describe('bootstrap learning bundle', () => {
   it('ships source instruction files and every authored reference/tutorial without drift', async () => {
@@ -20,9 +21,11 @@ describe('bootstrap learning bundle', () => {
   })
 
   it('resolves onboarding routes inside the materialized skill bundle', () => {
-    const files: Record<string, string> = { 'SKILL.md': bootstrapFiles.SKILL! }
-    for (const [folder, docs] of Object.entries({ '': bootstrapReferences, tutorials: bootstrapTutorials, examples: bootstrapExamples })) {
-      for (const [name, content] of Object.entries(docs)) files[`references/${folder ? `${folder}/` : ''}${name}`] = content
+    // Every skill as installed, keyed from the luca-framework folder, so a
+    // link to a sibling skill resolves the way it does in a project.
+    const files: Record<string, string> = {}
+    for (const [skill, skillFiles] of Object.entries(bundledSkills())) {
+      for (const [name, content] of Object.entries(skillFiles)) files[skill === 'luca-framework' ? name : `../${skill}/${name}`] = content
     }
     // Check the entry point and every newly routed guide, not unrelated legacy
     // tutorials that may intentionally link outside the skill directory.

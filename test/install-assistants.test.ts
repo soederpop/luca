@@ -26,6 +26,7 @@ describe('installBundledAssistants', () => {
 		const folder = folderOf(home)
 		expect(fs.exists(paths.resolve(folder, 'CORE.md'))).toBe(true)
 		expect(fs.exists(paths.resolve(folder, 'skills', 'luca-framework', 'SKILL.md'))).toBe(true)
+		expect(fs.exists(paths.resolve(folder, 'skills', 'luca-browser', 'SKILL.md'))).toBe(true)
 		expect(String(fs.readFile(paths.resolve(folder, CLI_STAMP))).trim()).toBe(String(fs.readFile(paths.resolve(folder, DESKTOP_STAMP))).trim())
 
 		const second = await installBundledAssistants(container, { home })

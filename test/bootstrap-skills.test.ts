@@ -1,22 +1,25 @@
 import { describe, it, expect } from 'bun:test'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { readdirSync } from 'node:fs'
+import { join, posix } from 'node:path'
+import { bundledSkills } from '../src/bootstrap/skills'
 
 // The skills beside luca-framework. Their links are written for the installed
-// layout, so each one is mapped back to the file it is installed from.
+// layout, so each one is checked against the files `luca bootstrap` writes.
 
-const REPO = join(import.meta.dir, '..')
-const SKILLS = join(REPO, 'docs/bootstrap/skills')
+const SKILLS = join(import.meta.dir, '..', 'docs/bootstrap/skills')
 
-const INSTALLED_FROM: Array<[string, string]> = [
-  ['references/live-todo-board/', 'docs/examples/live-todo-board/'],
-  ['../luca-framework/references/tutorials/', 'docs/tutorials/'],
-  ['../luca-framework/references/examples/', 'docs/examples/'],
-]
+const installed: Record<string, string> = {}
+for (const [skill, files] of Object.entries(bundledSkills())) {
+  for (const [file, content] of Object.entries(files)) installed[`${skill}/${file}`] = content
+}
 
 for (const name of readdirSync(SKILLS)) {
   describe(`skill ${name}`, () => {
-    const text = readFileSync(join(SKILLS, name, 'SKILL.md'), 'utf8')
+    const text = installed[`${name}/SKILL.md`]!
+
+    it('is written by luca bootstrap', () => {
+      expect(text).toBeDefined()
+    })
 
     it('names itself after its folder and says when to use it', () => {
       const [, frontmatter] = text.match(/^---\n([\s\S]*?)\n---\n/)!
@@ -26,14 +29,16 @@ for (const name of readdirSync(SKILLS)) {
       expect(description.length).toBeLessThan(1024)
     })
 
-    it('links only to files that exist', () => {
+    it('links only to files that are installed with it', () => {
       const links = [...text.matchAll(/\]\(([^)#]+)[^)]*\)/g)].map((match) => match[1]!).filter((link) => !link.startsWith('http'))
       expect(links.length).toBeGreaterThan(0)
-      const broken = links.filter((link) => {
-        const from = INSTALLED_FROM.find(([installed]) => link.startsWith(installed))
-        return !from || !existsSync(join(REPO, link.replace(from[0], from[1])))
-      })
+      const broken = links.filter((link) => !(posix.join(name, link) in installed))
       expect(broken).toEqual([])
+    })
+
+    it('ships no installs, build output or local data', () => {
+      const junk = Object.keys(installed).filter((file) => file.startsWith(`${name}/`) && /node_modules|\/data\/|public\/react\/|bun\.lock/.test(file))
+      expect(junk).toEqual([])
     })
   })
 }

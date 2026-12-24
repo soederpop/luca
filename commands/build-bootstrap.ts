@@ -11,6 +11,18 @@ function firstSentence(text: string): string {
 	return (match ? match[0] : clean).trim()
 }
 
+/**
+ * Runnable examples a skill ships inside its own folder, as the path under the
+ * skill folder and the repo folder it is copied from. The skill links to the
+ * installed path, so an agent can read and copy the files with no network.
+ */
+const SKILL_REFERENCE_APPS: Record<string, Record<string, string>> = {
+	'luca-browser': { 'references/live-todo-board': 'docs/examples/live-todo-board' },
+}
+
+/** Installs, build output and local data. None of it belongs in a copied example. */
+const REFERENCE_APP_EXCLUDE = ['node_modules', 'data', 'public/react', 'bun.lock', '.DS_Store']
+
 interface HelperRow {
 	id: string
 	kind: 'feature' | 'client' | 'server'
@@ -177,12 +189,33 @@ async function buildBootstrap(options: z.infer<typeof argsSchema>, context: Cont
 		}
 		console.log(`   assistant/${name}: ${files.length} files`)
 	}
+	// 7. Skills written beside luca-framework (docs/bootstrap/skills/<name>/SKILL.md).
+	// A skill may copy a runnable example into its own references/ folder.
+	const skills: Record<string, Record<string, string>> = {}
+	const skillsDir = `${sourceDir}/skills`
+	if (fs.exists(skillsDir)) {
+		for (const name of (await fs.readdir(skillsDir)).filter((entry: string) => fs.exists(`${skillsDir}/${entry}/SKILL.md`)).sort()) {
+			skills[name] = {}
+			const { files } = fs.walk(`${skillsDir}/${name}`, { relative: true, directories: false, exclude: ['.DS_Store'] })
+			for (const file of [...files].sort()) skills[name][file] = await fs.readFileAsync(`${skillsDir}/${name}/${file}`)
+			for (const [installedAt, source] of Object.entries(SKILL_REFERENCE_APPS[name] || {})) {
+				if (!fs.exists(source)) throw new Error(`Skill ${name} needs ${source}, which is not there`)
+				const { files: appFiles } = fs.walk(source, { relative: true, directories: false, exclude: REFERENCE_APP_EXCLUDE })
+				for (const file of [...appFiles].sort()) skills[name][`${installedAt}/${file}`] = await fs.readFileAsync(`${source}/${file}`)
+			}
+			console.log(`   skill/${name}: ${Object.keys(skills[name]).length} files`)
+		}
+	}
+	const skillEntries = Object.entries(skills).map(([name, files]) =>
+		`  ${JSON.stringify(name)}: {\n${Object.entries(files).map(([file, content]) => `    ${JSON.stringify(file)}: \`${escapeForTemplate(content)}\``).join(',\n')}\n  }`
+	).join(',\n')
+
 	const assistantEntries = Object.entries(bundledAssistants).map(([name, files]) =>
 		`  ${JSON.stringify(name)}: {\n${Object.entries(files).map(([file, content]) => `    ${JSON.stringify(file)}: \`${escapeForTemplate(content)}\``).join(',\n')}\n  }`
 	).join(',\n')
 
 	const output = `// Auto-generated bootstrap content
-// Source: docs/bootstrap/*.md, docs/bootstrap/templates/*, docs/bootstrap/references/*.md, docs/examples/*.md, docs/tutorials/*.md,
+// Source: docs/bootstrap/*.md, docs/bootstrap/templates/*, docs/bootstrap/references/*.md, docs/bootstrap/skills/*, docs/examples/*.md, docs/tutorials/*.md,
 // apps/desktop/assistants/lucaArchitect, plus reference docs generated from live introspection data.
 //
 // Do not edit manually. Run: luca build-bootstrap
@@ -209,6 +242,10 @@ ${referenceEntries}
 
 export const bootstrapAssistants: Record<string, Record<string, string>> = {
 ${assistantEntries}
+}
+
+export const bootstrapSkills: Record<string, Record<string, string>> = {
+${skillEntries}
 }
 `
 

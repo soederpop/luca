@@ -10,10 +10,9 @@ One Luca backend and two frontends. Open both pages and change a todo in one: th
 
 ## Run it
 
-The single-file page needs only the `luca` binary:
+The single-file page needs only the `luca` binary. Run it from this folder:
 
 ```sh
-cd docs/examples/live-todo-board
 luca serve
 ```
 

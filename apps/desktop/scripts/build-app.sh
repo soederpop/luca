@@ -64,8 +64,9 @@ cp "$ROOT_DIR/Resources/highlight.min.js" "$ROOT_DIR/Resources/highlight.js-LICE
 # Assistants the app installs into ~/.luca/assistants on launch
 # (Sources/App/BundledAssistants.swift), so every Luca project has them.
 # lucaArchitect and its other skills live in assistants/lucaArchitect here. The
-# luca-framework skill is the one this checkout's `luca bootstrap
-# --update-skill` writes, so it always matches the repo. The stamp is a hash
+# luca-framework skill and the skills beside it (luca-browser) are the ones
+# this checkout's `luca bootstrap --update-skill` writes, so they always
+# match the repo. They link to each other, so they ship together. The stamp is a hash
 # of the files, so the app replaces an installed copy only when the content
 # changed.
 ASSISTANTS_DIR="$APP_DIR/Contents/Resources/assistants"
@@ -74,7 +75,7 @@ mkdir -p "$ASSISTANTS_DIR"
 cp -R "$ROOT_DIR/assistants/lucaArchitect" "$ASSISTANTS_DIR/lucaArchitect"
 SKILL_TMP="$(mktemp -d)"
 (cd "$SKILL_TMP" && bun "$REPO_ROOT/src/cli/cli.ts" bootstrap --update-skill >/dev/null)
-cp -R "$SKILL_TMP/.claude/skills/luca-framework" "$ASSISTANTS_DIR/lucaArchitect/skills/luca-framework"
+cp -R "$SKILL_TMP/.claude/skills/." "$ASSISTANTS_DIR/lucaArchitect/skills/"
 rm -rf "$SKILL_TMP"
 for skill in "$ASSISTANTS_DIR"/lucaArchitect/skills/*; do
   if [ ! -f "$skill/SKILL.md" ]; then
