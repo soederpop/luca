@@ -1,7 +1,7 @@
 {
   "name": "luca",
   "website": "https://luca-js.soederpop.com",
-  "version": "3.34.4",
+  "version": "3.34.5",
   "description": "lightweight universal conversational architecture AKA Le Ultimate Component Architecture AKA Last Universal Common Ancestor, part AI part Human",
   "author": "jon soeder aka the people's champ <jon@soederpop.com>",
   "type": "module",
@@ -202,7 +202,7 @@
     "chokidar": "3.6.0",
     "cli-markdown": "3.5.0",
     "compromise": "14.14.5",
-    "contentbase": "0.8.0",
+    "contentbase": "0.8.1",
     "cors": "2.8.5",
     "dotenv": "17.2.4",
     "endent": "2.1.0",
